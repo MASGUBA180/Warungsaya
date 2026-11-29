@@ -121,6 +121,27 @@ export function CartDrawer({
   const deliveryFee = deliveryMethod === 'cod' && !freeDelivery ? settings.deliveryFee : 0;
   const grandTotal = subtotal + deliveryFee;
   const waDigits = (settings.whatsappNumber || '6281279008899').replace(/\D/g, '');
+  const cartWhatsappHref = (() => {
+    if (!waDigits || items.length === 0) return '';
+    const itemLines = items
+      .map(
+        (item) =>
+          `- ${item.product.name} (${item.variant.label}) x${item.quantity}: ${formatRupiah(
+            item.variant.price * item.quantity
+          )}`
+      )
+      .join('\n');
+    const methodLabel =
+      deliveryMethod === 'cod'
+        ? `Antar COD ke: ${addressNote.trim() || 'Sekitar Gang Makam'}`
+        : 'Ambil Langsung di Toko';
+    const buyerLine = customerName.trim() ? `Nama: ${customerName.trim()}\n` : '';
+    const noteLine = notes.trim() ? `\nCatatan: ${notes.trim()}` : '';
+    const msg = `Halo *${settings.name}*, saya mau pesan:\n${buyerLine}\n${itemLines}\n\n${methodLabel}\nEstimasi Total: *${formatRupiah(
+      grandTotal
+    )}*${noteLine}`;
+    return `https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`;
+  })();
   const storeWaLink = receipt
     ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
         `Halo ${settings.name}, saya ${receipt.customerName} konfirmasi pesanan #${receipt.orderNumber} senilai ${formatRupiah(receipt.total)}.`
@@ -734,6 +755,17 @@ export function CartDrawer({
                     ? 'Buat Pesanan & Tampilkan QRIS'
                     : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Bayar COD' : 'Ambil di Toko'})`}
               </button>
+              {cartWhatsappHref && (
+                <a
+                  href={cartWhatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-100 transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                  <span>Kirim Daftar Belanja ke WhatsApp</span>
+                </a>
+              )}
             </div>
           </form>
         )}

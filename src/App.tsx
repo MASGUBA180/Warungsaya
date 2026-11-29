@@ -1,4 +1,4 @@
-import {AlertTriangle, Check, X} from 'lucide-react';
+import {AlertTriangle, Check, MessageCircle, X} from 'lucide-react';
 import {useCallback, useEffect, useState} from 'react';
 import {CartDrawer, CartItem} from './components/CartDrawer';
 import {CustomerAccountModal} from './components/CustomerAccountModal';
@@ -10,6 +10,7 @@ import {StaffPortal} from './components/ops/StaffPortal';
 import {OrderTrackModal} from './components/OrderTrackModal';
 import {ProductCatalog} from './components/ProductCatalog';
 import {ProductModal} from './components/ProductModal';
+import {normalizeWhatsappNumber} from './lib/qrisHelpers';
 import {
   DEFAULT_STORE_SETTINGS,
   INITIAL_PUBLIC_PRODUCTS,
@@ -217,6 +218,10 @@ export default function App() {
   };
 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const storeWaDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6281279008899');
+  const floatingWaHref = `https://wa.me/${storeWaDigits}?text=${encodeURIComponent(
+    `Halo ${settings.name}, saya mau pesan kebutuhan harian.`
+  )}`;
 
   const quotaBanner = mapsQuotaBanner ? (
     <div
@@ -394,7 +399,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-40 max-w-sm bg-zinc-900 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 text-sm"
+          className="fixed bottom-20 right-5 z-40 max-w-sm bg-zinc-900 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 text-sm"
         >
           <Check className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
           <span className="truncate">{toastMessage}</span>
@@ -409,6 +414,19 @@ export default function App() {
             Buka
           </button>
         </div>
+      )}
+
+      {storeWaDigits && !isCartOpen && !isTrackerOpen && !isAccountOpen && (
+        <a
+          href={floatingWaHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Pesan langsung lewat WhatsApp ${settings.name}`}
+          className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#14532D] text-white text-sm font-semibold shadow-lg hover:bg-[#166534] transition-colors"
+        >
+          <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Pesan via WA</span>
+        </a>
       )}
     </div>
   );

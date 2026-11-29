@@ -32,6 +32,10 @@ export async function compressImageFileToDataUrl(
   if (!ctx) return rawDataUrl;
 
   ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+  const webpDataUrl = canvas.toDataURL('image/webp', quality);
+  if (webpDataUrl.startsWith('data:image/webp')) {
+    return webpDataUrl;
+  }
   return canvas.toDataURL('image/jpeg', quality);
 }
 
