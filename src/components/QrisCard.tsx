@@ -49,14 +49,14 @@ export function QrisCard({
   const isPaid = qris.gatewayStatus === 'PAID';
 
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-3">
+    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
-            <QrCode className="w-4 h-4 text-[#14532D]" aria-hidden="true" />
+          <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+            <QrCode className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
             <span>QRIS Dinamis · {qris.merchantName}</span>
           </p>
-          <p className="text-[11px] font-mono text-zinc-500 mt-0.5">
+          <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
             NMID: {qris.nmid} · Ref: {qris.reference}
           </p>
         </div>
@@ -64,8 +64,8 @@ export function QrisCard({
         <span
           className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
             isPaid
-              ? 'bg-emerald-50 border-emerald-200 text-[#14532D]'
-              : 'bg-amber-50 border-amber-200 text-amber-800'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-[#14532D] dark:text-emerald-300'
+              : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
           }`}
         >
           {isPaid ? 'LUNAS' : 'Menunggu Scan'}
@@ -73,14 +73,14 @@ export function QrisCard({
       </div>
 
       {isPaid ? (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 flex items-center gap-2.5 text-xs text-[#14532D]">
+        <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 flex items-center gap-2.5 text-xs text-[#14532D] dark:text-emerald-200">
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
           <div>
             <p className="font-semibold">
               Pembayaran QRIS {formatRupiah(qris.amount)} telah diterima ({orderNumber})
             </p>
             {qris.paidAt && (
-              <p className="text-[11px] text-emerald-800 mt-0.5">
+              <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5">
                 Terverifikasi pada {formatShortDate(qris.paidAt)}
               </p>
             )}
@@ -88,7 +88,7 @@ export function QrisCard({
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
-          <div className="p-2 bg-white border border-zinc-200 rounded-lg shrink-0">
+          <div className="p-2.5 bg-white border border-zinc-200 dark:border-zinc-700 rounded-lg shrink-0">
             {svgMarkup ? (
               <div
                 className="w-40 h-40 [&>svg]:w-full [&>svg]:h-full"
@@ -101,17 +101,17 @@ export function QrisCard({
             )}
           </div>
 
-          <div className="flex-1 min-w-0 space-y-2 text-xs text-zinc-600 w-full">
+          <div className="flex-1 min-w-0 space-y-2 text-xs text-zinc-600 dark:text-zinc-300 w-full">
             <div>
-              <p className="text-zinc-500">Nominal Pembayaran Otomatis</p>
-              <p className="text-lg font-bold text-zinc-900 tabular-price">
+              <p className="text-zinc-500 dark:text-zinc-400">Nominal Pembayaran Otomatis</p>
+              <p className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
                 {formatRupiah(qris.amount)}
               </p>
             </div>
             <p className="leading-relaxed">
               Scan menggunakan GoPay, OVO, DANA, ShopeePay, atau Mobile Banking. Nominal otomatis terisi sesuai tagihan.
             </p>
-            <p className="text-[11px] text-zinc-500 tabular-price">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price">
               Berlaku s/d {formatShortDate(qris.expiresAt)}
             </p>
 
@@ -119,11 +119,11 @@ export function QrisCard({
               <button
                 type="button"
                 onClick={handleCopyPayload}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
               >
                 {copiedPayload ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#14532D]" />
+                    <Check className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" />
                     <span>Kode QRIS Disalin</span>
                   </>
                 ) : (
@@ -139,7 +139,7 @@ export function QrisCard({
                   type="button"
                   disabled={confirming}
                   onClick={onConfirmPayment}
-                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-[11px] font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                 >
                   {confirming ? 'Memverifikasi...' : confirmLabel}
                 </button>

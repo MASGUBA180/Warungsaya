@@ -351,61 +351,61 @@ export function SupplierTab({
     <div className="space-y-8">
       {/* Ringkasan Status Suplai */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 print:hidden">
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Menunggu Verifikasi Gudang</p>
-          <p className="text-xl font-bold text-amber-700 tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Menunggu Verifikasi Gudang</p>
+          <p className="text-xl font-bold text-amber-700 dark:text-amber-400 tabular-price mt-1">
             {pendingDeliveries.length}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Sudah Diterima Gudang</p>
-          <p className="text-xl font-bold text-[#14532D] tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Sudah Diterima Gudang</p>
+          <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
             {receivedDeliveries.length}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Total Tagihan Tempo Aktif</p>
-          <p className="text-xl font-bold text-zinc-900 tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Tagihan Tempo Aktif</p>
+          <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
             {formatRupiah(totalTempoPayable)}
           </p>
         </div>
       </div>
 
       {/* Low stock restock needs (no costPrice or customer info exposed) */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-zinc-900">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Kebutuhan Suplai &amp; Stok Gudang
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Daftar barang dengan stok menipis yang diprioritaskan untuk pengiriman berikutnya.
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-price">
+          <span className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-xs font-semibold text-amber-800 dark:text-amber-300 tabular-price">
             {lowStockItems.length} Varian Perlu Suplai
           </span>
         </div>
 
         {lowStockItems.length === 0 ? (
-          <div className="p-6 text-center text-sm text-zinc-500">
+          <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
             Semua stok barang toko saat ini masih di atas batas aman minimum.
           </div>
         ) : (
-          <div className="divide-y divide-zinc-100">
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {lowStockItems.map((item) => (
               <div
                 key={`${item.productId}__${item.variantId}`}
                 className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
               >
                 <div>
-                  <p className="text-sm font-semibold text-zinc-900">{item.productName}</p>
-                  <p className="text-xs text-zinc-500">
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{item.productName}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
                     {item.category} · {item.variantLabel}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs font-semibold text-amber-700 tabular-price">
+                  <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-400 tabular-price">
                     Sisa {item.stock} / min {item.minStock}
                   </span>
                   {canSubmit && (
@@ -414,7 +414,7 @@ export function SupplierTab({
                       onClick={() =>
                         handleSelectLowStock(`${item.productId}__${item.variantId}`)
                       }
-                      className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                      className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                     >
                       + Tambah ke Surat Jalan
                     </button>
@@ -430,16 +430,16 @@ export function SupplierTab({
       {canSubmit && (
         <form
           onSubmit={handleSubmitDelivery}
-          className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5"
+          className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <PackagePlus className="w-5 h-5 text-[#14532D]" aria-hidden="true" />
+              <PackagePlus className="w-5 h-5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               <div>
-                <h3 className="text-base font-semibold text-zinc-900">
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                   Catat Surat Jalan Suplai ke Toko Dimas Jaya
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Dapat mengirim beberapa barang sekaligus dalam satu surat jalan beserta foto faktur.
                 </p>
               </div>
@@ -448,9 +448,9 @@ export function SupplierTab({
             <button
               type="button"
               onClick={handleAddBatchRow}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+              <Plus className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               <span>Tambah Baris Barang</span>
             </button>
           </div>
@@ -459,12 +459,12 @@ export function SupplierTab({
             {batchItems.map((row, idx) => (
               <div
                 key={row.rowId}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-3 rounded-lg bg-zinc-50 border border-zinc-200"
+                className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700"
               >
                 <div className="sm:col-span-6">
                   <label
                     htmlFor={`sup-item-${row.rowId}`}
-                    className="block text-xs text-zinc-600 mb-1"
+                    className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                   >
                     Barang &amp; Kemasan #{idx + 1}
                   </label>
@@ -478,7 +478,7 @@ export function SupplierTab({
                         )
                       )
                     }
-                    className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                    className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                   >
                     {variantOptions.map((item) => (
                       <option
@@ -494,7 +494,7 @@ export function SupplierTab({
                 <div className="sm:col-span-2">
                   <label
                     htmlFor={`sup-qty-${row.rowId}`}
-                    className="block text-xs text-zinc-600 mb-1"
+                    className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                   >
                     Jumlah
                   </label>
@@ -511,14 +511,14 @@ export function SupplierTab({
                         )
                       )
                     }
-                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                   />
                 </div>
 
                 <div className="sm:col-span-3">
                   <label
                     htmlFor={`sup-cost-${row.rowId}`}
-                    className="block text-xs text-zinc-600 mb-1"
+                    className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                   >
                     Harga Suplai / Unit (Rp)
                   </label>
@@ -535,7 +535,7 @@ export function SupplierTab({
                       )
                     }
                     placeholder="Contoh: 64000"
-                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                   />
                 </div>
 
@@ -545,7 +545,7 @@ export function SupplierTab({
                       type="button"
                       onClick={() => handleRemoveBatchRow(row.rowId)}
                       aria-label="Hapus baris barang"
-                      className="p-2 text-zinc-400 hover:text-red-600 cursor-pointer"
+                      className="p-2 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -557,7 +557,7 @@ export function SupplierTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label htmlFor="sup-batch" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="sup-batch" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Nomor Surat Jalan (Opsional)
               </label>
               <input
@@ -566,19 +566,19 @@ export function SupplierTab({
                 value={batchCode}
                 onChange={(e) => setBatchCode(e.target.value)}
                 placeholder="Contoh: SJ-2026-01"
-                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
 
             <div>
-              <label htmlFor="sup-term" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="sup-term" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Skema Pembayaran
               </label>
               <select
                 id="sup-term"
                 value={paymentTerm}
                 onChange={(e) => setPaymentTerm(e.target.value as 'TUNAI' | 'TEMPO')}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="TUNAI">Bayar Tunai Saat Terima</option>
                 <option value="TEMPO">Tempo / Hutang Jatuh Tempo</option>
@@ -587,7 +587,7 @@ export function SupplierTab({
 
             {paymentTerm === 'TEMPO' ? (
               <div>
-                <label htmlFor="sup-due" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="sup-due" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Jatuh Tempo Tagihan
                 </label>
                 <input
@@ -595,15 +595,15 @@ export function SupplierTab({
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
             ) : (
               <div>
-                <p className="block text-xs text-zinc-600 mb-1">Foto Faktur / Surat Jalan</p>
+                <p className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">Foto Faktur / Surat Jalan</p>
                 <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap">
-                    <Camera className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap">
+                    <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                     <span>
                       {uploadingPhoto
                         ? 'Memproses...'
@@ -623,7 +623,7 @@ export function SupplierTab({
                       type="button"
                       onClick={() => setInvoicePhoto(undefined)}
                       aria-label="Hapus foto faktur"
-                      className="p-1.5 text-zinc-400 hover:text-red-600 cursor-pointer"
+                      className="p-1.5 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -633,7 +633,7 @@ export function SupplierTab({
             )}
 
             <div>
-              <label htmlFor="sup-note" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="sup-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Keterangan Kiriman
               </label>
               <input
@@ -642,15 +642,15 @@ export function SupplierTab({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Contoh: Antar pagi via mobil box"
-                className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
           </div>
 
           {paymentTerm === 'TEMPO' && (
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap">
-                <Camera className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap">
+                <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                 <span>
                   {uploadingPhoto
                     ? 'Memproses...'
@@ -669,7 +669,7 @@ export function SupplierTab({
                 <button
                   type="button"
                   onClick={() => setInvoicePhoto(undefined)}
-                  className="text-xs text-red-700 hover:underline cursor-pointer"
+                  className="text-xs text-red-700 dark:text-red-400 hover:underline cursor-pointer"
                 >
                   Hapus Foto
                 </button>
@@ -678,12 +678,12 @@ export function SupplierTab({
           )}
 
           {formError && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {formError}
             </p>
           )}
           {formSuccess && (
-            <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+            <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
               {formSuccess}
             </p>
           )}
@@ -692,7 +692,7 @@ export function SupplierTab({
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              className="px-5 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               {submitting ? 'Mengirim Catatan...' : `Kirim Catatan Suplai (${batchItems.length} Item)`}
             </button>
@@ -702,20 +702,20 @@ export function SupplierTab({
 
       {/* Warehouse Verification Controls */}
       {canReceive && pendingDeliveries.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-amber-950">
-            <Truck className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-amber-950 dark:text-amber-200">
+            <Truck className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
             <span>
               Ada <strong>{pendingDeliveries.length}</strong> kiriman pemasok menunggu konfirmasi
               terima gudang.
             </span>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs text-amber-950 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs text-amber-950 dark:text-amber-200 cursor-pointer">
             <input
               type="checkbox"
               checked={recordExpenseOnReceive}
               onChange={(e) => setRecordExpenseOnReceive(e.target.checked)}
-              className="rounded border-amber-400"
+              className="rounded border-amber-400 dark:border-amber-700"
             />
             <span>Catat tagihan tunai ke pengeluaran buku kas saat diterima</span>
           </label>
@@ -726,23 +726,23 @@ export function SupplierTab({
       {editingDelivery && (
         <form
           onSubmit={handleSaveEditDelivery}
-          className="bg-zinc-50 border border-zinc-300 rounded-xl p-5 space-y-4"
+          className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl p-5 space-y-4"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-zinc-900">
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
               Edit Kiriman: {editingDelivery.productName} ({editingDelivery.variantLabel})
             </h3>
             <button
               type="button"
               onClick={() => setEditingDelivery(null)}
-              className="text-xs text-zinc-600 hover:text-zinc-900 cursor-pointer"
+              className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
             >
               Batal
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label htmlFor="ed-qty" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ed-qty" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Jumlah
               </label>
               <input
@@ -752,11 +752,11 @@ export function SupplierTab({
                 min={1}
                 value={editQty}
                 onChange={(e) => setEditQty(e.target.value)}
-                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
             <div>
-              <label htmlFor="ed-cost" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ed-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Harga / Unit (Rp)
               </label>
               <input
@@ -765,25 +765,25 @@ export function SupplierTab({
                 min={0}
                 value={editCost}
                 onChange={(e) => setEditCost(e.target.value)}
-                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
             <div>
-              <label htmlFor="ed-term" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ed-term" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Skema Bayar
               </label>
               <select
                 id="ed-term"
                 value={editPaymentStatus}
                 onChange={(e) => setEditPaymentStatus(e.target.value as 'TUNAI' | 'TEMPO')}
-                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="TUNAI">TUNAI</option>
                 <option value="TEMPO">TEMPO</option>
               </select>
             </div>
             <div>
-              <label htmlFor="ed-due" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ed-due" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Jatuh Tempo
               </label>
               <input
@@ -792,11 +792,11 @@ export function SupplierTab({
                 disabled={editPaymentStatus !== 'TEMPO'}
                 value={editDueDate}
                 onChange={(e) => setEditDueDate(e.target.value)}
-                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg disabled:opacity-50"
+                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:opacity-50"
               />
             </div>
             <div>
-              <label htmlFor="ed-note" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ed-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Keterangan
               </label>
               <input
@@ -804,7 +804,7 @@ export function SupplierTab({
                 type="text"
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
-                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
           </div>
@@ -812,7 +812,7 @@ export function SupplierTab({
             <button
               type="submit"
               disabled={savingEdit}
-              className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
             >
               {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan Kiriman'}
             </button>
@@ -821,16 +821,16 @@ export function SupplierTab({
       )}
 
       {/* Delivery Log Table */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 space-y-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 {isSupplier
                   ? 'Riwayat Pengiriman Suplai Saya'
                   : 'Daftar Kiriman Masuk dari Pemasok'}
               </h3>
-              <p className="text-xs text-zinc-500 tabular-price mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
                 Menampilkan {filteredDeliveries.length} dari {supplierDeliveries.length} kiriman
               </p>
             </div>
@@ -841,14 +841,14 @@ export function SupplierTab({
                 onChange={(e) => setDeliverySearch(e.target.value)}
                 placeholder="Cari barang, pemasok, surat jalan..."
                 aria-label="Cari daftar kiriman suplai"
-                className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-52"
+                className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-52"
               />
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
-                <Printer className="w-3.5 h-3.5 text-zinc-700" aria-hidden="true" />
+                <Printer className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" aria-hidden="true" />
                 <span>Cetak Ringkasan</span>
               </button>
             </div>
@@ -874,8 +874,8 @@ export function SupplierTab({
                 onClick={() => setDeliveryStatusFilter(chip.id)}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
                   deliveryStatusFilter === chip.id
-                    ? 'bg-[#14532D] text-white'
-                    : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                    : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                 }`}
               >
                 {chip.label}
@@ -884,14 +884,14 @@ export function SupplierTab({
           </div>
 
           {tableError && (
-            <p className="mt-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+            <p className="mt-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {tableError}
             </p>
           )}
         </div>
 
         {filteredDeliveries.length === 0 ? (
-          <div className="p-8 text-center text-sm text-zinc-500">
+          <div className="p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
             {supplierDeliveries.length === 0
               ? 'Belum ada catatan kiriman suplai barang.'
               : 'Tidak ada kiriman suplai pada filter ini.'}
@@ -900,7 +900,7 @@ export function SupplierTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Waktu &amp; Pemasok</th>
                   <th className="py-3 px-4 font-medium">Barang &amp; Faktur</th>
                   <th className="py-3 px-4 font-medium text-right">Qty</th>
@@ -912,16 +912,16 @@ export function SupplierTab({
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {filteredDeliveries.map((d) => {
                   const canManagePending = d.status === 'MENUNGGU_TERIMA' && canSubmit;
                   return (
-                    <tr key={d.id} className="hover:bg-zinc-50">
+                    <tr key={d.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                       <td className="py-3 px-4">
-                        <p className="font-semibold text-zinc-900">{d.supplierName}</p>
-                        <p className="text-zinc-500">{formatShortDate(d.createdAt)}</p>
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100">{d.supplierName}</p>
+                        <p className="text-zinc-500 dark:text-zinc-400">{formatShortDate(d.createdAt)}</p>
                         {d.batchCode && (
-                          <p className="font-mono text-[11px] text-[#14532D] mt-0.5">
+                          <p className="font-mono text-[11px] text-[#14532D] dark:text-emerald-400 mt-0.5">
                             {d.batchCode}
                           </p>
                         )}
@@ -932,7 +932,7 @@ export function SupplierTab({
                             <button
                               type="button"
                               onClick={() => setPreviewPhoto(d.invoicePhoto || null)}
-                              className="w-10 h-10 rounded border border-zinc-300 overflow-hidden shrink-0 cursor-pointer"
+                              className="w-10 h-10 rounded border border-zinc-300 dark:border-zinc-600 overflow-hidden shrink-0 cursor-pointer"
                               aria-label="Lihat foto faktur surat jalan"
                             >
                               <img
@@ -943,43 +943,43 @@ export function SupplierTab({
                             </button>
                           )}
                           <div>
-                            <p className="font-medium text-zinc-900">{d.productName}</p>
-                            <p className="text-zinc-500">
+                            <p className="font-medium text-zinc-900 dark:text-zinc-100">{d.productName}</p>
+                            <p className="text-zinc-500 dark:text-zinc-400">
                               {d.variantLabel} · {d.note}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-price text-zinc-900">
+                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-price text-zinc-900 dark:text-zinc-100">
                         +{d.quantity}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-price text-zinc-700">
+                      <td className="py-3 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
                         {d.unitCost > 0 ? formatRupiah(d.unitCost * d.quantity) : '-'}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`font-semibold ${
                             d.paymentStatus === 'LUNAS'
-                              ? 'text-[#14532D]'
+                              ? 'text-[#14532D] dark:text-emerald-400'
                               : d.paymentStatus === 'TEMPO'
-                                ? 'text-amber-700'
-                                : 'text-zinc-700'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-zinc-700 dark:text-zinc-300'
                           }`}
                         >
                           {d.paymentStatus || 'TUNAI'}
                         </span>
                         {d.dueDate && d.paymentStatus === 'TEMPO' && (
-                          <p className="text-[11px] text-zinc-500">Tempo: {d.dueDate}</p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Tempo: {d.dueDate}</p>
                         )}
                       </td>
                       <td className="py-3 px-4">
                         {d.status === 'DITERIMA' ? (
-                          <span className="inline-flex items-center gap-1 text-[#14532D] font-semibold">
+                          <span className="inline-flex items-center gap-1 text-[#14532D] dark:text-emerald-400 font-semibold">
                             <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Diterima ({d.receivedBy || 'Gudang'})</span>
                           </span>
                         ) : (
-                          <span className="font-semibold text-amber-700">Menunggu Gudang</span>
+                          <span className="font-semibold text-amber-700 dark:text-amber-400">Menunggu Gudang</span>
                         )}
                       </td>
                       {(canReceive || canSubmit) && (
@@ -990,7 +990,7 @@ export function SupplierTab({
                                 type="button"
                                 disabled={receivingId === d.id}
                                 onClick={() => handleReceiveDelivery(d.id)}
-                                className="px-3 py-1.5 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                                className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                               >
                                 {receivingId === d.id ? 'Memproses...' : 'Terima ke Stok'}
                               </button>
@@ -1011,7 +1011,7 @@ export function SupplierTab({
                                     setTableError('');
                                   }}
                                   title="Edit kiriman"
-                                  className="p-1.5 rounded border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                                  className="p-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
@@ -1028,7 +1028,7 @@ export function SupplierTab({
                                     type="button"
                                     onClick={() => setConfirmCancelId(d.id)}
                                     title="Batalkan kiriman"
-                                    className="p-1.5 rounded text-zinc-400 hover:text-red-600 cursor-pointer"
+                                    className="p-1.5 rounded text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -1040,14 +1040,14 @@ export function SupplierTab({
                                 type="button"
                                 onClick={() => handleDuplicateDeliveryToForm(d)}
                                 title="Duplikat ke form surat jalan"
-                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer whitespace-nowrap print:hidden"
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap print:hidden"
                               >
                                 <Copy className="w-3 h-3" aria-hidden="true" />
                                 <span>Duplikat</span>
                               </button>
                             )}
                             {d.status === 'DITERIMA' && (
-                              <span className="text-zinc-400">Masuk stok</span>
+                              <span className="text-zinc-400 dark:text-zinc-500">Masuk stok</span>
                             )}
                           </div>
                         </td>
@@ -1067,17 +1067,17 @@ export function SupplierTab({
           aria-modal="true"
           aria-label="Pratinjau foto faktur surat jalan"
           onClick={() => setPreviewPhoto(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-xl w-full bg-white rounded-xl overflow-hidden shadow-xl"
+            className="relative max-w-xl w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-xl"
           >
             <button
               type="button"
               onClick={() => setPreviewPhoto(null)}
               aria-label="Tutup foto"
-              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-zinc-800 hover:bg-white shadow cursor-pointer"
+              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 dark:bg-zinc-900/90 text-zinc-800 dark:text-zinc-200 hover:bg-white dark:hover:bg-zinc-800 shadow cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

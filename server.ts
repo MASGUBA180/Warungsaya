@@ -390,6 +390,7 @@ function appendWhatsappNotification(
     addressNote: order.addressNote,
     total: order.total,
     paymentStatus: order.paymentStatus,
+    deliveryMethod: order.deliveryMethod,
     trigger,
     storeUrl,
   });
@@ -693,6 +694,7 @@ async function startServer() {
     const custPhoneDigits = normalizePhoneDigits(customer.phone);
     const myOrders = db.orders
       .filter((o) => doesCustomerOwnOrder(customer, o))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .map(sanitizeOrderForPublic);
     const myComplaints = db.complaints.filter(
       (c) =>
@@ -711,6 +713,20 @@ async function startServer() {
       kasbon: myKasbon,
     });
   });
+
+  app.get(
+    '/api/customer/orders',
+    requireCustomerAuth,
+    (req: CustomerAuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const customer = req.customer!;
+      const myOrders = db.orders
+        .filter((o) => doesCustomerOwnOrder(customer, o))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .map(sanitizeOrderForPublic);
+      res.json({orders: myOrders});
+    }
+  );
 
   app.patch(
     '/api/customer/profile',
@@ -1423,6 +1439,57 @@ async function startServer() {
         ? String(req.body?.qrisNmid ?? db.settings.qrisNmid ?? 'ID1020260000188').trim()
         : db.settings.qrisNmid;
 
+      const validCategories = new Set([
+        'Semua',
+        'Sembako',
+        'Kopi & Gula',
+        'Dapur & Bumbu',
+        'Kebersihan',
+        'Galon & Minuman',
+      ]);
+      const rawPromo = req.body?.promoBanner;
+      const existingPromo = db.settings.promoBanner ?? {
+        enabled: true,
+        badge: 'Promo Hari Ini',
+        title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+        description:
+          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus harga spesial beras pulen & minyak goreng sawit.',
+        ctaLabel: 'Lihat Promo Sembako',
+        targetCategory: 'Sembako' as const,
+      };
+      const nextPromoBanner =
+        rawPromo && typeof rawPromo === 'object'
+          ? {
+              enabled: Boolean((rawPromo as {enabled?: unknown}).enabled),
+              badge:
+                String((rawPromo as {badge?: unknown}).badge ?? existingPromo.badge)
+                  .trim()
+                  .slice(0, 40) || 'Promo Hari Ini',
+              title:
+                String((rawPromo as {title?: unknown}).title ?? existingPromo.title)
+                  .trim()
+                  .slice(0, 140) || existingPromo.title,
+              description: String(
+                (rawPromo as {description?: unknown}).description ?? existingPromo.description
+              )
+                .trim()
+                .slice(0, 260),
+              ctaLabel:
+                String((rawPromo as {ctaLabel?: unknown}).ctaLabel ?? existingPromo.ctaLabel)
+                  .trim()
+                  .slice(0, 40) || 'Belanja Sekarang',
+              targetCategory: validCategories.has(
+                String((rawPromo as {targetCategory?: unknown}).targetCategory || '')
+              )
+                ? (String((rawPromo as {targetCategory?: unknown}).targetCategory) as StoreSettings['promoBanner'] extends infer P
+                    ? P extends {targetCategory?: infer C}
+                      ? C
+                      : never
+                    : never)
+                : existingPromo.targetCategory || 'Semua',
+            }
+          : existingPromo;
+
       db.settings = {
         ...db.settings,
         name: name.length >= 2 ? name : db.settings.name,
@@ -1443,6 +1510,7 @@ async function startServer() {
         whatsappNumber,
         qrisMerchantName,
         qrisNmid,
+        promoBanner: nextPromoBanner,
         storeCoords:
           req.body?.storeCoords === null
             ? null
@@ -1453,7 +1521,7 @@ async function startServer() {
         req.user!,
         'UBAH_PENGATURAN',
         'StoreSettings',
-        `Perbarui profil / jam buka / ongkir / koordinat / WA toko`
+        `Perbarui profil / jam buka / ongkir / promo / koordinat / WA toko`
       );
       saveDatabase(db);
       res.json({settings: db.settings});

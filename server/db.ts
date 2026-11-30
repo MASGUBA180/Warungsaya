@@ -99,6 +99,15 @@ function createInitialDatabase(): TokoDatabase {
       whatsappNumber: '6281279008899',
       qrisMerchantName: 'TOKO DIMAS JAYA',
       qrisNmid: 'ID1020260000188',
+      promoBanner: {
+        enabled: true,
+        badge: 'Promo Hari Ini',
+        title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+        description:
+          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus harga spesial beras pulen & minyak goreng sawit.',
+        ctaLabel: 'Lihat Promo Sembako',
+        targetCategory: 'Sembako',
+      },
     },
     products: [
       {
@@ -444,6 +453,17 @@ export function loadDatabase(): TokoDatabase {
     if (!parsed.settings.qrisMerchantName) parsed.settings.qrisMerchantName = 'TOKO DIMAS JAYA';
     if (!parsed.settings.qrisNmid) parsed.settings.qrisNmid = 'ID1020260000188';
     if (!parsed.settings.whatsappNumber) parsed.settings.whatsappNumber = '6281279008899';
+    if (!parsed.settings.promoBanner) {
+      parsed.settings.promoBanner = {
+        enabled: true,
+        badge: 'Promo Hari Ini',
+        title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+        description:
+          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus harga spesial beras pulen & minyak goreng sawit.',
+        ctaLabel: 'Lihat Promo Sembako',
+        targetCategory: 'Sembako',
+      };
+    }
     return parsed;
   } catch {
     const fallback = createInitialDatabase();

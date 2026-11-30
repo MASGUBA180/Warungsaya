@@ -7,6 +7,8 @@ export type DivisionRole =
   | 'KURIR'
   | 'KEUANGAN';
 
+export type StoreSection = 'beranda' | 'katalog' | 'lokasi';
+
 export type ProductCategory =
   | 'Semua'
   | 'Sembako'
@@ -92,6 +94,15 @@ export interface Product {
   variants: ProductVariant[];
 }
 
+export interface PromotionalBannerConfig {
+  enabled: boolean;
+  badge: string;
+  title: string;
+  description: string;
+  ctaLabel: string;
+  targetCategory?: ProductCategory;
+}
+
 export interface StoreSettings {
   name: string;
   tagline: string;
@@ -111,6 +122,7 @@ export interface StoreSettings {
   whatsappNumber?: string;
   qrisMerchantName?: string;
   qrisNmid?: string;
+  promoBanner?: PromotionalBannerConfig;
 }
 
 export interface OrderItem {

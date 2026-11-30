@@ -491,17 +491,17 @@ export function CashierPosTab({
   return (
     <div className="space-y-8">
       {/* Shift Kasir (Buka / Tutup Laci) */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 print:hidden">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 print:hidden">
         {openShift ? (
           <>
             <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-[#14532D] flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 flex items-center gap-1.5">
                 <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Shift Kasir Aktif — {openShift.cashierName}</span>
               </p>
-              <p className="text-xs text-zinc-600 tabular-price">
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
                 Modal awal {formatRupiah(openShift.openingCash)} · Perkiraan kas tunai{' '}
-                <strong className="text-zinc-900">{formatRupiah(openShift.expectedCash)}</strong> ·
+                <strong className="text-zinc-900 dark:text-zinc-100">{formatRupiah(openShift.expectedCash)}</strong> ·
                 QRIS {formatRupiah(openShift.qrisSalesTotal)}
               </p>
             </div>
@@ -512,7 +512,7 @@ export function CashierPosTab({
                 setShiftCashInput(String(openShift.expectedCash));
                 setShiftError('');
               }}
-              className="px-4 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-900 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
             >
               Tutup Shift &amp; Hitung Laci
             </button>
@@ -520,8 +520,8 @@ export function CashierPosTab({
         ) : (
           <>
             <div>
-              <p className="text-xs font-semibold text-zinc-900">Laci Kasir Belum Dibuka</p>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Laci Kasir Belum Dibuka</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Catat uang modal kembalian awal sebelum melayani transaksi agar selisih kas tercatat otomatis.
               </p>
             </div>
@@ -532,7 +532,7 @@ export function CashierPosTab({
                 setShiftCashInput('150000');
                 setShiftError('');
               }}
-              className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
             >
               Buka Shift Kasir
             </button>
@@ -543,10 +543,10 @@ export function CashierPosTab({
       {showShiftModal && (
         <form
           onSubmit={handleOpenCloseShift}
-          className="bg-zinc-50 border border-zinc-300 rounded-xl p-5 space-y-4 print:hidden"
+          className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl p-5 space-y-4 print:hidden"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-zinc-900">
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
               {showShiftModal === 'open'
                 ? 'Buka Shift Laci Kasir'
                 : 'Tutup Shift & Setoran Laci Kasir'}
@@ -554,14 +554,14 @@ export function CashierPosTab({
             <button
               type="button"
               onClick={() => setShowShiftModal(null)}
-              className="text-xs text-zinc-600 hover:text-zinc-900 cursor-pointer"
+              className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
             >
               Batal
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="shift-cash" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="shift-cash" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 {showShiftModal === 'open'
                   ? 'Modal Awal Laci (Rp)'
                   : 'Uang Tunai Fisik Dihitung (Rp)'}
@@ -573,11 +573,11 @@ export function CashierPosTab({
                 min={0}
                 value={shiftCashInput}
                 onChange={(e) => setShiftCashInput(e.target.value)}
-                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
             <div>
-              <label htmlFor="shift-note" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="shift-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Catatan Shift (Opsional)
               </label>
               <input
@@ -586,12 +586,12 @@ export function CashierPosTab({
                 value={shiftNoteInput}
                 onChange={(e) => setShiftNoteInput(e.target.value)}
                 placeholder="Shift pagi / sore"
-                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
           </div>
           {shiftError && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {shiftError}
             </p>
           )}
@@ -599,7 +599,7 @@ export function CashierPosTab({
             <button
               type="submit"
               disabled={shiftSaving}
-              className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
             >
               {shiftSaving
                 ? 'Menyimpan...'
@@ -613,24 +613,24 @@ export function CashierPosTab({
 
       {/* Held Receipts Strip */}
       {heldTickets.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2.5 print:hidden">
-          <p className="text-xs font-semibold text-amber-950">
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl p-4 space-y-2.5 print:hidden">
+          <p className="text-xs font-semibold text-amber-950 dark:text-amber-200">
             Struk Ditahan ({heldTickets.length}) — Klik Panggil untuk melanjutkan transaksi
           </p>
           <div className="flex flex-wrap gap-2">
             {heldTickets.map((t) => (
               <div
                 key={t.id}
-                className="inline-flex items-center gap-2 bg-white border border-amber-300 rounded-lg px-3 py-1.5 text-xs"
+                className="inline-flex items-center gap-2 bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-800 rounded-lg px-3 py-1.5 text-xs"
               >
-                <span className="font-semibold text-zinc-900">{t.customerName}</span>
-                <span className="text-zinc-500">
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">{t.customerName}</span>
+                <span className="text-zinc-500 dark:text-zinc-400">
                   · {t.items.length} item ({t.savedAt})
                 </span>
                 <button
                   type="button"
                   onClick={() => handleResumeTicket(t)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#14532D] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Panggil</span>
@@ -641,7 +641,7 @@ export function CashierPosTab({
                     setHeldTickets((prev) => prev.filter((item) => item.id !== t.id))
                   }
                   aria-label="Hapus struk ditahan"
-                  className="text-zinc-400 hover:text-red-600 cursor-pointer"
+                  className="text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -653,11 +653,11 @@ export function CashierPosTab({
 
       {/* POS Terminal */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 print:hidden">
-        <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
+        <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">Kasir Langsung (POS)</h3>
-              <p className="text-xs text-zinc-500">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Kasir Langsung (POS)</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Ketuk varian barang atau scan/ketik kode SKU lalu tekan Enter.
               </p>
             </div>
@@ -670,12 +670,12 @@ export function CashierPosTab({
               }}
               onKeyDown={handleSearchKeyDown}
               placeholder="Cari nama barang atau SKU..."
-              className="w-full sm:w-64 px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+              className="w-full sm:w-64 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
             />
           </div>
 
           {scanNotice && (
-            <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg px-3 py-2">
               {scanNotice}
             </p>
           )}
@@ -684,11 +684,11 @@ export function CashierPosTab({
             {filteredProducts.map((product) => (
               <div
                 key={product.id}
-                className="border border-zinc-200 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50"
+                className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
               >
                 <div>
-                  <p className="text-xs text-zinc-500">{product.category}</p>
-                  <p className="text-sm font-semibold text-zinc-900">{product.name}</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {product.variants.map((variant) => (
@@ -697,13 +697,13 @@ export function CashierPosTab({
                       type="button"
                       disabled={variant.stock <= 0}
                       onClick={() => addToBasket(product, variant)}
-                      className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white border border-zinc-300 text-zinc-800 hover:border-[#14532D] hover:text-[#14532D] disabled:opacity-40 cursor-pointer text-left"
+                      className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400 disabled:opacity-40 cursor-pointer text-left"
                     >
                       <span>
                         {variant.label} · {formatRupiah(variant.price)} ({variant.stock})
                       </span>
                       {variant.sku && (
-                        <span className="block font-mono text-[10px] text-zinc-400">
+                        <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
                           SKU: {variant.sku}
                         </span>
                       )}
@@ -718,34 +718,34 @@ export function CashierPosTab({
         {/* POS Checkout Ticket */}
         <form
           onSubmit={handleCheckoutPos}
-          className="lg:col-span-5 bg-white border border-zinc-200 rounded-xl p-5 flex flex-col justify-between gap-4"
+          className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-4"
         >
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-zinc-900">Struk Transaksi Toko</h3>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Struk Transaksi Toko</h3>
               {basket.length > 0 && (
                 <button
                   type="button"
                   onClick={handleHoldReceipt}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                 >
-                  <PauseCircle className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                  <PauseCircle className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                   <span>Tahan Struk</span>
                 </button>
               )}
             </div>
 
             {basket.length === 0 ? (
-              <p className="text-sm text-zinc-500 py-6 text-center border border-dashed border-zinc-200 rounded-lg">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 py-6 text-center border border-dashed border-zinc-200 dark:border-zinc-700 rounded-lg">
                 Belum ada barang dipilih.
               </p>
             ) : (
-              <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-lg max-h-52 overflow-y-auto">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg max-h-52 overflow-y-auto">
                 {basket.map((item) => (
                   <div key={item.key} className="p-3 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-zinc-900 truncate">{item.product.name}</p>
-                      <p className="text-zinc-500">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{item.product.name}</p>
+                      <p className="text-zinc-500 dark:text-zinc-400">
                         {item.variant.label} · {formatRupiah(item.variant.price)}
                       </p>
                     </div>
@@ -753,24 +753,24 @@ export function CashierPosTab({
                       <button
                         type="button"
                         onClick={() => updateBasketQty(item.key, -1)}
-                        className="p-1 border border-zinc-300 rounded hover:bg-zinc-100 cursor-pointer"
+                        className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
-                      <span className="font-mono font-semibold w-5 text-center tabular-price">
+                      <span className="font-mono font-semibold w-5 text-center tabular-price text-zinc-900 dark:text-zinc-100">
                         {item.quantity}
                       </span>
                       <button
                         type="button"
                         onClick={() => updateBasketQty(item.key, 1)}
-                        className="p-1 border border-zinc-300 rounded hover:bg-zinc-100 cursor-pointer"
+                        className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => updateBasketQty(item.key, -item.quantity)}
-                        className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer"
+                        className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -782,7 +782,7 @@ export function CashierPosTab({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="pos-customer" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="pos-customer" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Nama Pembeli
                 </label>
                 <input
@@ -790,18 +790,18 @@ export function CashierPosTab({
                   type="text"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="pos-method" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="pos-method" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Metode Bayar
                 </label>
                 <select
                   id="pos-method"
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 >
                   <option value="TUNAI">Tunai Laci</option>
                   <option value="QRIS">QRIS Dinamis</option>
@@ -812,10 +812,10 @@ export function CashierPosTab({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label htmlFor="pos-discount" className="text-xs text-zinc-600">
+                <label htmlFor="pos-discount" className="text-xs text-zinc-600 dark:text-zinc-400">
                   Diskon Belanja ({discountMode === 'RP' ? 'Nominal Rp' : 'Persen %'})
                 </label>
-                <div className="inline-flex rounded border border-zinc-300 overflow-hidden text-[11px]">
+                <div className="inline-flex rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden text-[11px]">
                   <button
                     type="button"
                     onClick={() => {
@@ -824,8 +824,8 @@ export function CashierPosTab({
                     }}
                     className={`px-2 py-0.5 cursor-pointer ${
                       discountMode === 'RP'
-                        ? 'bg-[#14532D] text-white font-semibold'
-                        : 'bg-white text-zinc-600'
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
+                        : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
                     }`}
                   >
                     Rp
@@ -838,8 +838,8 @@ export function CashierPosTab({
                     }}
                     className={`px-2 py-0.5 cursor-pointer ${
                       discountMode === 'PERCENT'
-                        ? 'bg-[#14532D] text-white font-semibold'
-                        : 'bg-white text-zinc-600'
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
+                        : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
                     }`}
                   >
                     %
@@ -854,14 +854,14 @@ export function CashierPosTab({
                 value={discountAmount}
                 onChange={(e) => setDiscountAmount(e.target.value)}
                 placeholder="0"
-                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
 
             {paymentMethod === 'TUNAI' && basketTotal > 0 && (
-              <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-3 space-y-2">
+              <div className="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="pos-cash" className="text-xs font-medium text-zinc-700">
+                  <label htmlFor="pos-cash" className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     Uang Diterima (Rp)
                   </label>
                   <input
@@ -871,14 +871,14 @@ export function CashierPosTab({
                     value={cashReceived}
                     onChange={(e) => setCashReceived(e.target.value)}
                     placeholder={String(basketTotal)}
-                    className="w-36 px-2.5 py-1.5 text-sm text-right font-mono tabular-price bg-white border border-zinc-300 rounded-md"
+                    className="w-36 px-2.5 py-1.5 text-sm text-right font-mono tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-md"
                   />
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => setCashReceived(String(basketTotal))}
-                    className="px-2 py-1 rounded border border-zinc-300 bg-white text-[11px] font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                    className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                   >
                     Uang Pas
                   </button>
@@ -887,20 +887,20 @@ export function CashierPosTab({
                       key={nom}
                       type="button"
                       onClick={() => setCashReceived(String(nom))}
-                      className="px-2 py-1 rounded border border-zinc-300 bg-white text-[11px] font-mono text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                      className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-mono text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                     >
                       {nom / 1000}rb
                     </button>
                   ))}
                 </div>
                 {cashReceived !== '' && (
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-zinc-200">
-                    <span className="text-zinc-600">
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-zinc-200 dark:border-zinc-700">
+                    <span className="text-zinc-600 dark:text-zinc-400">
                       {cashChange >= 0 ? 'Kembalian' : 'Kurang Bayar'}
                     </span>
                     <span
                       className={`font-mono font-bold tabular-price ${
-                        cashChange >= 0 ? 'text-[#14532D]' : 'text-amber-700'
+                        cashChange >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
                       }`}
                     >
                       {formatRupiah(Math.abs(cashChange))}
@@ -911,10 +911,10 @@ export function CashierPosTab({
             )}
 
             {paymentMethod === 'KASBON' && (
-              <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-3 space-y-2.5">
+              <div className="bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-lg p-3 space-y-2.5">
                 {uniqueKasbonCustomers.length > 0 && (
                   <div>
-                    <label htmlFor="pos-kasbon-pick" className="block text-xs text-zinc-700 mb-1">
+                    <label htmlFor="pos-kasbon-pick" className="block text-xs text-zinc-700 dark:text-zinc-300 mb-1">
                       Pilih Pelanggan Bon Tersimpan (Opsional)
                     </label>
                     <select
@@ -928,7 +928,7 @@ export function CashierPosTab({
                           if (found.address) setNotes(found.address);
                         }
                       }}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-md"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-md"
                     >
                       <option value="">-- Ketik nama baru atau pilih pelanggan --</option>
                       {uniqueKasbonCustomers.map((k) => (
@@ -940,7 +940,7 @@ export function CashierPosTab({
                   </div>
                 )}
                 <div>
-                  <label htmlFor="pos-kasbon-due" className="block text-xs text-zinc-700 mb-1">
+                  <label htmlFor="pos-kasbon-due" className="block text-xs text-zinc-700 dark:text-zinc-300 mb-1">
                     Tanggal Jatuh Tempo Bon (Opsional)
                   </label>
                   <input
@@ -948,7 +948,7 @@ export function CashierPosTab({
                     type="date"
                     value={kasbonDueDate}
                     onChange={(e) => setKasbonDueDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-md"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-md"
                   />
                 </div>
               </div>
@@ -956,7 +956,7 @@ export function CashierPosTab({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="pos-phone" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="pos-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   No. HP / WhatsApp {paymentMethod === 'KASBON' ? '' : '(Opsional)'}
                 </label>
                 <input
@@ -965,11 +965,11 @@ export function CashierPosTab({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="08xx..."
-                  className="w-full px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="pos-notes" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="pos-notes" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   {paymentMethod === 'KASBON' ? 'Alamat / Catatan Bon' : 'Catatan (Opsional)'}
                 </label>
                 <input
@@ -978,20 +978,20 @@ export function CashierPosTab({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Gang Makam RT..."
-                  className="w-full px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-zinc-200 space-y-3">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
             {posError && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
                 {posError}
               </p>
             )}
             {posSuccess && (
-              <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+              <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
                 {posSuccess}
               </p>
             )}
@@ -999,19 +999,19 @@ export function CashierPosTab({
             <div className="space-y-1 text-xs">
               {parsedDiscount > 0 && (
                 <>
-                  <div className="flex justify-between text-zinc-500 tabular-price">
+                  <div className="flex justify-between text-zinc-500 dark:text-zinc-400 tabular-price">
                     <span>Subtotal</span>
                     <span>{formatRupiah(basketSubtotal)}</span>
                   </div>
-                  <div className="flex justify-between text-[#14532D] tabular-price">
+                  <div className="flex justify-between text-[#14532D] dark:text-emerald-400 tabular-price">
                     <span>Diskon Kasir</span>
                     <span>- {formatRupiah(parsedDiscount)}</span>
                   </div>
                 </>
               )}
               <div className="flex items-center justify-between pt-1">
-                <span className="text-sm text-zinc-700 font-medium">Total Tagihan</span>
-                <span className="text-xl font-bold text-zinc-900 tabular-price">
+                <span className="text-sm text-zinc-700 dark:text-zinc-300 font-medium">Total Tagihan</span>
+                <span className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
                   {formatRupiah(basketTotal)}
                 </span>
               </div>
@@ -1020,7 +1020,7 @@ export function CashierPosTab({
             <button
               type="submit"
               disabled={submitting || basket.length === 0}
-              className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-50 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {submitting ? 'Memproses...' : 'Simpan Transaksi Kasir'}
             </button>
@@ -1030,13 +1030,13 @@ export function CashierPosTab({
 
       {/* Last POS Receipt + QRIS Card + Thermal Print & WA Receipt */}
       {lastPosOrder && (
-        <div className="bg-white border border-zinc-300 rounded-xl p-5 space-y-4 print:w-[72mm] print:mx-auto print:border-0 print:p-2 print:shadow-none">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl p-5 space-y-4 print:w-[72mm] print:mx-auto print:border-0 print:p-2 print:shadow-none print:bg-white print:text-black">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-mono font-bold text-[#14532D]">
+              <p className="text-xs font-mono font-bold text-[#14532D] dark:text-emerald-400 print:text-black">
                 TOKO DIMAS JAYA · #{lastPosOrder.orderNumber}
               </p>
-              <p className="text-sm font-semibold text-zinc-900">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 print:text-black">
                 {lastPosOrder.customerName} · {lastPosOrder.paymentMethod} ·{' '}
                 <span className="tabular-price">{formatRupiah(lastPosOrder.total)}</span>
               </p>
@@ -1046,7 +1046,7 @@ export function CashierPosTab({
                 href={buildPosWhatsappReceiptLink(lastPosOrder)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Kirim Struk WA</span>
@@ -1054,7 +1054,7 @@ export function CashierPosTab({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Cetak Struk</span>
@@ -1062,7 +1062,7 @@ export function CashierPosTab({
               <button
                 type="button"
                 onClick={() => setLastPosOrder(null)}
-                className="px-2.5 py-2 text-xs text-zinc-500 hover:text-zinc-900 cursor-pointer"
+                className="px-2.5 py-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
               >
                 Tutup
               </button>
@@ -1070,7 +1070,7 @@ export function CashierPosTab({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs print:grid-cols-1">
-            <div className="border border-zinc-200 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 print:bg-white print:border-zinc-400">
+            <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400">
               {lastPosOrder.items.map((item, idx) => (
                 <div key={idx} className="flex justify-between gap-2 tabular-price">
                   <span>
@@ -1080,22 +1080,22 @@ export function CashierPosTab({
                 </div>
               ))}
               {(lastPosOrder.discountAmount || 0) > 0 && (
-                <div className="flex justify-between gap-2 text-[#14532D] tabular-price">
+                <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
                   <span>Diskon</span>
                   <span>- {formatRupiah(lastPosOrder.discountAmount || 0)}</span>
                 </div>
               )}
-              <div className="flex justify-between gap-2 font-bold text-zinc-900 pt-2 border-t border-zinc-200 tabular-price">
+              <div className="flex justify-between gap-2 font-bold text-zinc-900 dark:text-zinc-100 print:text-black pt-2 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400 tabular-price">
                 <span>Total Dibayar</span>
                 <span>{formatRupiah(lastPosOrder.total)}</span>
               </div>
               {lastPosOrder.cashPaid !== undefined && (
                 <>
-                  <div className="flex justify-between gap-2 text-zinc-600 tabular-price">
+                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black tabular-price">
                     <span>Tunai Diterima</span>
                     <span>{formatRupiah(lastPosOrder.cashPaid)}</span>
                   </div>
-                  <div className="flex justify-between gap-2 font-semibold text-[#14532D] tabular-price">
+                  <div className="flex justify-between gap-2 font-semibold text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
                     <span>Kembalian</span>
                     <span>{formatRupiah(lastPosOrder.changeDue ?? 0)}</span>
                   </div>
@@ -1111,14 +1111,14 @@ export function CashierPosTab({
       )}
 
       {/* Incoming Online & COD Orders */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden print:hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 space-y-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden print:hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 Antrean Pesanan Online &amp; COD Masuk
               </h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 {role === 'KASIR'
                   ? 'Konfirmasi pesanan warga, tugaskan kurir antar COD, verifikasi pembayaran QRIS, dan selesaikan pengambilan di toko.'
                   : 'Kelola antrean pesanan online, tugaskan kurir COD, verifikasi QRIS masuk, atau teruskan ke Kurir.'}
@@ -1130,7 +1130,7 @@ export function CashierPosTab({
               onChange={(e) => setOnlineSearch(e.target.value)}
               placeholder="Cari kode, nama, atau HP..."
               aria-label="Cari pesanan online"
-              className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-full sm:w-56"
+              className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-full sm:w-56"
             />
           </div>
 
@@ -1151,8 +1151,8 @@ export function CashierPosTab({
                 onClick={() => setOnlineStatusFilter(chip.id)}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
                   onlineStatusFilter === chip.id
-                    ? 'bg-[#14532D] text-white'
-                    : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                    : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                 }`}
               >
                 {chip.label}
@@ -1161,14 +1161,14 @@ export function CashierPosTab({
           </div>
 
           {orderActionError && (
-            <p className="mt-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+            <p className="mt-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {orderActionError}
             </p>
           )}
         </div>
 
         {filteredOnlineOrders.length === 0 ? (
-          <div className="p-8 text-center text-sm text-zinc-500">
+          <div className="p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
             {onlineOrders.length === 0
               ? 'Belum ada pesanan online masuk.'
               : 'Tidak ada pesanan online pada filter ini.'}
@@ -1177,7 +1177,7 @@ export function CashierPosTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Kode</th>
                   <th className="py-3 px-4 font-medium">Pemesan &amp; Alamat</th>
                   <th className="py-3 px-4 font-medium">Barang</th>
@@ -1186,25 +1186,25 @@ export function CashierPosTab({
                   <th className="py-3 px-4 font-medium text-right">Aksi Kasir</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {filteredOnlineOrders.map((ord) => (
-                  <tr key={ord.id} className="hover:bg-zinc-50 align-top">
-                    <td className="py-3 px-4 font-mono text-xs font-semibold text-zinc-800 tabular-price">
+                  <tr key={ord.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 align-top">
+                    <td className="py-3 px-4 font-mono text-xs font-semibold text-zinc-800 dark:text-zinc-200 tabular-price">
                       {ord.orderNumber}
-                      <div className="font-sans font-normal text-zinc-400 mt-0.5">
+                      <div className="font-sans font-normal text-zinc-400 dark:text-zinc-500 mt-0.5">
                         {formatShortDate(ord.createdAt)}
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <p className="font-semibold text-zinc-900 text-xs">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-xs">
                         {ord.customerName} · {ord.phone}
                       </p>
-                      <p className="text-xs text-zinc-600 mt-0.5">{ord.addressNote}</p>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">{ord.addressNote}</p>
                       {ord.notes && (
-                        <p className="text-xs text-zinc-500 mt-0.5">Catatan: {ord.notes}</p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Catatan: {ord.notes}</p>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-xs text-zinc-700">
+                    <td className="py-3 px-4 text-xs text-zinc-700 dark:text-zinc-300">
                       {ord.items.map((item, idx) => (
                         <div key={idx}>
                           {item.productName} ({item.variantLabel}) x{item.quantity}
@@ -1213,16 +1213,16 @@ export function CashierPosTab({
                     </td>
                     <td className="py-3 px-4 text-xs space-y-1.5">
                       <div>
-                        <p className="font-medium text-zinc-800">
+                        <p className="font-medium text-zinc-800 dark:text-zinc-200">
                           {ORDER_STATUS_LABELS[ord.status]}
                         </p>
                         <p
                           className={`text-[11px] mt-0.5 ${
                             ord.paymentStatus === 'LUNAS'
-                              ? 'text-[#14532D] font-semibold'
+                              ? 'text-[#14532D] dark:text-emerald-400 font-semibold'
                               : ord.paymentMethod === 'QRIS'
-                                ? 'text-amber-700 font-semibold'
-                                : 'text-zinc-500'
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-zinc-500 dark:text-zinc-400'
                           }`}
                         >
                           {ord.paymentMethod} ·{' '}
@@ -1242,7 +1242,7 @@ export function CashierPosTab({
                               disabled={assigningCourierId === ord.id}
                               value={ord.assignedCourierId || ''}
                               onChange={(e) => handleAssignCourier(ord.id, e.target.value)}
-                              className="px-2 py-1 text-[11px] bg-white border border-zinc-300 rounded-md"
+                              className="px-2 py-1 text-[11px] bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-md"
                             >
                               <option value="">-- Tugaskan Kurir --</option>
                               {couriers.map((c) => (
@@ -1254,12 +1254,12 @@ export function CashierPosTab({
                           </div>
                         )}
                       {ord.assignedCourierName && (
-                        <p className="text-[11px] text-[#14532D] font-medium">
+                        <p className="text-[11px] text-[#14532D] dark:text-emerald-400 font-medium">
                           Kurir: {ord.assignedCourierName}
                         </p>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold tabular-price text-xs text-zinc-900">
+                    <td className="py-3 px-4 text-right font-semibold tabular-price text-xs text-zinc-900 dark:text-zinc-100">
                       {formatRupiah(ord.total)}
                     </td>
                     <td className="py-3 px-4 text-right">
@@ -1280,7 +1280,7 @@ export function CashierPosTab({
                             </button>
                           )}
                         {ord.paymentStatus === 'LUNAS' && ord.paymentMethod === 'QRIS' && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[#14532D] font-semibold px-1.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[#14532D] dark:text-emerald-400 font-semibold px-1.5">
                             <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                             <span>QRIS Lunas</span>
                           </span>
@@ -1289,7 +1289,7 @@ export function CashierPosTab({
                           <button
                             type="button"
                             onClick={() => handleUpdateOrderStatus(ord.id, 'DISIAPKAN')}
-                            className="px-2.5 py-1.5 rounded bg-[#14532D] text-white text-xs font-medium hover:bg-[#166534] cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
                           >
                             Siapkan
                           </button>
@@ -1300,7 +1300,7 @@ export function CashierPosTab({
                             <button
                               type="button"
                               onClick={() => handleUpdateOrderStatus(ord.id, 'DIANTAR')}
-                              className="px-2.5 py-1.5 rounded bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
                             >
                               Kirim Kurir
                             </button>
@@ -1309,7 +1309,7 @@ export function CashierPosTab({
                           <button
                             type="button"
                             onClick={() => handleUpdateOrderStatus(ord.id, 'SELESAI')}
-                            className="px-2.5 py-1.5 rounded border border-zinc-300 bg-white text-zinc-800 text-xs font-medium hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                           >
                             Selesai Diambil
                           </button>
@@ -1320,7 +1320,7 @@ export function CashierPosTab({
                             <button
                               type="button"
                               onClick={() => handleUpdateOrderStatus(ord.id, 'SELESAI')}
-                              className="px-2.5 py-1.5 rounded border border-zinc-300 bg-white text-zinc-800 text-xs font-medium hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                             >
                               Selesai COD
                             </button>
@@ -1328,13 +1328,13 @@ export function CashierPosTab({
                         {role === 'KASIR' &&
                           ord.deliveryMethod === 'cod' &&
                           (ord.status === 'DISIAPKAN' || ord.status === 'DIANTAR') && (
-                            <span className="text-[11px] text-zinc-500 px-2">Menunggu Kurir</span>
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 px-2">Menunggu Kurir</span>
                           )}
                         {(ord.status === 'MENUNGGU' || ord.status === 'DISIAPKAN') && (
                           <button
                             type="button"
                             onClick={() => handleUpdateOrderStatus(ord.id, 'DIBATALKAN')}
-                            className="px-2.5 py-1.5 rounded text-red-700 hover:bg-red-50 text-xs font-medium cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-medium cursor-pointer whitespace-nowrap"
                           >
                             Batalkan
                           </button>
@@ -1350,13 +1350,13 @@ export function CashierPosTab({
       </div>
 
       {/* Riwayat Transaksi Kasir (POS) */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden print:hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden print:hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-zinc-900">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Riwayat Transaksi Kasir (POS)
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5 tabular-price">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
               Menampilkan {Math.min(15, filteredPosOrders.length)} dari {posOrders.length} transaksi langsung di toko.
             </p>
           </div>
@@ -1366,19 +1366,19 @@ export function CashierPosTab({
             onChange={(e) => setPosHistorySearch(e.target.value)}
             placeholder="Cari no. struk atau pembeli..."
             aria-label="Cari riwayat POS"
-            className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-full sm:w-56"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-full sm:w-56"
           />
         </div>
 
         {filteredPosOrders.length === 0 ? (
-          <div className="p-6 text-center text-sm text-zinc-500">
+          <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
             Belum ada riwayat transaksi kasir POS.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">No. Struk</th>
                   <th className="py-3 px-4 font-medium">Pembeli</th>
                   <th className="py-3 px-4 font-medium">Ringkasan Barang</th>
@@ -1387,23 +1387,23 @@ export function CashierPosTab({
                   <th className="py-3 px-4 font-medium text-right">Struk</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {filteredPosOrders.slice(0, 15).map((ord) => (
-                  <tr key={ord.id} className="hover:bg-zinc-50">
-                    <td className="py-2.5 px-4 font-mono font-semibold text-zinc-800 tabular-price">
+                  <tr key={ord.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                    <td className="py-2.5 px-4 font-mono font-semibold text-zinc-800 dark:text-zinc-200 tabular-price">
                       {ord.orderNumber}
-                      <div className="font-sans font-normal text-zinc-400">
+                      <div className="font-sans font-normal text-zinc-400 dark:text-zinc-500">
                         {formatShortDate(ord.createdAt)}
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 font-medium text-zinc-900">{ord.customerName}</td>
-                    <td className="py-2.5 px-4 text-zinc-600">
+                    <td className="py-2.5 px-4 font-medium text-zinc-900 dark:text-zinc-100">{ord.customerName}</td>
+                    <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">
                       {ord.items
                         .map((i) => `${i.productName} (${i.variantLabel}) x${i.quantity}`)
                         .join(', ')}
                     </td>
-                    <td className="py-2.5 px-4 text-zinc-700 font-medium">{ord.paymentMethod}</td>
-                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-zinc-900 tabular-price">
+                    <td className="py-2.5 px-4 text-zinc-700 dark:text-zinc-300 font-medium">{ord.paymentMethod}</td>
+                    <td className="py-2.5 px-4 text-right font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
                       {formatRupiah(ord.total)}
                     </td>
                     <td className="py-2.5 px-4 text-right">
@@ -1412,14 +1412,14 @@ export function CashierPosTab({
                           href={buildPosWhatsappReceiptLink(ord)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50 text-[#14532D] font-medium hover:bg-emerald-100 whitespace-nowrap"
+                          className="px-2.5 py-1 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
                         >
                           WA
                         </a>
                         <button
                           type="button"
                           onClick={() => setLastPosOrder(ord)}
-                          className="px-2.5 py-1 rounded border border-zinc-300 bg-white text-zinc-800 font-medium hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                          className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                         >
                           Lihat Struk
                         </button>
@@ -1435,20 +1435,20 @@ export function CashierPosTab({
 
       {/* Riwayat Shift Kasir & Selisih Laci */}
       {closedShifts.length > 0 && (
-        <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden print:hidden">
-          <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between gap-3">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden print:hidden">
+          <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 Riwayat Tutup Shift &amp; Selisih Laci ({closedShifts.length})
               </h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Rekap kesesuaian kas tunai sistem dan uang fisik saat tutup laci.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowShiftHistory((v) => !v)}
-              className="px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
             >
               {showShiftHistory ? 'Tutup Tabel' : 'Lihat Riwayat Shift'}
             </button>
@@ -1457,7 +1457,7 @@ export function CashierPosTab({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-200 bg-zinc-50 text-zinc-500">
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
                     <th className="py-2.5 px-4 font-medium">Kasir &amp; Waktu</th>
                     <th className="py-2.5 px-4 font-medium text-right">Modal Awal</th>
                     <th className="py-2.5 px-4 font-medium text-right">Perkiraan Sistem</th>
@@ -1465,34 +1465,34 @@ export function CashierPosTab({
                     <th className="py-2.5 px-4 font-medium text-right">Selisih Laci</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {closedShifts.slice(0, 12).map((sh) => {
                     const diff = sh.discrepancy ?? 0;
                     return (
-                      <tr key={sh.id} className="hover:bg-zinc-50">
+                      <tr key={sh.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                         <td className="py-2.5 px-4">
-                          <p className="font-semibold text-zinc-900">{sh.cashierName}</p>
-                          <p className="text-zinc-500">
+                          <p className="font-semibold text-zinc-900 dark:text-zinc-100">{sh.cashierName}</p>
+                          <p className="text-zinc-500 dark:text-zinc-400">
                             {formatShortDate(sh.closedAt || sh.openedAt)}
                           </p>
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-600">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-600 dark:text-zinc-400">
                           {formatRupiah(sh.openingCash)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                           {formatRupiah(sh.expectedCash)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                           {formatRupiah(sh.countedCash ?? sh.expectedCash)}
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-price">
                           <span
                             className={`inline-block px-2 py-0.5 rounded border text-[11px] ${
                               diff === 0
-                                ? 'bg-emerald-50 border-emerald-200 text-[#14532D]'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
                                 : diff > 0
-                                  ? 'bg-zinc-50 border-zinc-300 text-zinc-800'
-                                  : 'bg-red-50 border-red-200 text-red-700'
+                                  ? 'bg-zinc-50 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200'
+                                  : 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
                             }`}
                           >
                             {diff === 0

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -10,9 +12,16 @@
   html {
     scroll-behavior: smooth;
     font-family: var(--font-sans);
+    color-scheme: light;
     color: #18181b;
     background-color: #fafafa;
     -webkit-font-smoothing: antialiased;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    color: #f4f4f5;
+    background-color: #09090b;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -25,3 +34,13 @@
 .tabular-price {
   font-variant-numeric: tabular-nums;
 }
+
+@media print {
+  html,
+  html.dark {
+    color-scheme: light;
+    color: #18181b;
+    background-color: #ffffff;
+  }
+}
+

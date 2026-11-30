@@ -1,19 +1,26 @@
 import {
   AlertCircle,
   Camera,
+  CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   LogOut,
   MapPin,
   MessageSquareWarning,
+  Package,
   RefreshCw,
   RotateCcw,
+  Search,
+  ShoppingBag,
   Trash2,
+  Truck,
   User,
   X,
 } from 'lucide-react';
-import {ChangeEvent, FormEvent, useCallback, useEffect, useState} from 'react';
+import {ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
 import {apiFetch} from '../lib/apiClient';
+import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
 import {
   COMPLAINT_CATEGORY_LABELS,
@@ -33,12 +40,17 @@ import type {
   KasbonRecord,
   Order,
 } from '../types/store';
+import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 
 interface CustomerAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   customer: CustomerProfile | null;
   customerToken: string | null;
+  notificationPermission?: BrowserNotificationPermissionState;
+  onRequestNotificationPermission?: () => Promise<void>;
+  onSendTestNotification?: () => boolean;
+  onOrdersSynced?: (orders: Order[]) => void;
   onAuthenticated: (token: string, profile: CustomerProfile) => void;
   onLogout: () => void;
   onOpenOrderTracker: (orderNumber: string) => void;
@@ -50,6 +62,10 @@ export function CustomerAccountModal({
   onClose,
   customer,
   customerToken,
+  notificationPermission,
+  onRequestNotificationPermission,
+  onSendTestNotification,
+  onOrdersSynced,
   onAuthenticated,
   onLogout,
   onOpenOrderTracker,
@@ -70,13 +86,18 @@ export function CustomerAccountModal({
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
   const [kasbonList, setKasbonList] = useState<KasbonRecord[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState('');
 
-  // Order status filter
+  // Order history search & status filter
+  const [orderSearch, setOrderSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<'ALL' | 'ACTIVE' | 'DONE' | 'CANCELLED'>('ALL');
 
   // Order cancellation inline state
   const [confirmCancelOrderNo, setConfirmCancelOrderNo] = useState<string | null>(null);
   const [cancellingOrderNo, setCancellingOrderNo] = useState<string | null>(null);
+  const [cancelOrderError, setCancelOrderError] = useState('');
 
   // Complaint submission state
   const [selectedOrderNo, setSelectedOrderNo] = useState('');
@@ -104,36 +125,103 @@ export function CustomerAccountModal({
   const [passError, setPassError] = useState('');
   const [savingPass, setSavingPass] = useState(false);
 
+  const fetchOrderHistory = useCallback(async () => {
+    if (!customerToken) return;
+    setLoadingOrders(true);
+    setOrdersError('');
+    try {
+      const res = await apiFetch<{orders?: Order[]; error?: string}>('/api/customer/orders', {
+        headers: {Authorization: `Bearer ${customerToken}`},
+      });
+      if (res.status === 401) {
+        setOrders([]);
+        setSessionExpiredNotice('Sesi akun pelanggan telah berakhir. Silakan masuk kembali.');
+        onLogout();
+        return;
+      }
+      if (!res.ok) {
+        setOrdersError(res.data.error || 'Gagal memuat riwayat pesanan Anda.');
+        return;
+      }
+      const fetchedOrders = res.data.orders || [];
+      setOrders(fetchedOrders);
+      onOrdersSynced?.(fetchedOrders);
+      if (fetchedOrders.length > 0) {
+        setSelectedOrderNo((prev) => prev || fetchedOrders[0].orderNumber);
+      }
+    } catch {
+      setOrdersError('Tidak dapat terhubung ke server untuk memuat riwayat pesanan.');
+    } finally {
+      setLoadingOrders(false);
+    }
+  }, [customerToken, onLogout, onOrdersSynced]);
+
   const loadCustomerPortal = useCallback(async () => {
     if (!customerToken) return;
     setLoadingData(true);
+    setLoadingOrders(true);
+    setOrdersError('');
     try {
-      const res = await apiFetch<{
-        customer?: CustomerProfile;
-        orders?: Order[];
-        complaints?: ComplaintRecord[];
-        kasbon?: KasbonRecord[];
-      }>('/api/customer/me', {
-        headers: {Authorization: `Bearer ${customerToken}`},
-      });
-      if (res.ok) {
-        const fetchedOrders = res.data.orders || [];
+      const [meRes, ordersRes] = await Promise.all([
+        apiFetch<{
+          customer?: CustomerProfile;
+          orders?: Order[];
+          complaints?: ComplaintRecord[];
+          kasbon?: KasbonRecord[];
+          error?: string;
+        }>('/api/customer/me', {
+          headers: {Authorization: `Bearer ${customerToken}`},
+        }),
+        apiFetch<{orders?: Order[]; error?: string}>('/api/customer/orders', {
+          headers: {Authorization: `Bearer ${customerToken}`},
+        }),
+      ]);
+
+      if (meRes.status === 401 || ordersRes.status === 401) {
+        setOrders([]);
+        setComplaints([]);
+        setKasbonList([]);
+        setSessionExpiredNotice('Sesi akun pelanggan telah berakhir. Silakan masuk kembali.');
+        onLogout();
+        return;
+      }
+
+      if (ordersRes.ok) {
+        const fetchedOrders = ordersRes.data.orders || [];
         setOrders(fetchedOrders);
-        setComplaints(res.data.complaints || []);
-        setKasbonList(res.data.kasbon || []);
+        onOrdersSynced?.(fetchedOrders);
         if (fetchedOrders.length > 0) {
           setSelectedOrderNo((prev) => prev || fetchedOrders[0].orderNumber);
         }
-        if (res.data.customer) {
-          setEditName(res.data.customer.name);
-          setEditAddr(res.data.customer.defaultAddress);
-          setEditSavedCoords(res.data.customer.savedCoords ?? null);
+      } else if (meRes.ok && meRes.data.orders) {
+        const fallbackOrders = meRes.data.orders;
+        setOrders(fallbackOrders);
+        onOrdersSynced?.(fallbackOrders);
+        if (fallbackOrders.length > 0) {
+          setSelectedOrderNo((prev) => prev || fallbackOrders[0].orderNumber);
+        }
+      } else {
+        setOrdersError(
+          ordersRes.data?.error || meRes.data?.error || 'Gagal memuat riwayat pesanan.'
+        );
+      }
+
+      if (meRes.ok) {
+        setComplaints(meRes.data.complaints || []);
+        setKasbonList(meRes.data.kasbon || []);
+        if (meRes.data.customer) {
+          setEditName(meRes.data.customer.name);
+          setEditAddr(meRes.data.customer.defaultAddress);
+          setEditSavedCoords(meRes.data.customer.savedCoords ?? null);
         }
       }
+    } catch {
+      setOrdersError('Gagal menghubungi server Toko Dimas Jaya.');
     } finally {
       setLoadingData(false);
+      setLoadingOrders(false);
     }
-  }, [customerToken]);
+  }, [customerToken, onLogout, onOrdersSynced]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -147,8 +235,44 @@ export function CustomerAccountModal({
       setEditName(customer.name);
       setEditAddr(customer.defaultAddress);
       setEditSavedCoords(customer.savedCoords ?? null);
+      setSessionExpiredNotice('');
     }
   }, [customer]);
+
+  const orderSummary = useMemo(() => {
+    const activeCount = orders.filter((o) =>
+      ['MENUNGGU', 'DISIAPKAN', 'DIANTAR'].includes(o.status)
+    ).length;
+    const completedCount = orders.filter((o) => o.status === 'SELESAI').length;
+    const cancelledCount = orders.filter((o) => o.status === 'DIBATALKAN').length;
+    const totalSpent = orders
+      .filter((o) => o.status !== 'DIBATALKAN')
+      .reduce((sum, o) => sum + o.total, 0);
+    return {activeCount, completedCount, cancelledCount, totalSpent};
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const query = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderFilter === 'ACTIVE' && !['MENUNGGU', 'DISIAPKAN', 'DIANTAR'].includes(o.status)) {
+        return false;
+      }
+      if (orderFilter === 'DONE' && o.status !== 'SELESAI') {
+        return false;
+      }
+      if (orderFilter === 'CANCELLED' && o.status !== 'DIBATALKAN') {
+        return false;
+      }
+      if (!query) return true;
+      const matchesCode = o.orderNumber.toLowerCase().includes(query);
+      const matchesItem = o.items.some(
+        (item) =>
+          item.productName.toLowerCase().includes(query) ||
+          item.variantLabel.toLowerCase().includes(query)
+      );
+      return matchesCode || matchesItem;
+    });
+  }, [orders, orderFilter, orderSearch]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -259,6 +383,7 @@ export function CustomerAccountModal({
   const handleCancelOrder = async (orderNumber: string) => {
     if (!customerToken) return;
     setCancellingOrderNo(orderNumber);
+    setCancelOrderError('');
     try {
       const res = await apiFetch<{order?: Order; error?: string}>(
         `/api/public/orders/${orderNumber}/cancel`,
@@ -271,10 +396,14 @@ export function CustomerAccountModal({
           body: JSON.stringify({}),
         }
       );
-      if (res.ok) {
-        setConfirmCancelOrderNo(null);
-        await loadCustomerPortal();
+      if (!res.ok) {
+        setCancelOrderError(res.data.error || `Gagal membatalkan pesanan ${orderNumber}.`);
+        return;
       }
+      setConfirmCancelOrderNo(null);
+      await fetchOrderHistory();
+    } catch {
+      setCancelOrderError('Tidak dapat terhubung ke server saat membatalkan pesanan.');
     } finally {
       setCancellingOrderNo(null);
     }
@@ -358,23 +487,23 @@ export function CustomerAccountModal({
       role="dialog"
       aria-modal="true"
       aria-label="Akun Pelanggan Toko Dimas Jaya"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl border border-zinc-200 shadow-xl overflow-hidden"
+        className="bg-white dark:bg-zinc-950 w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#F3F4F2] flex items-center justify-center text-[#14532D] shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[#F3F4F2] dark:bg-emerald-500/15 flex items-center justify-center text-[#14532D] dark:text-emerald-400 shrink-0">
               <User className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold text-zinc-900 truncate">
+              <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
                 {customer ? `Halo, ${customer.name}` : 'Akun Pelanggan Warga'}
               </h2>
-              <p className="text-xs text-zinc-500 truncate">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                 {customer
                   ? `${customer.phone} · Riwayat pesanan otomatis tersimpan`
                   : 'Masuk untuk melihat riwayat belanja tanpa mengetik ulang kode pesanan'}
@@ -386,7 +515,7 @@ export function CustomerAccountModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup akun pelanggan"
-            className="p-1.5 text-zinc-500 hover:text-zinc-900 rounded-lg hover:bg-zinc-100 cursor-pointer shrink-0"
+            className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -394,7 +523,17 @@ export function CustomerAccountModal({
 
         {!customer || !customerToken ? (
           <div className="p-6 overflow-y-auto space-y-5">
-            <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
+            {sessionExpiredNotice && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-3"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                <span>{sessionExpiredNotice}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 dark:bg-zinc-900 rounded-lg">
               <button
                 type="button"
                 onClick={() => {
@@ -403,8 +542,8 @@ export function CustomerAccountModal({
                 }}
                 className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   authMode === 'login'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-600 hover:text-zinc-900'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Masuk Pelanggan
@@ -417,8 +556,8 @@ export function CustomerAccountModal({
                 }}
                 className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   authMode === 'register'
-                    ? 'bg-white text-zinc-900 shadow-sm'
-                    : 'text-zinc-600 hover:text-zinc-900'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 Daftar Akun Baru
@@ -428,7 +567,7 @@ export function CustomerAccountModal({
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               {authMode === 'register' && (
                 <div>
-                  <label htmlFor="cust-name" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="cust-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Nama Lengkap
                   </label>
                   <input
@@ -438,13 +577,13 @@ export function CustomerAccountModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Contoh: Ibu Rina"
-                    className="w-full px-3 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                    className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                   />
                 </div>
               )}
 
               <div>
-                <label htmlFor="cust-phone" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="cust-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Nomor HP / WhatsApp
                 </label>
                 <input
@@ -454,13 +593,13 @@ export function CustomerAccountModal({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="08xx-xxxx-xxxx"
-                  className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                  className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                 />
               </div>
 
               {authMode === 'register' && (
                 <div>
-                  <label htmlFor="cust-addr" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="cust-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Alamat Utama Pengantaran
                   </label>
                   <input
@@ -470,13 +609,13 @@ export function CustomerAccountModal({
                     value={defaultAddress}
                     onChange={(e) => setDefaultAddress(e.target.value)}
                     placeholder="Gang Makam RT ..., Gunung Batin Udik"
-                    className="w-full px-3 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                    className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                   />
                 </div>
               )}
 
               <div>
-                <label htmlFor="cust-pass" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="cust-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Kata Sandi (Minimal 6 karakter)
                 </label>
                 <div className="relative">
@@ -488,12 +627,12 @@ export function CustomerAccountModal({
                     value={passcode}
                     onChange={(e) => setPasscode(e.target.value)}
                     placeholder="Masukkan kata sandi"
-                    className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                    className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPass((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                     aria-label={showPass ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
                   >
                     {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -504,7 +643,7 @@ export function CustomerAccountModal({
               {authError && (
                 <p
                   role="alert"
-                  className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3"
+                  className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3"
                 >
                   {authError}
                 </p>
@@ -513,7 +652,7 @@ export function CustomerAccountModal({
               <button
                 type="submit"
                 disabled={authLoading}
-                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
               >
                 {authLoading
                   ? 'Memproses...'
@@ -526,57 +665,64 @@ export function CustomerAccountModal({
         ) : (
           <div className="flex-1 flex flex-col min-h-0">
             {/* Subnav */}
-            <div className="px-6 py-3 border-b border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5">
+            <div className="px-6 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('orders')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     activeTab === 'orders'
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                   }`}
                 >
-                  Riwayat Belanja ({orders.length})
+                  <Package className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Riwayat Pesanan ({orders.length})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('complaints')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     activeTab === 'complaints'
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                   }`}
                 >
-                  Komplain &amp; Retur ({complaints.length})
+                  <MessageSquareWarning className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Komplain &amp; Retur ({complaints.length})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab('profile')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     activeTab === 'profile'
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                   }`}
                 >
-                  Alamat &amp; Profil
+                  <User className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Alamat &amp; Profil</span>
                 </button>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={loadCustomerPortal}
-                  disabled={loadingData}
-                  className="p-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-900 cursor-pointer"
+                  onClick={activeTab === 'orders' ? fetchOrderHistory : loadCustomerPortal}
+                  disabled={loadingData || loadingOrders}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer disabled:opacity-60"
                   aria-label="Muat ulang riwayat"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingData ? 'animate-spin' : ''}`} />
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${loadingData || loadingOrders ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span className="hidden sm:inline">Muat Ulang</span>
                 </button>
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Keluar</span>
@@ -586,10 +732,57 @@ export function CustomerAccountModal({
 
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {activeTab === 'orders' && (
-                <>
+                <section aria-labelledby="order-history-heading" className="space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3
+                        id="order-history-heading"
+                        className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2"
+                      >
+                        <Package className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                        <span>Riwayat Pesanan</span>
+                      </h3>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        Daftar pesanan sebelumnya yang tersimpan untuk nomor {customer.phone}.
+                      </p>
+                    </div>
+                  </div>
+
+                  {notificationPermission !== undefined && onRequestNotificationPermission && (
+                    <OrderNotificationOptIn
+                      compact
+                      permission={notificationPermission}
+                      onRequestPermission={onRequestNotificationPermission}
+                      onSendTest={onSendTestNotification}
+                    />
+                  )}
+
+                  {orders.length > 0 && (
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Total Pesanan</p>
+                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
+                          {orders.length} kali
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Dalam Proses</p>
+                        <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-0.5">
+                          {orderSummary.activeCount} aktif
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Total Belanja</p>
+                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5 truncate">
+                          {formatRupiah(orderSummary.totalSpent)}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {kasbonList.some((k) => k.amountDue - k.totalPaid > 0) && (
-                    <div className="border border-amber-200 bg-amber-50/70 rounded-xl p-4 space-y-2">
-                      <p className="text-xs font-bold text-amber-950">
+                    <div className="border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/40 rounded-xl p-4 space-y-2">
+                      <p className="text-xs font-bold text-amber-950 dark:text-amber-200">
                         Catatan Kasbon / Bon Aktif Anda
                       </p>
                       <div className="space-y-1.5">
@@ -600,16 +793,18 @@ export function CustomerAccountModal({
                             return (
                               <div
                                 key={k.id}
-                                className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white border border-amber-200 rounded-lg px-3 py-2"
+                                className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2"
                               >
                                 <div className="min-w-0">
-                                  <p className="font-medium text-zinc-900">{k.note}</p>
-                                  <p className="text-[11px] text-zinc-500">
+                                  <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                                    {k.note}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                                     Terbayar {formatRupiah(k.totalPaid)} dari {formatRupiah(k.amountDue)}
                                     {k.dueDate ? ` · Jatuh tempo ${k.dueDate}` : ''}
                                   </p>
                                 </div>
-                                <span className="font-bold text-amber-900 tabular-price whitespace-nowrap">
+                                <span className="font-bold text-amber-900 dark:text-amber-300 tabular-price whitespace-nowrap">
                                   Sisa {formatRupiah(remaining)}
                                 </span>
                               </div>
@@ -619,113 +814,242 @@ export function CustomerAccountModal({
                     </div>
                   )}
 
-                  {orders.length === 0 ? (
-                    <div className="p-8 text-center border border-dashed border-zinc-200 rounded-xl space-y-2">
-                      <p className="text-sm font-semibold text-zinc-900">
+                  {ordersError && (
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3.5 text-xs text-red-800 dark:text-red-200"
+                    >
+                      <div className="flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
+                        <span>{ordersError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={fetchOrderHistory}
+                        className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-red-300 dark:border-red-700 font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/40 cursor-pointer"
+                      >
+                        Coba Lagi
+                      </button>
+                    </div>
+                  )}
+
+                  {cancelOrderError && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-200"
+                    >
+                      <span>{cancelOrderError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCancelOrderError('')}
+                        className="text-red-600 dark:text-red-300 hover:underline cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                  )}
+
+                  {loadingOrders && orders.length === 0 ? (
+                    <div className="space-y-3" aria-label="Memuat riwayat pesanan">
+                      {[0, 1].map((idx) => (
+                        <div
+                          key={idx}
+                          className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 bg-white dark:bg-zinc-900 space-y-3 animate-pulse"
+                        >
+                          <div className="flex justify-between gap-4">
+                            <div className="space-y-2 flex-1">
+                              <div className="h-3.5 w-36 bg-zinc-200 dark:bg-zinc-800 rounded" />
+                              <div className="h-4 w-48 bg-zinc-200 dark:bg-zinc-800 rounded" />
+                            </div>
+                            <div className="h-5 w-24 bg-zinc-200 dark:bg-zinc-800 rounded" />
+                          </div>
+                          <div className="h-14 bg-zinc-100 dark:bg-zinc-800/70 rounded-lg" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : orders.length === 0 && !ordersError ? (
+                    <div className="p-8 text-center border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl space-y-2">
+                      <div className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center mx-auto text-zinc-500 dark:text-zinc-400">
+                        <ShoppingBag className="w-5 h-5" aria-hidden="true" />
+                      </div>
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                         Belum ada pesanan tercatat di akun ini
                       </p>
-                      <p className="text-xs text-zinc-500">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
                         Setiap belanja sembako memakai nomor HP {customer.phone} akan tersimpan di sini otomatis.
                       </p>
                     </div>
-                  ) : (
+                  ) : orders.length > 0 ? (
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                          [
-                            ['ALL', `Semua (${orders.length})`],
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(
                             [
-                              'ACTIVE',
-                              `Aktif (${orders.filter((o) => ['MENUNGGU', 'DISIAPKAN', 'DIANTAR'].includes(o.status)).length})`,
-                            ],
-                            [
-                              'DONE',
-                              `Selesai (${orders.filter((o) => o.status === 'SELESAI').length})`,
-                            ],
-                            [
-                              'CANCELLED',
-                              `Batal (${orders.filter((o) => o.status === 'DIBATALKAN').length})`,
-                            ],
-                          ] as const
-                        ).map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setOrderFilter(id)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                              orderFilter === id
-                                ? 'bg-[#14532D] text-white'
-                                : 'border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
+                              ['ALL', `Semua (${orders.length})`],
+                              ['ACTIVE', `Aktif (${orderSummary.activeCount})`],
+                              ['DONE', `Selesai (${orderSummary.completedCount})`],
+                              ['CANCELLED', `Batal (${orderSummary.cancelledCount})`],
+                            ] as const
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => setOrderFilter(id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                orderFilter === id
+                                  ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                                  : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="relative w-full sm:w-56">
+                          <Search
+                            className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            type="search"
+                            value={orderSearch}
+                            onChange={(e) => setOrderSearch(e.target.value)}
+                            placeholder="Cari kode / nama barang..."
+                            aria-label="Cari riwayat pesanan"
+                            className="w-full pl-8 pr-7 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-200 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                          {orderSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setOrderSearch('')}
+                              aria-label="Hapus pencarian pesanan"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      {orders
-                        .filter((o) => {
-                          if (orderFilter === 'ACTIVE')
-                            return ['MENUNGGU', 'DISIAPKAN', 'DIANTAR'].includes(o.status);
-                          if (orderFilter === 'DONE') return o.status === 'SELESAI';
-                          if (orderFilter === 'CANCELLED') return o.status === 'DIBATALKAN';
-                          return true;
-                        })
-                        .map((ord) => {
+                      {filteredOrders.length === 0 ? (
+                        <div className="p-6 text-center border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl space-y-2.5">
+                          <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                            Tidak ada pesanan yang cocok dengan filter ini.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOrderFilter('ALL');
+                              setOrderSearch('');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Tampilkan Semua Pesanan</span>
+                          </button>
+                        </div>
+                      ) : (
+                        filteredOrders.map((ord) => {
                           const latestWa = ord.whatsappNotifications?.[0];
+                          const StatusIcon =
+                            ord.status === 'SELESAI'
+                              ? CheckCircle2
+                              : ord.status === 'DIANTAR'
+                                ? Truck
+                                : ord.status === 'DIBATALKAN'
+                                  ? AlertCircle
+                                  : Clock;
+                          const statusBadgeClass =
+                            ord.status === 'SELESAI'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : ord.status === 'DIBATALKAN'
+                                ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800'
+                                : 'bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+
                           return (
-                            <div
+                            <article
                               key={ord.id}
-                              className="border border-zinc-200 rounded-xl p-4 bg-white space-y-3"
+                              className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 bg-white dark:bg-zinc-900 space-y-3"
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div>
-                                  <p className="font-mono text-xs font-semibold text-[#14532D] tabular-price">
-                                    {ord.orderNumber} · {formatShortDate(ord.createdAt)}
-                                  </p>
-                                  <p className="text-sm font-bold text-zinc-900 mt-0.5">
-                                    {ORDER_STATUS_LABELS[ord.status]}
-                                  </p>
-                                  <p className="text-[11px] text-zinc-500 mt-0.5">
-                                    {ord.paymentMethod} ·{' '}
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="font-mono text-xs font-semibold text-[#14532D] dark:text-emerald-400 tabular-price">
+                                      {ord.orderNumber} · {formatShortDate(ord.createdAt)}
+                                    </p>
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${statusBadgeClass}`}
+                                    >
+                                      <StatusIcon className="w-3 h-3" aria-hidden="true" />
+                                      <span>{ORDER_STATUS_LABELS[ord.status]}</span>
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    {ord.deliveryMethod === 'cod'
+                                      ? 'Antar ke Rumah'
+                                      : ord.deliveryMethod === 'pickup'
+                                        ? 'Ambil di Toko'
+                                        : 'Belanja di Toko'}{' '}
+                                    · {ord.paymentMethod} ·{' '}
                                     {ord.paymentStatus
                                       ? PAYMENT_STATUS_LABELS[ord.paymentStatus]
                                       : 'Tunai/COD'}
                                   </p>
                                 </div>
-                                <p className="text-base font-bold text-zinc-900 tabular-price">
+                                <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
                                   {formatRupiah(ord.total)}
                                 </p>
                               </div>
 
-                              <div className="text-xs text-zinc-600 bg-zinc-50 rounded-lg p-3 space-y-1">
+                              <div className="text-xs text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-800/70 rounded-lg p-3 space-y-1.5">
                                 {ord.items.map((item, idx) => (
                                   <div key={idx} className="flex justify-between gap-2">
                                     <span>
                                       {item.productName} ({item.variantLabel}) x{item.quantity}
                                     </span>
-                                    <span className="tabular-price font-medium">
+                                    <span className="tabular-price font-medium text-zinc-900 dark:text-zinc-100">
                                       {formatRupiah(item.unitPrice * item.quantity)}
                                     </span>
                                   </div>
                                 ))}
+                                {(ord.deliveryFee > 0 || (ord.discountAmount || 0) > 0) && (
+                                  <div className="pt-1.5 mt-1.5 border-t border-zinc-200 dark:border-zinc-700/80 space-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    {ord.deliveryFee > 0 && (
+                                      <div className="flex justify-between gap-2">
+                                        <span>Ongkos Antar</span>
+                                        <span className="tabular-price">
+                                          {formatRupiah(ord.deliveryFee)}
+                                        </span>
+                                      </div>
+                                    )}
+                                    {(ord.discountAmount || 0) > 0 && (
+                                      <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400">
+                                        <span>Diskon Toko</span>
+                                        <span className="tabular-price">
+                                          -{formatRupiah(ord.discountAmount || 0)}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               {(ord.tracking?.proofNote || ord.tracking?.proofPhoto) && (
-                                <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 flex items-center gap-3 text-xs">
+                                <div className="rounded-lg bg-zinc-50 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 p-3 flex items-center gap-3 text-xs">
                                   {ord.tracking?.proofPhoto && (
                                     <img
                                       src={ord.tracking.proofPhoto}
                                       alt={`Bukti serah terima ${ord.orderNumber}`}
-                                      className="w-12 h-12 rounded-md object-cover border border-zinc-200 shrink-0"
+                                      className="w-12 h-12 rounded-md object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
                                     />
                                   )}
                                   <div>
-                                    <p className="font-semibold text-zinc-800">
+                                    <p className="font-semibold text-zinc-800 dark:text-zinc-100">
                                       Bukti Serah Terima Kurir
                                     </p>
                                     {ord.tracking?.proofNote && (
-                                      <p className="text-zinc-600 mt-0.5">
+                                      <p className="text-zinc-600 dark:text-zinc-300 mt-0.5">
                                         {ord.tracking.proofNote}
                                       </p>
                                     )}
@@ -734,104 +1058,107 @@ export function CustomerAccountModal({
                               )}
 
                               {latestWa && (
-                                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-[11px] text-emerald-950 space-y-1">
+                                <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 text-[11px] text-emerald-950 dark:text-emerald-100 space-y-1">
                                   <p className="font-semibold">
                                     Notifikasi WhatsApp ({latestWa.trigger}) ·{' '}
                                     {formatShortDate(latestWa.sentAt)}
                                   </p>
-                                  <p className="whitespace-pre-line text-emerald-900">
+                                  <p className="whitespace-pre-line text-emerald-900 dark:text-emerald-200">
                                     {latestWa.message}
                                   </p>
                                 </div>
                               )}
 
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenOrderTracker(ord.orderNumber);
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer whitespace-nowrap"
-                              >
-                                <MapPin className="w-3.5 h-3.5" />
-                                <span>Peta &amp; Detail QRIS</span>
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onOpenOrderTracker(ord.orderNumber);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                                >
+                                  <MapPin className="w-3.5 h-3.5" />
+                                  <span>Peta &amp; Detail QRIS</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onReorderItems(ord.items);
-                                  onClose();
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                <span>Pesan Lagi</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onReorderItems(ord.items);
+                                    onClose();
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Pesan Lagi</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedOrderNo(ord.orderNumber);
-                                  setActiveTab('complaints');
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
-                              >
-                                <MessageSquareWarning className="w-3.5 h-3.5" />
-                                <span>Ajukan Komplain</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedOrderNo(ord.orderNumber);
+                                    setActiveTab('complaints');
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                                >
+                                  <MessageSquareWarning className="w-3.5 h-3.5" />
+                                  <span>Ajukan Komplain</span>
+                                </button>
 
-                              {ord.status === 'MENUNGGU' &&
-                                (confirmCancelOrderNo === ord.orderNumber ? (
-                                  <span className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1 text-[11px]">
-                                    <span className="text-red-800 font-medium">Batalkan pesanan?</span>
+                                {ord.status === 'MENUNGGU' &&
+                                  (confirmCancelOrderNo === ord.orderNumber ? (
+                                    <span className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1 text-[11px]">
+                                      <span className="text-red-800 dark:text-red-300 font-medium">
+                                        Batalkan pesanan?
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={cancellingOrderNo === ord.orderNumber}
+                                        onClick={() => handleCancelOrder(ord.orderNumber)}
+                                        className="font-bold text-red-700 dark:text-red-300 underline cursor-pointer"
+                                      >
+                                        {cancellingOrderNo === ord.orderNumber ? '...' : 'Ya, Batal'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmCancelOrderNo(null)}
+                                        className="text-zinc-600 dark:text-zinc-400 cursor-pointer"
+                                      >
+                                        Tidak
+                                      </button>
+                                    </span>
+                                  ) : (
                                     <button
                                       type="button"
-                                      disabled={cancellingOrderNo === ord.orderNumber}
-                                      onClick={() => handleCancelOrder(ord.orderNumber)}
-                                      className="font-bold text-red-700 underline cursor-pointer"
+                                      onClick={() => setConfirmCancelOrderNo(ord.orderNumber)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
                                     >
-                                      {cancellingOrderNo === ord.orderNumber ? '...' : 'Ya, Batal'}
+                                      Batalkan Pesanan
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmCancelOrderNo(null)}
-                                      className="text-zinc-600 cursor-pointer"
-                                    >
-                                      Tidak
-                                    </button>
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmCancelOrderNo(ord.orderNumber)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50 cursor-pointer whitespace-nowrap"
-                                  >
-                                    Batalkan Pesanan
-                                  </button>
-                                ))}
-                            </div>
-                          </div>
-                        );
-                      })}
+                                  ))}
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
                     </div>
-                  )}
-                </>
+                  ) : null}
+                </section>
               )}
 
               {activeTab === 'complaints' && (
                 <div className="space-y-6">
                   <form
                     onSubmit={handleSubmitComplaint}
-                    className="border border-zinc-200 rounded-xl p-4 bg-zinc-50 space-y-3"
+                    className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 bg-zinc-50 dark:bg-zinc-900 space-y-3"
                   >
-                    <h3 className="text-sm font-bold text-zinc-900">
+                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       Ajukan Komplain / Retur Barang
                     </h3>
 
                     {orders.length === 0 ? (
-                      <p className="text-xs text-zinc-600 flex items-center gap-1.5">
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
                         <AlertCircle className="w-4 h-4 text-zinc-400" />
                         <span>Anda belum memiliki pesanan untuk dikomplain.</span>
                       </p>
@@ -839,14 +1166,14 @@ export function CustomerAccountModal({
                       <>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
-                            <label htmlFor="cmp-ord" className="block text-xs text-zinc-600 mb-1">
+                            <label htmlFor="cmp-ord" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                               Pilih Pesanan
                             </label>
                             <select
                               id="cmp-ord"
                               value={selectedOrderNo}
                               onChange={(e) => setSelectedOrderNo(e.target.value)}
-                              className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                              className="w-full px-3 py-2 text-xs bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                             >
                               {orders.map((o) => (
                                 <option key={o.id} value={o.orderNumber}>
@@ -857,7 +1184,7 @@ export function CustomerAccountModal({
                           </div>
 
                           <div>
-                            <label htmlFor="cmp-cat" className="block text-xs text-zinc-600 mb-1">
+                            <label htmlFor="cmp-cat" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                               Kendala Barang
                             </label>
                             <select
@@ -866,7 +1193,7 @@ export function CustomerAccountModal({
                               onChange={(e) =>
                                 setComplaintCategory(e.target.value as ComplaintCategory)
                               }
-                              className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                              className="w-full px-3 py-2 text-xs bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                             >
                               {Object.entries(COMPLAINT_CATEGORY_LABELS).map(([k, lbl]) => (
                                 <option key={k} value={k}>
@@ -877,7 +1204,7 @@ export function CustomerAccountModal({
                           </div>
 
                           <div>
-                            <label htmlFor="cmp-res" className="block text-xs text-zinc-600 mb-1">
+                            <label htmlFor="cmp-res" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                               Solusi Diinginkan
                             </label>
                             <select
@@ -886,7 +1213,7 @@ export function CustomerAccountModal({
                               onChange={(e) =>
                                 setRequestedResolution(e.target.value as ComplaintResolution)
                               }
-                              className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                              className="w-full px-3 py-2 text-xs bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                             >
                               {Object.entries(COMPLAINT_RESOLUTION_LABELS).map(([k, lbl]) => (
                                 <option key={k} value={k}>
@@ -898,7 +1225,7 @@ export function CustomerAccountModal({
                         </div>
 
                         <div>
-                          <label htmlFor="cmp-desc" className="block text-xs text-zinc-600 mb-1">
+                          <label htmlFor="cmp-desc" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                             Penjelasan Detail (Nama barang &amp; kendala)
                           </label>
                           <textarea
@@ -908,16 +1235,16 @@ export function CustomerAccountModal({
                             value={complaintDesc}
                             onChange={(e) => setComplaintDesc(e.target.value)}
                             placeholder="Contoh: Telur 2 butir retak saat diterima / gula kurang 1 bungkus"
-                            className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                            className="w-full px-3 py-2 text-xs bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                           />
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-xs text-zinc-600">
+                          <label className="block text-xs text-zinc-600 dark:text-zinc-400">
                             Foto Bukti Barang (Opsional)
                           </label>
                           <div className="flex flex-wrap items-center gap-3">
-                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer">
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer">
                               <Camera className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>{evidencePhoto ? 'Ganti Foto Bukti' : 'Pilih Foto Bukti'}</span>
                               <input
@@ -932,12 +1259,12 @@ export function CustomerAccountModal({
                                 <img
                                   src={evidencePhoto}
                                   alt="Pratinjau foto bukti komplain"
-                                  className="w-12 h-12 object-cover rounded-lg border border-zinc-200"
+                                  className="w-12 h-12 object-cover rounded-lg border border-zinc-200 dark:border-zinc-700"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => setEvidencePhoto('')}
-                                  className="p-1 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                                  className="p-1 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded cursor-pointer"
                                   aria-label="Hapus foto bukti"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
@@ -948,12 +1275,12 @@ export function CustomerAccountModal({
                         </div>
 
                         {complaintError && (
-                          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                          <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
                             {complaintError}
                           </p>
                         )}
                         {complaintSuccess && (
-                          <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                          <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
                             {complaintSuccess}
                           </p>
                         )}
@@ -961,7 +1288,7 @@ export function CustomerAccountModal({
                         <button
                           type="submit"
                           disabled={submittingComplaint}
-                          className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                          className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                         >
                           {submittingComplaint ? 'Mengirim...' : 'Kirim Pengajuan Komplain'}
                         </button>
@@ -970,26 +1297,28 @@ export function CustomerAccountModal({
                   </form>
 
                   <div className="space-y-3">
-                    <h4 className="text-xs font-semibold text-zinc-600">
+                    <h4 className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
                       Riwayat Laporan Komplain Anda
                     </h4>
                     {complaints.length === 0 ? (
-                      <p className="text-xs text-zinc-500">Belum ada laporan komplain.</p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Belum ada laporan komplain.
+                      </p>
                     ) : (
                       complaints.map((c) => (
                         <div
                           key={c.id}
-                          className="border border-zinc-200 rounded-xl p-4 bg-white space-y-2 text-xs"
+                          className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 bg-white dark:bg-zinc-900 space-y-2 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-mono font-semibold text-zinc-900">
+                            <p className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
                               {c.complaintNumber} · Pesanan {c.orderNumber}
                             </p>
-                            <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 font-semibold text-zinc-800">
+                            <span className="px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-semibold text-zinc-800 dark:text-zinc-200">
                               {COMPLAINT_STATUS_LABELS[c.status]}
                             </span>
                           </div>
-                          <p className="text-zinc-700">
+                          <p className="text-zinc-700 dark:text-zinc-300">
                             <strong>{COMPLAINT_CATEGORY_LABELS[c.category]}</strong> —{' '}
                             {c.description}
                           </p>
@@ -997,15 +1326,15 @@ export function CustomerAccountModal({
                             <img
                               src={c.evidencePhoto}
                               alt={`Foto bukti ${c.complaintNumber}`}
-                              className="w-24 h-24 object-cover rounded-lg border border-zinc-200"
+                              className="w-24 h-24 object-cover rounded-lg border border-zinc-200 dark:border-zinc-700"
                             />
                           )}
-                          <p className="text-zinc-500">
+                          <p className="text-zinc-500 dark:text-zinc-400">
                             Permintaan: {COMPLAINT_RESOLUTION_LABELS[c.requestedResolution]}
                             {c.refundAmount ? ` · Nominal: ${formatRupiah(c.refundAmount)}` : ''}
                           </p>
                           {c.staffResponse && (
-                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">
+                            <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200">
                               <strong>Tanggapan Toko ({c.handledBy || 'Admin'}):</strong>{' '}
                               {c.staffResponse}
                             </div>
@@ -1021,7 +1350,7 @@ export function CustomerAccountModal({
                 <div className="space-y-6 max-w-md">
                   <form onSubmit={handleSaveProfile} className="space-y-4">
                     <div>
-                      <label htmlFor="prof-phone" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="prof-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Nomor HP / WhatsApp Terdaftar
                       </label>
                       <input
@@ -1029,11 +1358,11 @@ export function CustomerAccountModal({
                         type="text"
                         disabled
                         value={customer.phone}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 text-zinc-600 border border-zinc-200 rounded-lg"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 rounded-lg"
                       />
                     </div>
                     <div>
-                      <label htmlFor="prof-name" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="prof-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Nama Pemesan
                       </label>
                       <input
@@ -1042,11 +1371,11 @@ export function CustomerAccountModal({
                         required
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                       />
                     </div>
                     <div>
-                      <label htmlFor="prof-addr" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="prof-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Alamat Pengantaran Utama (Otomatis Terisi Saat Checkout)
                       </label>
                       <input
@@ -1055,20 +1384,20 @@ export function CustomerAccountModal({
                         required
                         value={editAddr}
                         onChange={(e) => setEditAddr(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                       />
                     </div>
-                    <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3">
-                      <p className="text-xs font-medium text-zinc-800">
+                    <div className="space-y-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3">
+                      <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                         Pin Lokasi GPS Rumah (Opsional, otomatis ikut saat pesan COD)
                       </p>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={handleCaptureProfileGps}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
                         >
-                          <MapPin className="w-3.5 h-3.5 text-[#14532D]" />
+                          <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" />
                           <span>
                             {editSavedCoords ? 'Perbarui Pin GPS Rumah' : 'Simpan Pin GPS Saat Ini'}
                           </span>
@@ -1080,29 +1409,31 @@ export function CustomerAccountModal({
                               setEditSavedCoords(null);
                               setProfileGpsNotice('Pin lokasi akan dihapus setelah klik Simpan.');
                             }}
-                            className="text-xs text-zinc-500 hover:text-red-700 cursor-pointer"
+                            className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
                           >
                             Hapus Pin
                           </button>
                         )}
                       </div>
                       {editSavedCoords && (
-                        <p className="text-[11px] font-mono text-[#14532D]">
+                        <p className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
                           Tersimpan: {editSavedCoords.lat.toFixed(4)}, {editSavedCoords.lng.toFixed(4)}
                         </p>
                       )}
                       {profileGpsNotice && (
-                        <p className="text-[11px] text-zinc-600">{profileGpsNotice}</p>
+                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                          {profileGpsNotice}
+                        </p>
                       )}
                     </div>
                     {profileSaved && (
-                      <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                      <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
                         {profileSaved}
                       </p>
                     )}
                     <button
                       type="submit"
-                      className="px-4 py-2.5 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
+                      className="px-4 py-2.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
                     >
                       Simpan Profil &amp; Alamat
                     </button>
@@ -1110,13 +1441,13 @@ export function CustomerAccountModal({
 
                   <form
                     onSubmit={handleChangePassword}
-                    className="pt-5 border-t border-zinc-200 space-y-3"
+                    className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3"
                   >
-                    <h3 className="text-xs font-bold text-zinc-900">
+                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                       Ubah Kata Sandi Akun
                     </h3>
                     <div>
-                      <label htmlFor="cur-pass" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="cur-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Kata Sandi Saat Ini
                       </label>
                       <input
@@ -1125,11 +1456,11 @@ export function CustomerAccountModal({
                         required
                         value={currentPasscode}
                         onChange={(e) => setCurrentPasscode(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                       />
                     </div>
                     <div>
-                      <label htmlFor="new-pass" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="new-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Kata Sandi Baru (Min. 6 karakter)
                       </label>
                       <input
@@ -1139,23 +1470,23 @@ export function CustomerAccountModal({
                         minLength={6}
                         value={newPasscode}
                         onChange={(e) => setNewPasscode(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                       />
                     </div>
                     {passError && (
-                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
                         {passError}
                       </p>
                     )}
                     {passMessage && (
-                      <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                      <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
                         {passMessage}
                       </p>
                     )}
                     <button
                       type="submit"
                       disabled={savingPass}
-                      className="px-4 py-2 rounded-lg border border-zinc-300 bg-white text-zinc-800 text-xs font-semibold hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+                      className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-700 disabled:opacity-60 cursor-pointer"
                     >
                       {savingPass ? 'Menyimpan...' : 'Perbarui Kata Sandi'}
                     </button>

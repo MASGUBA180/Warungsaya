@@ -1,4 +1,6 @@
-import type {QrisPaymentInfo} from '../types/store';
+import type {Order, PaymentMethod, PaymentStatus, QrisPaymentInfo} from '../types/store';
+
+type DeliveryMethod = Order['deliveryMethod'];
 
 function formatTlv(tag: string, value: string): string {
   const len = String(value.length).padStart(2, '0');
@@ -106,6 +108,12 @@ export function normalizeWhatsappNumber(phone: string): string {
   return digits;
 }
 
+export function formatDeliveryMethodLabel(method?: DeliveryMethod): string {
+  if (method === 'pickup') return 'Ambil di Toko';
+  if (method === 'instore') return 'Belanja di Toko';
+  return 'Antar';
+}
+
 export function buildOrderTrackingUrl(
   storeUrl: string | undefined,
   orderNumber: string
@@ -119,6 +127,146 @@ export function buildOrderTrackingUrl(
   return code ? `${cleanBase}/?lacak=${encodeURIComponent(code)}` : cleanBase;
 }
 
+function formatRupiahPlain(amount: number): string {
+  return `Rp ${Math.max(0, Math.round(amount)).toLocaleString('id-ID')}`;
+}
+
+export function buildCartWhatsappMessage(params: {
+  storeName: string;
+  customerName?: string;
+  phone?: string;
+  deliveryMethod: 'cod' | 'pickup';
+  addressNote?: string;
+  storeAddress?: string;
+  paymentChoice: 'PAY_ON_DELIVERY' | 'QRIS';
+  items: {
+    productName: string;
+    variantLabel: string;
+    quantity: number;
+    lineTotal: number;
+  }[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  notes?: string;
+}): string {
+  const methodLabel = formatDeliveryMethodLabel(params.deliveryMethod);
+  const locationLabel = params.deliveryMethod === 'pickup' ? 'Lokasi Toko' : 'Alamat Antar';
+  const locationValue =
+    params.deliveryMethod === 'pickup'
+      ? params.storeAddress?.trim() || 'Toko Dimas Jaya (Gang Makam, Gunung Batin Udik)'
+      : params.addressNote?.trim() || 'Sekitar Gang Makam, Gunung Batin Udik';
+  const paymentLabel =
+    params.paymentChoice === 'QRIS'
+      ? 'QRIS Dinamis'
+      : params.deliveryMethod === 'pickup'
+        ? 'Tunai di Toko'
+        : 'Bayar di Tempat (COD)';
+
+  const lines: string[] = [
+    `Halo *${params.storeName}*, saya ingin memesan:`,
+    '',
+  ];
+
+  if (params.customerName?.trim()) {
+    lines.push(`*Nama Pemesan:* ${params.customerName.trim()}`);
+  }
+  if (params.phone?.trim()) {
+    lines.push(`*No. HP/WA:* ${params.phone.trim()}`);
+  }
+  lines.push(`*Metode Pengiriman:* ${methodLabel}`);
+  lines.push(`*${locationLabel}:* ${locationValue}`);
+  lines.push(`*Metode Pembayaran:* ${paymentLabel}`);
+  lines.push('');
+  lines.push('*Daftar Belanja:*');
+  for (const item of params.items) {
+    lines.push(
+      `- ${item.productName} (${item.variantLabel}) x${item.quantity} = ${formatRupiahPlain(
+        item.lineTotal
+      )}`
+    );
+  }
+  lines.push('');
+  lines.push(`Subtotal: ${formatRupiahPlain(params.subtotal)}`);
+  lines.push(
+    `Ongkos Kirim: ${params.deliveryFee === 0 ? 'Gratis' : formatRupiahPlain(params.deliveryFee)}`
+  );
+  lines.push(`*Total Estimasi:* *${formatRupiahPlain(params.total)}*`);
+  if (params.notes?.trim()) {
+    lines.push(`*Catatan:* ${params.notes.trim()}`);
+  }
+
+  return lines.join('\n');
+}
+
+export function buildOrderConfirmationWhatsappMessage(params: {
+  storeName: string;
+  orderNumber: string;
+  customerName: string;
+  deliveryMethod: 'cod' | 'pickup';
+  addressNote?: string;
+  storeAddress?: string;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  items: {
+    productName: string;
+    variantLabel: string;
+    unitPrice: number;
+    quantity: number;
+  }[];
+  deliveryFee: number;
+  total: number;
+  notes?: string;
+  storeUrl?: string;
+}): string {
+  const methodLabel = formatDeliveryMethodLabel(params.deliveryMethod);
+  const locationLabel =
+    params.deliveryMethod === 'pickup' ? 'Lokasi Pengambilan' : 'Alamat Pengantaran';
+  const locationValue =
+    params.deliveryMethod === 'pickup'
+      ? params.addressNote?.trim() ||
+        params.storeAddress?.trim() ||
+        'Toko Dimas Jaya (Gang Makam)'
+      : params.addressNote?.trim() || 'Sekitar Gang Makam';
+  const paymentLabel =
+    params.paymentMethod === 'QRIS'
+      ? params.paymentStatus === 'LUNAS'
+        ? 'QRIS (Lunas)'
+        : 'QRIS Dinamis'
+      : params.deliveryMethod === 'pickup'
+        ? 'Tunai di Toko'
+        : 'Bayar di Tempat (COD)';
+  const trackUrl = buildOrderTrackingUrl(params.storeUrl, params.orderNumber);
+
+  const lines: string[] = [
+    `Halo *${params.storeName}*, saya *${params.customerName}* konfirmasi pesanan *#${params.orderNumber}*:`,
+    '',
+    `*Metode Pengiriman:* ${methodLabel}`,
+    `*${locationLabel}:* ${locationValue}`,
+    `*Pembayaran:* ${paymentLabel}`,
+    '',
+    '*Rincian Belanja:*',
+    ...params.items.map(
+      (i) =>
+        `- ${i.productName} (${i.variantLabel}) x${i.quantity} = ${formatRupiahPlain(
+          i.unitPrice * i.quantity
+        )}`
+    ),
+    '',
+    `Ongkos Kirim: ${params.deliveryFee === 0 ? 'Gratis' : formatRupiahPlain(params.deliveryFee)}`,
+    `*Total Bayar:* *${formatRupiahPlain(params.total)}*`,
+  ];
+
+  if (params.notes?.trim()) {
+    lines.push(`*Catatan:* ${params.notes.trim()}`);
+  }
+  if (trackUrl) {
+    lines.push(`Lacak Status Pesanan: ${trackUrl}`);
+  }
+
+  return lines.join('\n');
+}
+
 export function buildCourierWhatsappMessage(params: {
   customerName: string;
   orderNumber: string;
@@ -127,26 +275,47 @@ export function buildCourierWhatsappMessage(params: {
   addressNote: string;
   total: number;
   paymentStatus?: string;
+  deliveryMethod?: DeliveryMethod;
   trigger?: 'DISIAPKAN' | 'DIANTAR' | 'SELESAI' | 'QRIS_LUNAS';
   storeUrl?: string;
 }): string {
-  const totalStr = `Rp ${params.total.toLocaleString('id-ID')}`;
+  const totalStr = formatRupiahPlain(params.total);
   const trackUrl = buildOrderTrackingUrl(params.storeUrl, params.orderNumber);
+  const methodLabel = formatDeliveryMethodLabel(params.deliveryMethod);
+  const isPickup = params.deliveryMethod === 'pickup';
 
   if (params.trigger === 'QRIS_LUNAS') {
     return [
       `Halo ${params.customerName},`,
       `Pembayaran QRIS untuk pesanan *${params.orderNumber}* sebesar *${totalStr}* di *Toko Dimas Jaya* telah *LUNAS* terverifikasi.`,
-      `Pesanan Anda segera kami siapkan.`,
+      `Metode Pengiriman: *${methodLabel}*`,
+      isPickup
+        ? `Pesanan Anda segera kami siapkan untuk diambil di toko.`
+        : `Pesanan Anda segera kami siapkan untuk pengantaran.`,
       ...(trackUrl ? [`Cek status pesanan di web: ${trackUrl}`] : []),
     ].join('\n');
   }
   if (params.trigger === 'SELESAI') {
     return [
       `Halo ${params.customerName},`,
-      `Pesanan *${params.orderNumber}* dari *Toko Dimas Jaya* telah selesai diserahkan.`,
+      `Pesanan *${params.orderNumber}* (${methodLabel}) dari *Toko Dimas Jaya* telah selesai diserahkan.`,
       `Terima kasih telah berbelanja! Jika ada kendala barang, gunakan menu Akun Saya / Lacak Pesanan untuk pengajuan retur.`,
       ...(trackUrl ? [`Link pesanan: ${trackUrl}`] : []),
+    ].join('\n');
+  }
+
+  if (isPickup) {
+    const payText =
+      params.paymentStatus === 'LUNAS'
+        ? 'Status pembayaran: LUNAS (QRIS).'
+        : `Pembayaran tunai di kasir toko: ${totalStr}.`;
+    return [
+      `Halo ${params.customerName},`,
+      `Pesanan *${params.orderNumber}* dari *Toko Dimas Jaya* sedang *DISIAPKAN* untuk diambil di toko.`,
+      `Metode Pengiriman: *${methodLabel}*`,
+      `Lokasi Pengambilan: ${params.addressNote || 'Toko Dimas Jaya, Gang Makam'}`,
+      payText,
+      ...(trackUrl ? [`Cek status pesanan di web:\n${trackUrl}`] : []),
     ].join('\n');
   }
 
@@ -162,6 +331,7 @@ export function buildCourierWhatsappMessage(params: {
   return [
     `Halo ${params.customerName},`,
     `Pesanan *${params.orderNumber}* dari *Toko Dimas Jaya* sedang *DIANTAR* oleh kurir *${params.courierName}*.`,
+    `Metode Pengiriman: *${methodLabel}*`,
     `Tujuan: ${params.addressNote}`,
     etaText,
     payText,
@@ -180,6 +350,7 @@ export function buildCourierWhatsappLink(params: {
   addressNote: string;
   total: number;
   paymentStatus?: string;
+  deliveryMethod?: DeliveryMethod;
   trigger?: 'DISIAPKAN' | 'DIANTAR' | 'SELESAI' | 'QRIS_LUNAS';
   storeUrl?: string;
 }): {waLink: string; message: string} {

@@ -354,27 +354,27 @@ export function CourierTab({
     <div className="space-y-8">
       {/* Rekap Tugas & Setoran COD Hari Ini */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Antrean COD Aktif</p>
-          <p className="text-xl font-bold text-zinc-900 tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Antrean COD Aktif</p>
+          <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
             {scopedActiveDeliveries.length}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Selesai Antar Hari Ini</p>
-          <p className="text-xl font-bold text-[#14532D] tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Selesai Antar Hari Ini</p>
+          <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
             {completedToday.length}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">Tunai COD Perlu Disetor</p>
-          <p className="text-xl font-bold text-zinc-900 tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Tunai COD Perlu Disetor</p>
+          <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
             {formatRupiah(codCashTodayTotal)}
           </p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <p className="text-xs text-zinc-500">QRIS COD Lunas Hari Ini</p>
-          <p className="text-xl font-bold text-[#14532D] tabular-price mt-1">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">QRIS COD Lunas Hari Ini</p>
+          <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
             {formatRupiah(qrisCodTodayTotal)}
           </p>
         </div>
@@ -382,13 +382,13 @@ export function CourierTab({
 
       {/* Interactive Courier Map & Live Position Panel */}
       {selectedOrder && (
-        <div className="bg-white border border-zinc-200 rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 Peta Pengantaran Kurir — {selectedOrder.orderNumber} ({selectedOrder.customerName})
               </h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 {selectedOrder.assignedCourierName
                   ? `Ditugaskan ke: ${selectedOrder.assignedCourierName} · `
                   : ''}
@@ -402,8 +402,8 @@ export function CourierTab({
                 onClick={() => setAutoGpsActive((v) => !v)}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
                   autoGpsActive
-                    ? 'bg-[#14532D] text-white border-[#14532D]'
-                    : 'bg-white text-zinc-800 border-zinc-300 hover:bg-zinc-50'
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                    : 'bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                 }`}
               >
                 <Radio className="w-3.5 h-3.5" aria-hidden="true" />
@@ -415,7 +415,7 @@ export function CourierTab({
                   aria-label="Pilih pesanan COD di peta"
                   value={selectedOrder.id}
                   onChange={(e) => setSelectedOrderId(e.target.value)}
-                  className="px-3 py-2 min-h-[38px] text-xs bg-white border border-zinc-300 rounded-lg"
+                  className="px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 >
                   {activeDeliveries.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -466,7 +466,7 @@ export function CourierTab({
 
             <form onSubmit={handleSaveTracking} className="lg:col-span-5 space-y-4">
               <div>
-                <p className="text-xs font-semibold text-zinc-700 mb-1.5">
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Tahap Perjalanan Kurir
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -483,8 +483,8 @@ export function CourierTab({
                         }}
                         className={`p-2 rounded-lg border text-left text-xs transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#14532D] text-white border-[#14532D] font-semibold'
-                            : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                            ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700 font-semibold'
+                            : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
                         {DELIVERY_CHECKPOINT_LABELS[cp].label}
@@ -495,7 +495,7 @@ export function CourierTab({
               </div>
 
               <div>
-                <label htmlFor="cur-note" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="cur-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Catatan Posisi Kurir (Dilihat Pelanggan)
                 </label>
                 <input
@@ -504,12 +504,12 @@ export function CourierTab({
                   value={locationNote}
                   onChange={(e) => setLocationNote(e.target.value)}
                   placeholder="Contoh: Lewat Gang Makam dekat masjid"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
 
               <div>
-                <label htmlFor="cur-proof" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="cur-proof" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Bukti / Catatan Serah Terima (Opsional)
                 </label>
                 <input
@@ -518,17 +518,17 @@ export function CourierTab({
                   value={proofNote}
                   onChange={(e) => setProofNote(e.target.value)}
                   placeholder="Contoh: Diterima Ibu Santi di teras rumah"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
 
               <div>
-                <p className="block text-xs text-zinc-600 mb-1">
+                <p className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Foto Bukti Serah Terima Barang (Opsional)
                 </p>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap">
-                    <Camera className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap">
+                    <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                     <span>{uploadingProof ? 'Memproses...' : proofPhoto ? 'Ganti Foto Bukti' : 'Unggah Foto Bukti'}</span>
                     <input
                       type="file"
@@ -543,7 +543,7 @@ export function CourierTab({
                       <button
                         type="button"
                         onClick={() => setPreviewProofPhoto(proofPhoto)}
-                        className="w-9 h-9 rounded border border-zinc-300 overflow-hidden cursor-pointer"
+                        className="w-9 h-9 rounded border border-zinc-300 dark:border-zinc-600 overflow-hidden cursor-pointer"
                         aria-label="Lihat foto bukti"
                       >
                         <img src={proofPhoto} alt="Bukti serah terima" className="w-full h-full object-cover" />
@@ -552,7 +552,7 @@ export function CourierTab({
                         type="button"
                         onClick={() => setProofPhoto(undefined)}
                         aria-label="Hapus foto bukti"
-                        className="p-1.5 text-zinc-400 hover:text-red-600 cursor-pointer"
+                        className="p-1.5 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -563,7 +563,7 @@ export function CourierTab({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="cur-eta" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="cur-eta" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Estimasi Tiba (menit)
                   </label>
                   <input
@@ -573,23 +573,23 @@ export function CourierTab({
                     max={180}
                     value={etaMinutes}
                     onChange={(e) => setEtaMinutes(e.target.value)}
-                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price border border-zinc-300 rounded-lg"
+                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                   />
                 </div>
                 <div className="flex items-end">
                   <button
                     type="button"
                     onClick={handleCaptureCourierGps}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                   >
-                    <Navigation className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                    <Navigation className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                     <span>Ambil GPS Saya</span>
                   </button>
                 </div>
               </div>
 
               {gpsMessage && (
-                <p className="text-[11px] text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                <p className="text-[11px] text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
                   {gpsMessage}
                 </p>
               )}
@@ -597,7 +597,7 @@ export function CourierTab({
               <button
                 type="submit"
                 disabled={savingTrack}
-                className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
               >
                 {savingTrack ? 'Menyimpan Posisi...' : 'Simpan Posisi & Info Kurir'}
               </button>
@@ -609,10 +609,10 @@ export function CourierTab({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-zinc-900">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Antrean Pengantaran COD Gang Makam &amp; Gunung Batin Udik
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Pilih kartu pesanan untuk memperbarui titik lokasi di peta, kirim WhatsApp pemberitahuan, lalu konfirmasi setelah barang diterima.
             </p>
           </div>
@@ -624,7 +624,7 @@ export function CourierTab({
               onChange={(e) => setActiveSearch(e.target.value)}
               placeholder="Cari kode, nama, alamat..."
               aria-label="Cari antrean pengantaran"
-              className="px-3 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg w-48"
+              className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-48"
             />
             {currentUser?.role === 'KURIR' && (
               <div className="flex items-center gap-1.5">
@@ -633,8 +633,8 @@ export function CourierTab({
                   onClick={() => setFilterScope('ALL')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
                     filterScope === 'ALL'
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                   }`}
                 >
                   Semua ({allActiveDeliveries.length})
@@ -644,8 +644,8 @@ export function CourierTab({
                   onClick={() => setFilterScope('MINE')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
                     filterScope === 'MINE'
-                      ? 'bg-[#14532D] text-white'
-                      : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                   }`}
                 >
                   Tugas Saya ({myAssignedCount})
@@ -679,8 +679,8 @@ export function CourierTab({
               onClick={() => setStatusFilter(chip.id)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
                 statusFilter === chip.id
-                  ? 'bg-zinc-900 text-white'
-                  : 'bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                  : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
               }`}
             >
               {chip.label}
@@ -689,7 +689,7 @@ export function CourierTab({
         </div>
 
         {activeDeliveries.length === 0 ? (
-          <div className="mt-4 bg-white border border-zinc-200 rounded-xl p-8 text-center text-sm text-zinc-500">
+          <div className="mt-4 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
             {filterScope === 'MINE' && scopedActiveDeliveries.length === 0
               ? 'Belum ada pesanan COD yang ditugaskan khusus ke akun Anda.'
               : allActiveDeliveries.length === 0
@@ -717,6 +717,7 @@ export function CourierTab({
                 addressNote: ord.addressNote,
                 total: ord.total,
                 paymentStatus: ord.paymentStatus,
+                deliveryMethod: ord.deliveryMethod,
                 trigger: ord.status === 'SELESAI' ? 'SELESAI' : 'DIANTAR',
                 storeUrl: effectiveStoreUrl,
               }).waLink;
@@ -727,23 +728,23 @@ export function CourierTab({
               return (
                 <div
                   key={ord.id}
-                  className={`bg-white rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors ${
+                  className={`bg-white dark:bg-zinc-900 rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors ${
                     isSelected
-                      ? 'border-2 border-[#14532D] shadow-sm'
-                      : 'border border-zinc-200'
+                      ? 'border-2 border-[#14532D] dark:border-emerald-500 shadow-sm'
+                      : 'border border-zinc-200 dark:border-zinc-800'
                   }`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-mono text-xs font-semibold text-[#14532D] tabular-price">
+                        <p className="font-mono text-xs font-semibold text-[#14532D] dark:text-emerald-400 tabular-price">
                           {ord.orderNumber} · {ORDER_STATUS_LABELS[ord.status]}
                           {isMine ? ' · Tugas Anda' : ''}
                         </p>
-                        <h4 className="text-base font-bold text-zinc-900 mt-0.5">
+                        <h4 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
                           {ord.customerName}
                         </h4>
-                        <p className="text-[11px] text-zinc-500 mt-0.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
                           {ord.paymentMethod} ·{' '}
                           {ord.paymentStatus
                             ? PAYMENT_STATUS_LABELS[ord.paymentStatus]
@@ -753,28 +754,28 @@ export function CourierTab({
                             : ''}
                         </p>
                       </div>
-                      <p className="text-base font-bold text-zinc-900 tabular-price">
+                      <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
                         {formatRupiah(ord.total)}
                       </p>
                     </div>
 
-                    <div className="space-y-1.5 text-xs text-zinc-600">
+                    <div className="space-y-1.5 text-xs text-zinc-600 dark:text-zinc-400">
                       <p className="flex items-start gap-2">
-                        <MapPin className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <MapPin className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0 mt-0.5" aria-hidden="true" />
                         <span>{ord.addressNote}</span>
                       </p>
                       <p className="flex items-center gap-2">
-                        <Phone className="w-4 h-4 text-zinc-400 shrink-0" aria-hidden="true" />
+                        <Phone className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
                         <span>{ord.phone}</span>
                       </p>
                       {ord.tracking?.locationNote && (
-                        <p className="text-[11px] font-medium text-[#14532D]">
+                        <p className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400">
                           Posisi terakhir: {ord.tracking.locationNote} ({ord.tracking.progressPercent}%)
                         </p>
                       )}
                     </div>
 
-                    <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs text-zinc-700 space-y-1">
+                    <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-700 dark:text-zinc-300 space-y-1">
                       {ord.items.map((item, idx) => (
                         <div key={idx} className="flex justify-between gap-2">
                           <span>
@@ -786,9 +787,9 @@ export function CourierTab({
                     </div>
 
                     {/* Automatic WhatsApp notification status & instant link */}
-                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 space-y-2 text-xs">
+                    <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 p-3 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-[#14532D] flex items-center gap-1.5">
+                        <span className="font-semibold text-[#14532D] dark:text-emerald-300 flex items-center gap-1.5">
                           <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
                             {latestWa
@@ -800,7 +801,7 @@ export function CourierTab({
                           type="button"
                           disabled={sendingWaId === ord.id}
                           onClick={() => handleTriggerWhatsapp(ord)}
-                          className="text-[11px] font-semibold text-[#14532D] underline cursor-pointer"
+                          className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400 underline cursor-pointer"
                         >
                           {sendingWaId === ord.id ? 'Mencatat...' : 'Log Notif WA'}
                         </button>
@@ -810,7 +811,7 @@ export function CourierTab({
                           href={directWaLink}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#14532D] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#14532D] dark:text-emerald-300 hover:underline"
                         >
                           <span>Buka Chat WhatsApp Pelanggan</span>
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -818,7 +819,7 @@ export function CourierTab({
                         {ord.phone && ord.phone !== '-' && (
                           <a
                             href={`tel:${ord.phone.replace(/[^0-9+]/g, '')}`}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-800 hover:underline"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:underline"
                           >
                             <Phone className="w-3 h-3" aria-hidden="true" />
                             <span>Telepon Langsung</span>
@@ -828,12 +829,12 @@ export function CourierTab({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-100">
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                     {!isSelected && (
                       <button
                         type="button"
                         onClick={() => setSelectedOrderId(ord.id)}
-                        className="px-3 py-2.5 min-h-[40px] rounded-lg border border-zinc-300 bg-white text-zinc-800 text-xs font-semibold hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                        className="px-3 py-2.5 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                       >
                         Atur di Peta
                       </button>
@@ -843,7 +844,7 @@ export function CourierTab({
                       <button
                         type="button"
                         onClick={() => updateDeliveryStatus(ord.id, 'DIANTAR')}
-                        className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg bg-zinc-900 text-white text-xs font-semibold hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                        className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
                       >
                         <Truck className="w-4 h-4" aria-hidden="true" />
                         <span>Mulai Antar + Notif WA</span>
@@ -854,7 +855,7 @@ export function CourierTab({
                       <button
                         type="button"
                         onClick={() => updateDeliveryStatus(ord.id, 'SELESAI')}
-                        className="flex-1 py-2.5 px-4 min-h-[40px] rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer whitespace-nowrap"
+                        className="flex-1 py-2.5 px-4 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
                       >
                         {ord.paymentStatus === 'LUNAS'
                           ? 'Selesai Diserahkan (Sudah Lunas)'
@@ -870,11 +871,11 @@ export function CourierTab({
       </div>
 
       {/* Completed COD History */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-zinc-900">Riwayat Pengantaran Selesai</h3>
-            <p className="text-xs text-zinc-500 mt-0.5 tabular-price">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Riwayat Pengantaran Selesai</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
               Menampilkan {Math.min(15, filteredCompletedDeliveries.length)} dari{' '}
               {completedDeliveries.length} pengantaran selesai
             </p>
@@ -885,11 +886,11 @@ export function CourierTab({
             onChange={(e) => setHistorySearch(e.target.value)}
             placeholder="Cari riwayat pengantaran..."
             aria-label="Cari riwayat pengantaran"
-            className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-48"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-48"
           />
         </div>
         {filteredCompletedDeliveries.length === 0 ? (
-          <div className="p-6 text-center text-sm text-zinc-500">
+          <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
             {completedDeliveries.length === 0
               ? 'Belum ada riwayat pengantaran COD selesai.'
               : 'Tidak ada riwayat pengantaran yang cocok.'}
@@ -898,33 +899,33 @@ export function CourierTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Kode</th>
                   <th className="py-3 px-4 font-medium">Pelanggan &amp; Alamat</th>
                   <th className="py-3 px-4 font-medium">Kurir &amp; Bukti</th>
                   <th className="py-3 px-4 font-medium text-right">Setoran</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {filteredCompletedDeliveries.slice(0, 15).map((ord) => (
-                  <tr key={ord.id} className="hover:bg-zinc-50">
-                    <td className="py-3 px-4 font-mono text-zinc-700 tabular-price">
+                  <tr key={ord.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                    <td className="py-3 px-4 font-mono text-zinc-700 dark:text-zinc-300 tabular-price">
                       {ord.orderNumber}
-                      <div className="font-sans text-zinc-400">
+                      <div className="font-sans text-zinc-400 dark:text-zinc-500">
                         {formatShortDate(ord.updatedAt)}
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <p className="font-semibold text-zinc-900">{ord.customerName}</p>
-                      <p className="text-zinc-500">{ord.addressNote}</p>
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">{ord.customerName}</p>
+                      <p className="text-zinc-500 dark:text-zinc-400">{ord.addressNote}</p>
                     </td>
-                    <td className="py-3 px-4 text-zinc-700">
+                    <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">
                       <div className="flex items-center gap-2.5">
                         {ord.tracking?.proofPhoto && (
                           <button
                             type="button"
                             onClick={() => setPreviewProofPhoto(ord.tracking?.proofPhoto || null)}
-                            className="w-10 h-10 rounded border border-zinc-300 overflow-hidden shrink-0 cursor-pointer"
+                            className="w-10 h-10 rounded border border-zinc-300 dark:border-zinc-600 overflow-hidden shrink-0 cursor-pointer"
                             aria-label={`Lihat bukti foto ${ord.orderNumber}`}
                           >
                             <img
@@ -937,12 +938,12 @@ export function CourierTab({
                         <div>
                           <p>{ord.assignedCourierName || ord.courierName || '-'}</p>
                           {ord.tracking?.proofNote && (
-                            <p className="text-[11px] text-zinc-500">{ord.tracking.proofNote}</p>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{ord.tracking.proofNote}</p>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-[#14532D] tabular-price">
+                    <td className="py-3 px-4 text-right font-semibold text-[#14532D] dark:text-emerald-400 tabular-price">
                       {formatRupiah(ord.total)}
                     </td>
                   </tr>
@@ -959,17 +960,17 @@ export function CourierTab({
           aria-modal="true"
           aria-label="Pratinjau foto bukti serah terima"
           onClick={() => setPreviewProofPhoto(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-xl w-full bg-white rounded-xl overflow-hidden shadow-xl"
+            className="relative max-w-xl w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-xl"
           >
             <button
               type="button"
               onClick={() => setPreviewProofPhoto(null)}
               aria-label="Tutup foto"
-              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-zinc-800 hover:bg-white shadow cursor-pointer"
+              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 dark:bg-zinc-900/90 text-zinc-800 dark:text-zinc-200 hover:bg-white dark:hover:bg-zinc-800 shadow cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

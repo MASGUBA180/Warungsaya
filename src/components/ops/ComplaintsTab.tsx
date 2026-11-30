@@ -160,27 +160,27 @@ export function ComplaintsTab({
     <div className="space-y-6">
       {/* Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-zinc-200 rounded-xl p-5">
-          <p className="text-xs text-zinc-500">Laporan Baru Masuk</p>
-          <p className="text-2xl font-bold text-amber-700 tabular-price mt-1">{newCount}</p>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Laporan Baru Masuk</p>
+          <p className="text-2xl font-bold text-amber-700 dark:text-amber-400 tabular-price mt-1">{newCount}</p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-5">
-          <p className="text-xs text-zinc-500">Perlu Tindak Lanjut</p>
-          <p className="text-2xl font-bold text-zinc-900 tabular-price mt-1">{openCount}</p>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Perlu Tindak Lanjut</p>
+          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">{openCount}</p>
         </div>
-        <div className="bg-white border border-zinc-200 rounded-xl p-5">
-          <p className="text-xs text-zinc-500">Disetujui / Selesai</p>
-          <p className="text-2xl font-bold text-[#14532D] tabular-price mt-1">{approvedCount}</p>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Disetujui / Selesai</p>
+          <p className="text-2xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">{approvedCount}</p>
         </div>
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white border border-zinc-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-zinc-900">
+          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
             Antrean Komplain &amp; Retur Pelanggan
           </h3>
-          <p className="text-xs text-zinc-500 mt-0.5">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
             {isLeadership
               ? 'Pemilik & Direktur berwenang menyetujui refund dana, penggantian barang, atau menolak klaim.'
               : 'Kasir & Gudang dapat mengecek kondisi barang, mencatat tanggapan awal, dan menandai Sedang Dicek.'}
@@ -194,7 +194,7 @@ export function ComplaintsTab({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari kode komplain, pesanan, nama..."
             aria-label="Cari komplain pelanggan"
-            className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-56"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-56"
           />
           <div className="flex items-center gap-1.5">
             <button
@@ -202,8 +202,8 @@ export function ComplaintsTab({
               onClick={() => setFilterStatus('ALL')}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
                 filterStatus === 'ALL'
-                  ? 'bg-[#14532D] text-white'
-                  : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                  ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                  : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
               }`}
             >
               Semua ({complaints.length})
@@ -214,7 +214,7 @@ export function ComplaintsTab({
               className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
                 filterStatus === 'OPEN'
                   ? 'bg-amber-700 text-white'
-                  : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                  : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
               }`}
             >
               Aktif ({openCount})
@@ -224,8 +224,8 @@ export function ComplaintsTab({
               onClick={() => setFilterStatus('DONE')}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
                 filterStatus === 'DONE'
-                  ? 'bg-zinc-900 text-white'
-                  : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                  : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
               }`}
             >
               Selesai ({complaints.length - openCount})
@@ -236,10 +236,10 @@ export function ComplaintsTab({
 
       {/* Complaints List */}
       {filtered.length === 0 ? (
-        <div className="bg-white border border-zinc-200 rounded-xl p-10 text-center space-y-2">
-          <CheckCircle2 className="w-8 h-8 text-[#14532D] mx-auto" aria-hidden="true" />
-          <p className="text-sm font-semibold text-zinc-900">Belum ada laporan komplain pada filter ini</p>
-          <p className="text-xs text-zinc-500">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-10 text-center space-y-2">
+          <CheckCircle2 className="w-8 h-8 text-[#14532D] dark:text-emerald-400 mx-auto" aria-hidden="true" />
+          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Belum ada laporan komplain pada filter ini</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">
             Pengajuan retur atau komplain dari pelanggan akan langsung muncul di halaman ini.
           </p>
         </div>
@@ -254,20 +254,20 @@ export function ComplaintsTab({
             return (
               <div
                 key={c.id}
-                className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4"
+                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-mono font-bold text-[#14532D]">
+                      <span className="font-mono font-bold text-[#14532D] dark:text-emerald-400">
                         {c.complaintNumber}
                       </span>
-                      <span className="text-zinc-400">·</span>
-                      <span className="font-mono text-zinc-700">Pesanan #{c.orderNumber}</span>
-                      <span className="text-zinc-400">·</span>
-                      <span className="text-zinc-500">{formatShortDate(c.createdAt)}</span>
+                      <span className="text-zinc-400 dark:text-zinc-600">·</span>
+                      <span className="font-mono text-zinc-700 dark:text-zinc-300">Pesanan #{c.orderNumber}</span>
+                      <span className="text-zinc-400 dark:text-zinc-600">·</span>
+                      <span className="text-zinc-500 dark:text-zinc-400">{formatShortDate(c.createdAt)}</span>
                     </div>
-                    <h4 className="text-sm font-bold text-zinc-900 mt-1">
+                    <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-1">
                       {c.customerName} ({c.phone})
                     </h4>
                   </div>
@@ -278,7 +278,7 @@ export function ComplaintsTab({
                         href={waLink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-semibold text-[#14532D] hover:bg-emerald-100 whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Hubungi Pelanggan via WA</span>
@@ -287,10 +287,10 @@ export function ComplaintsTab({
                     <span
                       className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${
                         c.status === 'DISETUJUI' || c.status === 'SELESAI'
-                          ? 'bg-emerald-50 border-emerald-200 text-[#14532D]'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
                           : c.status === 'DITOLAK'
-                            ? 'bg-red-50 border-red-200 text-red-700'
-                            : 'bg-amber-50 border-amber-200 text-amber-800'
+                            ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+                            : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
                       }`}
                     >
                       {COMPLAINT_STATUS_LABELS[c.status]}
@@ -298,22 +298,22 @@ export function ComplaintsTab({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-50 border border-zinc-200 rounded-lg p-3.5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg p-3.5 text-xs">
                   <div>
-                    <p className="text-zinc-500">Kategori Masalah</p>
-                    <p className="font-semibold text-zinc-900 mt-0.5">
+                    <p className="text-zinc-500 dark:text-zinc-400">Kategori Masalah</p>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
                       {COMPLAINT_CATEGORY_LABELS[c.category]}
                     </p>
                   </div>
                   <div>
-                    <p className="text-zinc-500">Solusi Diminta Pembeli</p>
-                    <p className="font-semibold text-zinc-900 mt-0.5">
+                    <p className="text-zinc-500 dark:text-zinc-400">Solusi Diminta Pembeli</p>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
                       {COMPLAINT_RESOLUTION_LABELS[c.requestedResolution]}
                     </p>
                   </div>
                   <div>
-                    <p className="text-zinc-500">Nominal Refund / Penanganan</p>
-                    <p className="font-semibold text-zinc-900 tabular-price mt-0.5">
+                    <p className="text-zinc-500 dark:text-zinc-400">Nominal Refund / Penanganan</p>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
                       {c.refundAmount ? formatRupiah(c.refundAmount) : '-'}
                       {c.handledBy ? ` · Oleh ${c.handledBy}` : ''}
                     </p>
@@ -321,18 +321,18 @@ export function ComplaintsTab({
                 </div>
 
                 {matchedOrder && (
-                  <div className="rounded-lg border border-zinc-200 bg-white p-3 text-xs space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600">
-                      <span className="font-semibold text-zinc-900">
+                  <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950/50 p-3 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-zinc-600 dark:text-zinc-400">
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                         Rincian Barang Pesanan #{matchedOrder.orderNumber}
                       </span>
-                      <span className="font-mono font-semibold text-zinc-900 tabular-price">
+                      <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
                         {matchedOrder.paymentMethod} · Total {formatRupiah(matchedOrder.total)}
                       </span>
                     </div>
-                    <div className="divide-y divide-zinc-100">
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                       {matchedOrder.items.map((item, idx) => (
-                        <div key={idx} className="py-1 flex justify-between gap-2 text-zinc-700">
+                        <div key={idx} className="py-1 flex justify-between gap-2 text-zinc-700 dark:text-zinc-300">
                           <span>
                             {item.productName} ({item.variantLabel}) x{item.quantity}
                           </span>
@@ -345,17 +345,17 @@ export function ComplaintsTab({
                   </div>
                 )}
 
-                <p className="text-xs text-zinc-800 leading-relaxed">
-                  <span className="font-semibold text-zinc-600">Keluhan pelanggan: </span>
+                <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed">
+                  <span className="font-semibold text-zinc-600 dark:text-zinc-400">Keluhan pelanggan: </span>
                   {c.description}
                 </p>
 
                 {c.evidencePhoto && (
-                  <div className="flex items-center gap-3 p-2.5 rounded-lg border border-zinc-200 bg-zinc-50">
+                  <div className="flex items-center gap-3 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60">
                     <button
                       type="button"
                       onClick={() => setPreviewPhoto(c.evidencePhoto || null)}
-                      className="w-16 h-16 rounded-md overflow-hidden border border-zinc-300 shrink-0 cursor-pointer hover:opacity-90"
+                      className="w-16 h-16 rounded-md overflow-hidden border border-zinc-300 dark:border-zinc-600 shrink-0 cursor-pointer hover:opacity-90"
                       aria-label="Perbesar foto bukti komplain"
                     >
                       <img
@@ -365,14 +365,14 @@ export function ComplaintsTab({
                       />
                     </button>
                     <div className="text-xs">
-                      <p className="font-semibold text-zinc-800 flex items-center gap-1.5">
-                        <ImageIcon className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                      <p className="font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                         <span>Foto Bukti Kondisi Barang dari Pelanggan</span>
                       </p>
                       <button
                         type="button"
                         onClick={() => setPreviewPhoto(c.evidencePhoto || null)}
-                        className="text-[11px] font-medium text-[#14532D] hover:underline mt-0.5 cursor-pointer"
+                        className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400 hover:underline mt-0.5 cursor-pointer"
                       >
                         Klik untuk perbesar foto
                       </button>
@@ -381,7 +381,7 @@ export function ComplaintsTab({
                 )}
 
                 {c.staffResponse && !isEditing && (
-                  <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                  <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 rounded-lg p-3">
                     <span className="font-semibold">Tanggapan Toko: </span>
                     {c.staffResponse}
                   </p>
@@ -390,13 +390,13 @@ export function ComplaintsTab({
                 {isEditing ? (
                   <form
                     onSubmit={(e) => handleSave(e, c)}
-                    className="bg-zinc-50 border border-zinc-300 rounded-xl p-4 space-y-3"
+                    className="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-300 dark:border-zinc-700 rounded-xl p-4 space-y-3"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label
                           htmlFor={`cmp-status-${c.id}`}
-                          className="block text-xs text-zinc-600 mb-1"
+                          className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                         >
                           Status Penanganan
                         </label>
@@ -404,7 +404,7 @@ export function ComplaintsTab({
                           id={`cmp-status-${c.id}`}
                           value={statusDraft}
                           onChange={(e) => setStatusDraft(e.target.value as ComplaintStatus)}
-                          className="w-full px-3 py-2 min-h-[38px] text-xs bg-white border border-zinc-300 rounded-lg"
+                          className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                         >
                           <option value="DIPROSES">Sedang Dicek Toko</option>
                           {isLeadership && (
@@ -426,7 +426,7 @@ export function ComplaintsTab({
                           <div>
                             <label
                               htmlFor={`cmp-refund-${c.id}`}
-                              className="block text-xs text-zinc-600 mb-1"
+                              className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                             >
                               {c.requestedResolution === 'POTONG_TAGIHAN'
                                 ? 'Nominal Potong Kasbon (Rp — potong saldo bon otomatis)'
@@ -439,7 +439,7 @@ export function ComplaintsTab({
                               value={refundAmount}
                               onChange={(e) => setRefundAmount(e.target.value)}
                               placeholder="Contoh: 17500"
-                              className="w-full px-3 py-2 min-h-[38px] text-xs tabular-price bg-white border border-zinc-300 rounded-lg"
+                              className="w-full px-3 py-2 min-h-[38px] text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                             />
                           </div>
                         )}
@@ -448,7 +448,7 @@ export function ComplaintsTab({
                     <div>
                       <label
                         htmlFor={`cmp-resp-${c.id}`}
-                        className="block text-xs text-zinc-600 mb-1"
+                        className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                       >
                         Tanggapan Resmi Toko (Ditampilkan ke Pelanggan)
                       </label>
@@ -459,7 +459,7 @@ export function ComplaintsTab({
                         value={staffResponse}
                         onChange={(e) => setStaffResponse(e.target.value)}
                         placeholder="Contoh: Barang pengganti siap dikirim bersama kurir / dana dikembalikan via kas toko."
-                        className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                        className="w-full px-3 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                       />
                     </div>
 
@@ -467,7 +467,7 @@ export function ComplaintsTab({
                       <div className="sm:col-span-2">
                         <label
                           htmlFor={`cmp-ret-${c.id}`}
-                          className="block text-xs text-zinc-600 mb-1"
+                          className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                         >
                           Kembalikan Stok Barang Retur Layak Jual (Opsional)
                         </label>
@@ -475,7 +475,7 @@ export function ComplaintsTab({
                           id={`cmp-ret-${c.id}`}
                           value={returnItemKey}
                           onChange={(e) => setReturnItemKey(e.target.value)}
-                          className="w-full px-3 py-2 min-h-[38px] text-xs bg-white border border-zinc-300 rounded-lg"
+                          className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                         >
                           <option value="">-- Tidak ada barang masuk stok --</option>
                           {variantChoices.map((vc) => (
@@ -488,7 +488,7 @@ export function ComplaintsTab({
                       <div>
                         <label
                           htmlFor={`cmp-ret-qty-${c.id}`}
-                          className="block text-xs text-zinc-600 mb-1"
+                          className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1"
                         >
                           Jumlah Retur Masuk
                         </label>
@@ -499,13 +499,13 @@ export function ComplaintsTab({
                           disabled={!returnItemKey}
                           value={returnQty}
                           onChange={(e) => setReturnQty(e.target.value)}
-                          className="w-full px-3 py-2 min-h-[38px] text-xs tabular-price bg-white border border-zinc-300 rounded-lg disabled:opacity-50"
+                          className="w-full px-3 py-2 min-h-[38px] text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:opacity-50"
                         />
                       </div>
                     </div>
 
                     {errorMsg && (
-                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5 flex items-center gap-1.5">
+                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5 flex items-center gap-1.5">
                         <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>{errorMsg}</span>
                       </p>
@@ -515,14 +515,14 @@ export function ComplaintsTab({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                        className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                       >
                         Batal
                       </button>
                       <button
                         type="submit"
                         disabled={saving}
-                        className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
                         {saving ? 'Menyimpan...' : 'Simpan Tindak Lanjut'}
                       </button>
@@ -533,9 +533,9 @@ export function ComplaintsTab({
                     <button
                       type="button"
                       onClick={() => openEditor(c)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                      <RotateCcw className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                       <span>Tindak Lanjuti Komplain</span>
                     </button>
                   </div>
@@ -552,17 +552,17 @@ export function ComplaintsTab({
           aria-modal="true"
           aria-label="Pratinjau foto bukti komplain"
           onClick={() => setPreviewPhoto(null)}
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-2xl w-full bg-white rounded-xl overflow-hidden shadow-xl"
+            className="relative max-w-2xl w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden shadow-xl"
           >
             <button
               type="button"
               onClick={() => setPreviewPhoto(null)}
               aria-label="Tutup foto"
-              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-zinc-800 hover:bg-white shadow cursor-pointer"
+              className="absolute top-3 right-3 p-2 rounded-full bg-white/90 dark:bg-zinc-900/90 text-zinc-800 dark:text-zinc-200 hover:bg-white dark:hover:bg-zinc-800 shadow cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>

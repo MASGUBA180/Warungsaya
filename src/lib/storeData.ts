@@ -31,6 +31,15 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   whatsappNumber: '6281279008899',
   qrisMerchantName: 'TOKO DIMAS JAYA',
   qrisNmid: 'ID1020260000188',
+  promoBanner: {
+    enabled: true,
+    badge: 'Promo Hari Ini',
+    title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+    description:
+      'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus harga spesial beras pulen & minyak goreng sawit.',
+    ctaLabel: 'Lihat Promo Sembako',
+    targetCategory: 'Sembako',
+  },
 };
 
 export const STORE_CATEGORIES: ProductCategory[] = [

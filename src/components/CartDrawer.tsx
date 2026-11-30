@@ -1,6 +1,29 @@
-import {Check, Copy, MapPin, MessageCircle, Minus, Plus, QrCode, ShoppingBag, Trash2, X} from 'lucide-react';
+import {
+  Check,
+  Clock,
+  Copy,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Plus,
+  QrCode,
+  ShoppingBag,
+  Store,
+  Trash2,
+  Truck,
+  User,
+  Wallet,
+  X,
+} from 'lucide-react';
+import {AnimatePresence, motion} from 'motion/react';
 import {FormEvent, useEffect, useState} from 'react';
 import {apiFetch} from '../lib/apiClient';
+import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
+import {
+  buildCartWhatsappMessage,
+  buildOrderConfirmationWhatsappMessage,
+  formatDeliveryMethodLabel,
+} from '../lib/qrisHelpers';
 import {formatRupiah} from '../lib/storeData';
 import type {
   CustomerProfile,
@@ -12,6 +35,7 @@ import type {
   QrisPaymentInfo,
   StoreSettings,
 } from '../types/store';
+import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 import {QrisCard} from './QrisCard';
 
 export interface CartItem {
@@ -48,10 +72,17 @@ interface CartDrawerProps {
   settings: StoreSettings;
   customer?: CustomerProfile | null;
   customerToken?: string | null;
+  notificationPermission?: BrowserNotificationPermissionState;
+  onRequestNotificationPermission?: () => Promise<void>;
+  onSendTestNotification?: () => boolean;
   onUpdateQuantity: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
   onClearCart?: () => void;
-  onOrderCreated: (orderNumber: string) => void;
+  onOrderCreated: (order: {
+    orderNumber: string;
+    phoneLast4: string;
+    deliveryMethod: 'cod' | 'pickup';
+  }) => void;
   onOpenTracker: (code: string) => void;
 }
 
@@ -62,6 +93,9 @@ export function CartDrawer({
   settings,
   customer,
   customerToken,
+  notificationPermission,
+  onRequestNotificationPermission,
+  onSendTestNotification,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
@@ -123,30 +157,47 @@ export function CartDrawer({
   const waDigits = (settings.whatsappNumber || '6281279008899').replace(/\D/g, '');
   const cartWhatsappHref = (() => {
     if (!waDigits || items.length === 0) return '';
-    const itemLines = items
-      .map(
-        (item) =>
-          `- ${item.product.name} (${item.variant.label}) x${item.quantity}: ${formatRupiah(
-            item.variant.price * item.quantity
-          )}`
-      )
-      .join('\n');
-    const methodLabel =
-      deliveryMethod === 'cod'
-        ? `Antar COD ke: ${addressNote.trim() || 'Sekitar Gang Makam'}`
-        : 'Ambil Langsung di Toko';
-    const buyerLine = customerName.trim() ? `Nama: ${customerName.trim()}\n` : '';
-    const noteLine = notes.trim() ? `\nCatatan: ${notes.trim()}` : '';
-    const msg = `Halo *${settings.name}*, saya mau pesan:\n${buyerLine}\n${itemLines}\n\n${methodLabel}\nEstimasi Total: *${formatRupiah(
-      grandTotal
-    )}*${noteLine}`;
+    const msg = buildCartWhatsappMessage({
+      storeName: settings.name,
+      customerName,
+      phone,
+      deliveryMethod,
+      addressNote,
+      storeAddress: settings.streetAddress,
+      paymentChoice,
+      items: items.map((item) => ({
+        productName: item.product.name,
+        variantLabel: item.variant.label,
+        quantity: item.quantity,
+        lineTotal: item.variant.price * item.quantity,
+      })),
+      subtotal,
+      deliveryFee,
+      total: grandTotal,
+      notes,
+    });
     return `https://wa.me/${waDigits}?text=${encodeURIComponent(msg)}`;
   })();
-  const storeWaLink = receipt
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
-        `Halo ${settings.name}, saya ${receipt.customerName} konfirmasi pesanan #${receipt.orderNumber} senilai ${formatRupiah(receipt.total)}.`
-      )}`
-    : '';
+  const storeWaLink =
+    receipt && waDigits
+      ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
+          buildOrderConfirmationWhatsappMessage({
+            storeName: settings.name,
+            orderNumber: receipt.orderNumber,
+            customerName: receipt.customerName,
+            deliveryMethod: receipt.deliveryMethod,
+            addressNote: receipt.addressNote,
+            storeAddress: settings.streetAddress,
+            paymentMethod: receipt.paymentMethod,
+            paymentStatus: receipt.paymentStatus,
+            items: receipt.items,
+            deliveryFee: receipt.deliveryFee,
+            total: receipt.total,
+            notes: receipt.notes,
+            storeUrl: settings.storeUrl,
+          })
+        )}`
+      : '';
 
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,7 +231,10 @@ export function CartDrawer({
                 : deliveryMethod === 'cod'
                   ? 'COD'
                   : 'TUNAI',
-            addressNote: addressNote.trim(),
+            addressNote:
+              deliveryMethod === 'cod'
+                ? addressNote.trim()
+                : settings.streetAddress || 'Ambil langsung di Toko Dimas Jaya',
             notes: notes.trim(),
             customerCoords: deliveryMethod === 'cod' ? customerCoords : null,
             items: items.map((item) => ({
@@ -197,7 +251,11 @@ export function CartDrawer({
       }
 
       setReceipt(res.data.order);
-      onOrderCreated(res.data.order.orderNumber);
+      onOrderCreated({
+        orderNumber: res.data.order.orderNumber,
+        phoneLast4: phone.replace(/\D/g, '').slice(-4),
+        deliveryMethod,
+      });
     } catch {
       setFormError('Gagal terhubung ke server Toko Dimas Jaya.');
     } finally {
@@ -234,9 +292,16 @@ export function CartDrawer({
     const lines = [
       `Pesanan ${receipt.orderNumber} — ${settings.name}`,
       `Pemesan: ${receipt.customerName}`,
-      `Metode: ${receipt.deliveryMethod === 'cod' ? 'Antar COD' : 'Ambil di Toko'}`,
-      `Pembayaran: ${receipt.paymentMethod === 'QRIS' ? `QRIS (${receipt.paymentStatus})` : 'COD / Tunai'}`,
-      `Alamat: ${receipt.addressNote}`,
+      `Metode Pengiriman: ${formatDeliveryMethodLabel(receipt.deliveryMethod)}`,
+      `Pembayaran: ${
+        receipt.paymentMethod === 'QRIS'
+          ? `QRIS (${receipt.paymentStatus})`
+          : receipt.deliveryMethod === 'pickup'
+            ? 'Tunai di Toko'
+            : 'Bayar di Tempat (COD)'
+      }`,
+      `${receipt.deliveryMethod === 'pickup' ? 'Lokasi Toko' : 'Alamat Antar'}: ${receipt.addressNote}`,
+      ...(receipt.notes ? [`Catatan: ${receipt.notes}`] : []),
       '',
       ...receipt.items.map(
         (i) =>
@@ -245,7 +310,7 @@ export function CartDrawer({
           )}`
       ),
       '',
-      `Ongkir: ${receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}`,
+      `Ongkos Kirim: ${receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}`,
       `Total: ${formatRupiah(receipt.total)}`,
     ];
     try {
@@ -296,27 +361,32 @@ export function CartDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Keranjang Belanja Toko Dimas Jaya"
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white h-full flex flex-col border-l border-zinc-200 shadow-2xl"
+        className="w-full max-w-md bg-white dark:bg-zinc-950 h-full flex flex-col border-l border-zinc-200 dark:border-zinc-800 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-lg font-bold text-zinc-900">
-              {receipt ? 'Pesanan Tercatat' : 'Keranjang Belanja'}
-            </h2>
-            <p className="text-xs text-zinc-500">
-              {settings.name} · Gang Makam, Gunung Batin Udik
-            </p>
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                {receipt ? 'Pesanan Tercatat' : 'Keranjang Belanja'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                {settings.name} · Gang Makam, Gunung Batin Udik
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup keranjang"
-            className="p-2 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg cursor-pointer"
+            className="p-2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -324,19 +394,28 @@ export function CartDrawer({
 
         {receipt ? (
           <div className="flex-1 overflow-y-auto p-6 space-y-5">
-            <div className="p-5 rounded-xl bg-[#F3F4F2] border border-zinc-200 space-y-2">
-              <p className="text-xs font-mono font-medium text-[#14532D] tabular-price">
+            <div className="p-5 rounded-xl bg-[#F3F4F2] dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <p className="text-xs font-mono font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
                 Kode Pesanan: {receipt.orderNumber}
               </p>
-              <h3 className="text-base font-bold text-zinc-900">
+              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                 Terima kasih, {receipt.customerName}
               </h3>
-              <p className="text-sm text-zinc-600 leading-relaxed">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {receipt.paymentMethod === 'QRIS' && receipt.paymentStatus !== 'LUNAS'
                   ? 'Scan kode QRIS dinamis di bawah ini agar kasir & kurir langsung memproses pesanan Anda.'
                   : 'Pesanan Anda telah masuk ke sistem kasir & gudang Toko Dimas Jaya.'}
               </p>
             </div>
+
+            {notificationPermission !== undefined && onRequestNotificationPermission && (
+              <OrderNotificationOptIn
+                compact
+                permission={notificationPermission}
+                onRequestPermission={onRequestNotificationPermission}
+                onSendTest={onSendTestNotification}
+              />
+            )}
 
             {receipt.qris && (
               <QrisCard
@@ -352,38 +431,73 @@ export function CartDrawer({
             )}
 
             <div className="space-y-3">
-              <p className="text-xs font-semibold text-zinc-500">Rincian Belanja</p>
-              <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl bg-white">
+              <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                Rincian Belanja
+              </p>
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900 overflow-hidden">
+                <div className="p-3.5 bg-zinc-50/70 dark:bg-zinc-900/60 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-zinc-500 dark:text-zinc-400">Metode Pengiriman</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#14532D] dark:text-emerald-400">
+                      {receipt.deliveryMethod === 'pickup' ? (
+                        <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      {formatDeliveryMethodLabel(receipt.deliveryMethod)}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-zinc-500 dark:text-zinc-400 shrink-0">
+                      {receipt.deliveryMethod === 'pickup' ? 'Lokasi Toko' : 'Alamat Antar'}
+                    </span>
+                    <span className="text-right font-medium text-zinc-800 dark:text-zinc-200">
+                      {receipt.addressNote}
+                    </span>
+                  </div>
+                  {receipt.notes && (
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-zinc-500 dark:text-zinc-400 shrink-0">Catatan</span>
+                      <span className="text-right text-zinc-700 dark:text-zinc-300">
+                        {receipt.notes}
+                      </span>
+                    </div>
+                  )}
+                </div>
                 {receipt.items.map((item, idx) => (
                   <div
                     key={`${item.productName}-${idx}`}
                     className="p-3.5 flex items-center justify-between gap-3 text-sm"
                   >
                     <div className="min-w-0">
-                      <p className="font-medium text-zinc-900 truncate">{item.productName}</p>
-                      <p className="text-xs text-zinc-500">
+                      <p className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {item.productName}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
                         {item.variantLabel} · {item.quantity}x
                       </p>
                     </div>
-                    <span className="font-semibold text-zinc-900 tabular-price shrink-0">
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price shrink-0">
                       {formatRupiah(item.unitPrice * item.quantity)}
                     </span>
                   </div>
                 ))}
-                <div className="p-3.5 flex items-center justify-between text-xs text-zinc-600">
-                  <span>Ongkos Antar</span>
+                <div className="p-3.5 flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+                  <span>Ongkos Kirim</span>
                   <span className="tabular-price">
                     {receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}
                   </span>
                 </div>
-                <div className="p-3.5 bg-zinc-50 flex items-center justify-between text-sm font-bold text-zinc-900">
+                <div className="p-3.5 bg-zinc-50 dark:bg-zinc-900/90 flex items-center justify-between text-sm font-bold text-zinc-900 dark:text-zinc-100">
                   <span>
                     Total Bayar (
                     {receipt.paymentMethod === 'QRIS'
                       ? receipt.paymentStatus === 'LUNAS'
                         ? 'QRIS Lunas'
                         : 'QRIS Dinamis'
-                      : 'Tunai / COD'}
+                      : receipt.deliveryMethod === 'pickup'
+                        ? 'Tunai di Toko'
+                        : 'COD'}
                     )
                   </span>
                   <span className="tabular-price">{formatRupiah(receipt.total)}</span>
@@ -399,19 +513,20 @@ export function CartDrawer({
                   handleNewOrder();
                   onOpenTracker(code);
                 }}
-                className="w-full py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-300 bg-white text-zinc-900 text-sm font-semibold hover:bg-zinc-50 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
-                Lacak Status &amp; Peta Kurir
+                <Truck className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Lacak Status &amp; Peta Kurir</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleCopyReceipt}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-300 bg-white text-zinc-900 text-sm font-medium hover:bg-zinc-50 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 {copiedReceipt ? (
                   <>
-                    <Check className="w-4 h-4 text-[#14532D]" aria-hidden="true" />
+                    <Check className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                     <span>Ringkasan Pesanan Disalin</span>
                   </>
                 ) : (
@@ -427,17 +542,17 @@ export function CartDrawer({
                   href={storeWaLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-emerald-200 bg-emerald-50 text-[#14532D] text-sm font-semibold hover:bg-emerald-100 transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>Hubungi Toko via WhatsApp</span>
+                  <span>Kirim Konfirmasi ke WhatsApp</span>
                 </a>
               )}
 
               <button
                 type="button"
                 onClick={handleNewOrder}
-                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] transition-colors cursor-pointer"
+                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors cursor-pointer"
               >
                 Selesai &amp; Kembali Belanja
               </button>
@@ -445,17 +560,19 @@ export function CartDrawer({
           </div>
         ) : items.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="w-12 h-12 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500 mb-3">
+            <div className="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-900 flex items-center justify-center text-zinc-500 dark:text-zinc-400 mb-3">
               <ShoppingBag className="w-5 h-5" aria-hidden="true" />
             </div>
-            <p className="text-base font-semibold text-zinc-900">Keranjang masih kosong</p>
-            <p className="text-sm text-zinc-500 mt-1 max-w-xs">
+            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Keranjang masih kosong
+            </p>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 max-w-xs">
               Pilih beras, minyak goreng, telur, atau kebutuhan harian dari katalog {settings.name}.
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="mt-5 px-4 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] text-white text-sm font-medium hover:bg-[#166534] transition-colors cursor-pointer"
+              className="mt-5 px-4 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors cursor-pointer"
             >
               Lihat Katalog
             </button>
@@ -465,26 +582,28 @@ export function CartDrawer({
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {onClearCart && (
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-500 font-medium">
+                  <span className="text-zinc-500 dark:text-zinc-400 font-medium">
                     {items.reduce((s, i) => s + i.quantity, 0)} barang dipilih
                   </span>
                   {confirmClearCart ? (
                     <span className="inline-flex items-center gap-2">
-                      <span className="text-red-700 font-medium">Kosongkan?</span>
+                      <span className="text-red-700 dark:text-red-400 font-medium">
+                        Kosongkan?
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
                           onClearCart();
                           setConfirmClearCart(false);
                         }}
-                        className="font-bold text-red-700 underline cursor-pointer"
+                        className="font-bold text-red-700 dark:text-red-400 underline cursor-pointer"
                       >
                         Ya
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmClearCart(false)}
-                        className="text-zinc-600 cursor-pointer"
+                        className="text-zinc-600 dark:text-zinc-400 cursor-pointer"
                       >
                         Batal
                       </button>
@@ -493,7 +612,7 @@ export function CartDrawer({
                     <button
                       type="button"
                       onClick={() => setConfirmClearCart(true)}
-                      className="text-zinc-500 hover:text-red-600 cursor-pointer"
+                      className="text-zinc-500 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                     >
                       Kosongkan Keranjang
                     </button>
@@ -501,13 +620,17 @@ export function CartDrawer({
                 </div>
               )}
 
-              <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl bg-white">
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900">
                 {items.map((item) => (
                   <div key={item.key} className="p-4 flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-zinc-900">{item.product.name}</p>
-                      <p className="text-xs text-zinc-500 mt-0.5">{item.variant.label}</p>
-                      <p className="text-sm font-semibold text-zinc-900 tabular-price mt-1.5">
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {item.product.name}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        {item.variant.label}
+                      </p>
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-price mt-1.5">
                         {formatRupiah(item.variant.price * item.quantity)}
                       </p>
                     </div>
@@ -517,21 +640,21 @@ export function CartDrawer({
                         type="button"
                         onClick={() => onRemoveItem(item.key)}
                         aria-label={`Hapus ${item.product.name}`}
-                        className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer"
+                        className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
 
-                      <div className="flex items-center border border-zinc-300 rounded-lg">
+                      <div className="flex items-center border border-zinc-300 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800">
                         <button
                           type="button"
                           onClick={() => onUpdateQuantity(item.key, -1)}
                           aria-label="Kurangi jumlah"
-                          className="p-1.5 text-zinc-700 hover:bg-zinc-100 rounded-l-lg cursor-pointer"
+                          className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-l-lg cursor-pointer"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
-                        <span className="px-2.5 text-xs font-semibold tabular-price">
+                        <span className="px-2.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
                           {item.quantity}
                         </span>
                         <button
@@ -539,7 +662,7 @@ export function CartDrawer({
                           disabled={item.quantity >= item.variant.stock}
                           onClick={() => onUpdateQuantity(item.key, 1)}
                           aria-label="Tambah jumlah"
-                          className="p-1.5 text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 rounded-r-lg cursor-pointer"
+                          className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-40 rounded-r-lg cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -550,84 +673,167 @@ export function CartDrawer({
               </div>
 
               <div className="space-y-2.5">
-                <p className="text-xs font-semibold text-zinc-700">Metode Pengambilan</p>
-                <div className="grid grid-cols-2 gap-2">
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Metode Pengiriman</span>
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-label="Metode Pengiriman"
+                  className="grid grid-cols-2 gap-2"
+                >
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={deliveryMethod === 'cod'}
                     onClick={() => setDeliveryMethod('cod')}
-                    className={`py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    className={`flex flex-col items-start gap-1 p-3 rounded-xl text-left border transition-all cursor-pointer ${
                       deliveryMethod === 'cod'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-600 shadow-sm'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    Antar Kurir Lokal
+                    <div className="w-full flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                        <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Antar</span>
+                      </span>
+                      {deliveryMethod === 'cod' && (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11px] leading-snug ${
+                        deliveryMethod === 'cod'
+                          ? 'text-emerald-100'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      Kurir lokal ke rumah
+                    </span>
                   </button>
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={deliveryMethod === 'pickup'}
                     onClick={() => setDeliveryMethod('pickup')}
-                    className={`py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    className={`flex flex-col items-start gap-1 p-3 rounded-xl text-left border transition-all cursor-pointer ${
                       deliveryMethod === 'pickup'
-                        ? 'bg-[#14532D] text-white border-[#14532D]'
-                        : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-600 shadow-sm'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    Ambil di Toko
+                    <div className="w-full flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                        <Store className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Ambil di Toko</span>
+                      </span>
+                      {deliveryMethod === 'pickup' && (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </div>
+                    <span
+                      className={`text-[11px] leading-snug ${
+                        deliveryMethod === 'pickup'
+                          ? 'text-emerald-100'
+                          : 'text-zinc-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      Gratis ongkir, siap di kasir
+                    </span>
                   </button>
                 </div>
-                {deliveryMethod === 'cod' && (
-                  <div className="rounded-lg bg-zinc-50 border border-zinc-200 p-3 space-y-1.5">
-                    <p className="text-xs text-zinc-700 font-medium tabular-price">
-                      {freeDelivery
-                        ? 'Selamat! Gratis ongkir sekitar Gang Makam & Gunung Batin Udik aktif.'
-                        : `Tambah belanja ${formatRupiah(freeDeliveryShortfall)} lagi untuk gratis ongkir (hemat ${formatRupiah(settings.deliveryFee)}).`}
-                    </p>
-                    <div className="w-full h-1.5 rounded-full bg-zinc-200 overflow-hidden">
-                      <div
-                        className="h-full bg-[#14532D] transition-[width] duration-300"
-                        style={{width: `${freeDeliveryProgress}%`}}
-                      />
-                    </div>
-                  </div>
-                )}
+
+                <AnimatePresence mode="wait">
+                  {deliveryMethod === 'cod' ? (
+                    <motion.div
+                      key="delivery-cod-info"
+                      initial={{opacity: 0, y: 4}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={{opacity: 0, y: -4}}
+                      transition={{duration: 0.16}}
+                      className="rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 space-y-1.5"
+                    >
+                      <p className="text-xs text-zinc-700 dark:text-zinc-300 font-medium tabular-price">
+                        {freeDelivery
+                          ? 'Selamat! Gratis ongkir sekitar Gang Makam & Gunung Batin Udik aktif.'
+                          : `Tambah belanja ${formatRupiah(freeDeliveryShortfall)} lagi untuk gratis ongkir (hemat ${formatRupiah(settings.deliveryFee)}).`}
+                      </p>
+                      <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                        <div
+                          className="h-full bg-[#14532D] dark:bg-emerald-500 transition-[width] duration-300"
+                          style={{width: `${freeDeliveryProgress}%`}}
+                        />
+                      </div>
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="delivery-pickup-info"
+                      initial={{opacity: 0, y: 4}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={{opacity: 0, y: -4}}
+                      transition={{duration: 0.16}}
+                      className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-start gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                        <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+                            {settings.name}:
+                          </strong>{' '}
+                          {settings.streetAddress}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
+                        <Clock className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                        <span>Jam buka: {settings.hours} · Tanpa biaya kirim</span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-700">Cara Pembayaran</p>
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                  <Wallet className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Cara Pembayaran</span>
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setPaymentChoice('PAY_ON_DELIVERY')}
-                    className={`py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       paymentChoice === 'PAY_ON_DELIVERY'
-                        ? 'bg-zinc-900 text-white border-zinc-900'
-                        : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {deliveryMethod === 'cod' ? 'Bayar COD (Tunai)' : 'Tunai di Toko'}
+                    <Wallet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{deliveryMethod === 'cod' ? 'Bayar COD (Tunai)' : 'Tunai di Toko'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setPaymentChoice('QRIS')}
                     className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       paymentChoice === 'QRIS'
-                        ? 'bg-zinc-900 text-white border-zinc-900'
-                        : 'bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50'
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                    <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>QRIS Dinamis</span>
                   </button>
                 </div>
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-semibold text-zinc-700">
-                  Data Pemesan {customer ? '(Terisi dari Akun Anda)' : ''}
+                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Data Pemesan {customer ? '(Terisi dari Akun Anda)' : ''}</span>
                 </p>
 
                 <div>
-                  <label htmlFor="order-name" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="order-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Nama Lengkap
                   </label>
                   <input
@@ -637,12 +843,12 @@ export function CartDrawer({
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Contoh: Ibu Siti / Pak Budi"
-                    className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D] focus:ring-1 focus:ring-[#14532D]"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="order-phone" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="order-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Nomor HP / WhatsApp
                   </label>
                   <input
@@ -652,13 +858,13 @@ export function CartDrawer({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="08xx-xxxx-xxxx"
-                    className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D] focus:ring-1 focus:ring-[#14532D]"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
                   />
                 </div>
 
                 {deliveryMethod === 'cod' && (
                   <div className="space-y-2">
-                    <label htmlFor="order-address" className="block text-xs text-zinc-600 mb-1">
+                    <label htmlFor="order-address" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                       Alamat / Patokan Rumah
                     </label>
                     <input
@@ -668,15 +874,15 @@ export function CartDrawer({
                       value={addressNote}
                       onChange={(e) => setAddressNote(e.target.value)}
                       placeholder="Gang Makam RT ..., dekat ..."
-                      className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D] focus:ring-1 focus:ring-[#14532D]"
+                      className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <button
                         type="button"
                         onClick={handleCaptureGps}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                       >
-                        <MapPin className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                        <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                         <span>
                           {customerCoords
                             ? 'Perbarui Pin Lokasi Saya'
@@ -690,18 +896,18 @@ export function CartDrawer({
                             setCustomerCoords(null);
                             setGpsStatus('');
                           }}
-                          className="text-[11px] text-zinc-500 hover:text-zinc-800 cursor-pointer"
+                          className="text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                         >
                           Hapus Pin
                         </button>
                       )}
                     </div>
-                    {gpsStatus && <p className="text-[11px] text-zinc-600">{gpsStatus}</p>}
+                    {gpsStatus && <p className="text-[11px] text-zinc-600 dark:text-zinc-400">{gpsStatus}</p>}
                   </div>
                 )}
 
                 <div>
-                  <label htmlFor="order-notes" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="order-notes" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Catatan Tambahan (Opsional)
                   </label>
                   <input
@@ -710,7 +916,7 @@ export function CartDrawer({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Contoh: diantar sore jam 4"
-                    className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D] focus:ring-1 focus:ring-[#14532D]"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
                   />
                 </div>
               </div>
@@ -718,51 +924,49 @@ export function CartDrawer({
               {formError && (
                 <p
                   role="alert"
-                  className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg p-3"
+                  className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3"
                 >
                   {formError}
                 </p>
               )}
             </div>
 
-            <div className="p-6 border-t border-zinc-200 bg-zinc-50 space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-zinc-600">
+            <div className="p-6 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
                 <span>Subtotal Barang</span>
                 <span className="tabular-price">{formatRupiah(subtotal)}</span>
               </div>
-              {deliveryMethod === 'cod' && (
-                <div className="flex items-center justify-between text-xs text-zinc-600">
-                  <span>Ongkos Antar</span>
-                  <span className="tabular-price">
-                    {deliveryFee === 0 ? 'Gratis' : formatRupiah(deliveryFee)}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center justify-between text-sm pt-1 border-t border-zinc-200">
-                <span className="font-medium text-zinc-700">Total Bayar</span>
-                <span className="text-lg font-bold text-zinc-900 tabular-price">
+              <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+                <span>Ongkos Kirim ({formatDeliveryMethodLabel(deliveryMethod)})</span>
+                <span className="tabular-price">
+                  {deliveryFee === 0 ? 'Gratis' : formatRupiah(deliveryFee)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-sm pt-1 border-t border-zinc-200 dark:border-zinc-800">
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">Total Bayar</span>
+                <span className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
                   {formatRupiah(grandTotal)}
                 </span>
               </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-60 transition-colors cursor-pointer"
+                className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {submitting
                   ? 'Mengirim Pesanan...'
                   : paymentChoice === 'QRIS'
-                    ? 'Buat Pesanan & Tampilkan QRIS'
-                    : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Bayar COD' : 'Ambil di Toko'})`}
+                    ? `Buat Pesanan & Tampilkan QRIS (${formatDeliveryMethodLabel(deliveryMethod)})`
+                    : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Antar · COD' : 'Ambil di Toko'})`}
               </button>
               {cartWhatsappHref && (
                 <a
                   href={cartWhatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-100 transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
                 >
-                  <MessageCircle className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                  <MessageCircle className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                   <span>Kirim Daftar Belanja ke WhatsApp</span>
                 </a>
               )}

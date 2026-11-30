@@ -490,6 +490,7 @@ function appendLocalWhatsappNotification(
     addressNote: order.addressNote,
     total: order.total,
     paymentStatus: order.paymentStatus,
+    deliveryMethod: order.deliveryMethod,
     trigger,
     storeUrl:
       (storeUrl || '').trim() ||
@@ -1297,6 +1298,34 @@ async function handleStaticFallback(
     const deliveryFee = Math.max(0, Number(body.deliveryFee ?? db.settings.deliveryFee));
     const freeDeliveryMin = Math.max(0, Number(body.freeDeliveryMin ?? db.settings.freeDeliveryMin));
 
+    const validCategories = new Set([
+      'Semua',
+      'Sembako',
+      'Kopi & Gula',
+      'Dapur & Bumbu',
+      'Kebersihan',
+      'Galon & Minuman',
+    ]);
+    const rawPromo = body.promoBanner as Record<string, unknown> | undefined;
+    const existingPromo = db.settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
+    const nextPromoBanner =
+      rawPromo && typeof rawPromo === 'object'
+        ? {
+            enabled: Boolean(rawPromo.enabled),
+            badge: String(rawPromo.badge ?? existingPromo.badge).trim().slice(0, 40) || 'Promo Hari Ini',
+            title: String(rawPromo.title ?? existingPromo.title).trim().slice(0, 140) || existingPromo.title,
+            description: String(rawPromo.description ?? existingPromo.description).trim().slice(0, 260),
+            ctaLabel: String(rawPromo.ctaLabel ?? existingPromo.ctaLabel).trim().slice(0, 40) || 'Belanja Sekarang',
+            targetCategory: validCategories.has(String(rawPromo.targetCategory || ''))
+              ? (String(rawPromo.targetCategory) as StoreSettings['promoBanner'] extends infer P
+                  ? P extends {targetCategory?: infer C}
+                    ? C
+                    : never
+                  : never)
+              : existingPromo.targetCategory || 'Semua',
+          }
+        : existingPromo;
+
     db.settings = {
       ...db.settings,
       name: nextName.length >= 2 ? nextName : db.settings.name,
@@ -1319,10 +1348,11 @@ async function handleStaticFallback(
       qrisNmid: isOwner
         ? String(body.qrisNmid ?? db.settings.qrisNmid ?? 'ID1020260000188').trim()
         : db.settings.qrisNmid,
+      promoBanner: nextPromoBanner,
       storeCoords:
         body.storeCoords === null ? null : parsedCoords ?? db.settings.storeCoords ?? null,
     };
-    recordLocalAuditLog(db, user, 'UBAH_PENGATURAN', 'StoreSettings', 'Perbarui profil / jam buka / ongkir / koordinat / WA toko');
+    recordLocalAuditLog(db, user, 'UBAH_PENGATURAN', 'StoreSettings', 'Perbarui profil / jam buka / ongkir / promo / koordinat / WA toko');
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {settings: db.settings}};
   }

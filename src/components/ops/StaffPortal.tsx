@@ -1,11 +1,37 @@
-import {ArrowLeft, Eye, EyeOff, KeyRound, LogOut, RefreshCw, X} from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeft,
+  Boxes,
+  Calculator,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquareWarning,
+  Moon,
+  Navigation,
+  PackagePlus,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Sun,
+  UserCog,
+  Wallet,
+  X,
+} from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
 import {
   ROLE_HIERARCHY_LEVEL,
   ROLE_LABELS,
   ROLE_SCOPE_DESCRIPTIONS,
 } from '../../lib/storeData';
+import {useTheme} from '../../lib/themeContext';
 import type {
   AuditLogEntry,
   AuthUser,
@@ -71,6 +97,17 @@ const TAB_CONFIG: {
   {id: 'admin', label: 'Staf & Pengaturan', roles: ['PEMILIK', 'DIREKTUR']},
 ];
 
+const TAB_ICONS: Record<OpsTab, typeof LayoutDashboard> = {
+  overview: LayoutDashboard,
+  kasir: Calculator,
+  gudang: Boxes,
+  pemasok: PackagePlus,
+  kurir: Navigation,
+  keuangan: Wallet,
+  komplain: MessageSquareWarning,
+  admin: UserCog,
+};
+
 function getTabLabelForRole(tab: {id: OpsTab; label: string}, role: DivisionRole): string {
   if (tab.id === 'overview' && role === 'DIREKTUR') {
     return 'Ringkasan Direktur';
@@ -92,6 +129,9 @@ export function StaffPortal({
   onBackToStorefront,
   onStoreDataChanged,
 }: StaffPortalProps) {
+  const {theme, toggleTheme} = useTheme();
+  const isDark = theme === 'dark';
+
   // Staff session token stored in sessionStorage (tab-scoped)
   const [authToken, setAuthToken] = useState<string | null>(() => {
     try {
@@ -136,8 +176,11 @@ export function StaffPortal({
   const [staff, setStaff] = useState<PublicStaffProfile[]>([]);
   const [couriers, setCouriers] = useState<PublicStaffProfile[]>([]);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [stockNotifOpen, setStockNotifOpen] = useState(false);
+  const [dismissedStockSignature, setDismissedStockSignature] = useState<string | null>(null);
 
-  // Self-service password change modal state
+  // Self-service password change modal & mobile sidebar drawer state
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showChangePassModal, setShowChangePassModal] = useState(false);
   const [currentPassInput, setCurrentPassInput] = useState('');
   const [newPassInput, setNewPassInput] = useState('');
@@ -146,6 +189,17 @@ export function StaffPortal({
   const [passChangeError, setPassChangeError] = useState('');
   const [passChangeSuccess, setPassChangeSuccess] = useState('');
   const [savingPassChange, setSavingPassChange] = useState(false);
+
+  useEffect(() => {
+    if (!mobileSidebarOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileSidebarOpen]);
 
   useEffect(() => {
     apiFetch<{ownerClaimed: boolean; envPasscodeActive: boolean}>('/api/auth/status')
@@ -372,26 +426,48 @@ export function StaffPortal({
     const canClaimOwner = authStatus ? !authStatus.ownerClaimed : false;
 
     return (
-      <div className="min-h-screen bg-[#FAFAFA] flex flex-col justify-between p-4 sm:p-6">
+      <div className="min-h-screen bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6 transition-colors">
         <div className="max-w-md w-full mx-auto my-auto space-y-6">
-          <button
-            type="button"
-            onClick={onBackToStorefront}
-            className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900 cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Kembali ke Etalase Toko</span>
-          </button>
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBackToStorefront}
+              className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Kembali ke Etalase Toko</span>
+            </button>
 
-          <div className="bg-white border border-zinc-200 rounded-xl p-6 sm:p-8 space-y-6">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <span>Terang</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Gelap</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 sm:p-8 space-y-6">
             <div>
-              <p className="text-xs font-medium text-zinc-500">
+              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                 Toko Dimas Jaya · Gang Makam, Gunung Batin Udik
               </p>
-              <h1 className="font-display text-2xl font-bold text-zinc-900 mt-1">
+              <h1 className="font-display text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">
                 Portal Pemilik, Direktur &amp; Divisi Toko
               </h1>
-              <p className="text-sm text-zinc-600 mt-1.5 leading-relaxed">
+              <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1.5 leading-relaxed">
                 {canClaimOwner && authTab === 'claim'
                   ? 'Buat ID dan kata sandi Pemilik Anda sekarang untuk masuk dan mengatur Direktur serta seluruh divisi toko.'
                   : 'Masuk menggunakan ID/username dan kata sandi akun Pemilik, Direktur, atau staf divisi.'}
@@ -400,14 +476,14 @@ export function StaffPortal({
 
             {!authStatus ? (
               <div className="space-y-3 animate-pulse py-4">
-                <div className="h-10 bg-zinc-100 rounded-lg" />
-                <div className="h-10 bg-zinc-100 rounded-lg" />
-                <div className="h-11 bg-zinc-200 rounded-lg" />
+                <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
+                <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
+                <div className="h-11 bg-zinc-200 dark:bg-zinc-700 rounded-lg" />
               </div>
             ) : (
               <>
                 {canClaimOwner && (
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
                     <button
                       type="button"
                       onClick={() => {
@@ -416,8 +492,8 @@ export function StaffPortal({
                       }}
                       className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                         authTab === 'claim'
-                          ? 'bg-white text-zinc-900 shadow-sm'
-                          : 'text-zinc-600 hover:text-zinc-900'
+                          ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
                       Buat ID &amp; Sandi Pemilik
@@ -430,8 +506,8 @@ export function StaffPortal({
                       }}
                       className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                         authTab === 'login'
-                          ? 'bg-white text-zinc-900 shadow-sm'
-                          : 'text-zinc-600 hover:text-zinc-900'
+                          ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
                       Sudah Punya Akun
@@ -442,7 +518,7 @@ export function StaffPortal({
                 {canClaimOwner && authTab === 'claim' ? (
                   <form onSubmit={handleBootstrapOwner} className="space-y-4">
                     <div>
-                      <label htmlFor="claim-name" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="claim-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Nama Pemilik
                       </label>
                       <input
@@ -452,12 +528,12 @@ export function StaffPortal({
                         value={claimName}
                         onChange={(e) => setClaimName(e.target.value)}
                         placeholder="Contoh: Dimas Jaya"
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                       />
                     </div>
 
                     <div>
-                      <label htmlFor="claim-username" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="claim-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Buat ID / Username Pemilik
                       </label>
                       <input
@@ -468,15 +544,15 @@ export function StaffPortal({
                         value={claimUsername}
                         onChange={(e) => setClaimUsername(e.target.value)}
                         placeholder="Contoh: dimas atau pemilik"
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                       />
-                      <p className="text-[11px] text-zinc-500 mt-1">
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
                         Minimal 3 karakter (huruf kecil, angka, titik, atau garis bawah tanpa spasi).
                       </p>
                     </div>
 
                     <div>
-                      <label htmlFor="claim-pass" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="claim-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Buat Kata Sandi Pemilik (Minimal 6 karakter)
                       </label>
                       <div className="relative">
@@ -488,13 +564,13 @@ export function StaffPortal({
                           value={claimPasscode}
                           onChange={(e) => setClaimPasscode(e.target.value)}
                           placeholder="Ketik kata sandi baru Anda"
-                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                         />
                         <button
                           type="button"
                           onClick={() => setShowClaimPass((v) => !v)}
                           aria-label={showClaimPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 hover:text-zinc-800 cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                         >
                           {showClaimPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -502,7 +578,7 @@ export function StaffPortal({
                     </div>
 
                     {authError && (
-                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
                         {authError}
                       </p>
                     )}
@@ -510,7 +586,7 @@ export function StaffPortal({
                     <button
                       type="submit"
                       disabled={authLoading}
-                      className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                      className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                     >
                       {authLoading ? 'Menyimpan...' : 'Buat Akun Pemilik & Masuk'}
                     </button>
@@ -518,7 +594,7 @@ export function StaffPortal({
                 ) : (
                   <form onSubmit={handleLogin} className="space-y-4">
                     <div>
-                      <label htmlFor="login-user" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="login-user" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         ID / Username Pemilik, Direktur, atau Staf
                       </label>
                       <input
@@ -528,12 +604,12 @@ export function StaffPortal({
                         value={loginUsername}
                         onChange={(e) => setLoginUsername(e.target.value)}
                         placeholder="Masukkan ID / username Anda"
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                       />
                     </div>
 
                     <div>
-                      <label htmlFor="login-pass" className="block text-xs text-zinc-600 mb-1">
+                      <label htmlFor="login-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Kata Sandi
                       </label>
                       <div className="relative">
@@ -544,13 +620,13 @@ export function StaffPortal({
                           value={loginPasscode}
                           onChange={(e) => setLoginPasscode(e.target.value)}
                           placeholder="Masukkan kata sandi"
-                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                         />
                         <button
                           type="button"
                           onClick={() => setShowLoginPass((v) => !v)}
                           aria-label={showLoginPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 hover:text-zinc-800 cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
                         >
                           {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -558,7 +634,7 @@ export function StaffPortal({
                     </div>
 
                     {authError && (
-                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
                         {authError}
                       </p>
                     )}
@@ -566,19 +642,24 @@ export function StaffPortal({
                     <button
                       type="submit"
                       disabled={authLoading}
-                      className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                      className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                     >
                       {authLoading ? 'Memeriksa...' : 'Masuk ke Ruang Operasional'}
                     </button>
 
                     {!canClaimOwner && (
-                      <p className="text-xs text-zinc-500 leading-relaxed pt-1">
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed pt-1">
                         Lupa ID atau sandi staf? Minta Pemilik atau Direktur mereset lewat menu{' '}
-                        <span className="font-medium text-zinc-700">Staf &amp; Pengaturan</span>.
-                        Pemilik juga dapat login darurat memakai username{' '}
-                        <span className="font-mono text-zinc-700">pemilik</span> dengan variabel{' '}
-                        <span className="font-mono text-zinc-700">OWNER_PASSCODE</span> di panel
-                        Secrets.
+                        <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                          Staf &amp; Pengaturan
+                        </span>
+                        . Pemilik juga dapat login darurat memakai username{' '}
+                        <span className="font-mono text-zinc-700 dark:text-zinc-200">pemilik</span>{' '}
+                        dengan variabel{' '}
+                        <span className="font-mono text-zinc-700 dark:text-zinc-200">
+                          OWNER_PASSCODE
+                        </span>{' '}
+                        di panel Secrets.
                       </p>
                     )}
                   </form>
@@ -596,42 +677,89 @@ export function StaffPortal({
   const openComplaintsBadge = complaints.filter(
     (c) => c.status === 'BARU' || c.status === 'DIPROSES'
   ).length;
+  const pendingSupplierBadge = supplierDeliveries.filter(
+    (d) => d.status === 'MENUNGGU_TERIMA'
+  ).length;
+  const activeCourierBadge = orders.filter((o) => o.status === 'DIANTAR').length;
+  const stockAlerts = computeStockAlerts(products, supplierDeliveries);
+  const outOfStockAlertsCount = stockAlerts.filter((a) => a.severity === 'OUT_OF_STOCK').length;
+  const lowStockOnlyAlertsCount = stockAlerts.filter((a) => a.severity === 'LOW_STOCK').length;
+  const stockAlertSignature = stockAlerts.map((a) => `${a.key}:${a.stock}`).join('|');
+  const showPriorityStockBanner =
+    ['PEMILIK', 'DIREKTUR', 'GUDANG', 'PEMASOK'].includes(user.role) &&
+    stockAlerts.length > 0 &&
+    dismissedStockSignature !== stockAlertSignature;
+
+  const getTabBadgeCount = (tabId: OpsTab): number => {
+    if (tabId === 'komplain') return openComplaintsBadge;
+    if (tabId === 'pemasok') return pendingSupplierBadge;
+    if (tabId === 'kurir') return activeCourierBadge;
+    if (tabId === 'gudang') return stockAlerts.length;
+    return 0;
+  };
+
+  const handleSelectOpsTab = (tabId: OpsTab) => {
+    setActiveTab(tabId);
+    setMobileSidebarOpen(false);
+  };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] flex flex-col lg:flex-row">
-      {/* Sidebar navigation (240px desktop) */}
-      <aside className="lg:w-60 bg-white border-b lg:border-b-0 lg:border-r border-zinc-200 flex flex-col justify-between shrink-0 print:hidden">
+    <div className="min-h-screen bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row transition-colors">
+      {/* Desktop Sidebar navigation (256px) */}
+      <aside className="hidden lg:flex lg:w-64 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 flex-col justify-between shrink-0 print:hidden">
         <div>
-          <div className="px-5 py-4 border-b border-zinc-200">
-            <p className="font-display text-base font-bold text-zinc-900">Toko Dimas Jaya</p>
-            <p className="text-xs text-zinc-500 mt-0.5">Portal Operasional</p>
+          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+              <Store className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                Toko Dimas Jaya
+              </p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Portal Operasional</p>
+            </div>
           </div>
 
-          <nav
-            aria-label="Navigasi divisi toko"
-            className="p-3 flex lg:flex-col gap-1 overflow-x-auto"
-          >
+          <nav aria-label="Navigasi divisi toko" className="p-3 space-y-1">
+            <p className="px-3 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-zinc-400 dark:text-zinc-500">
+              Divisi &amp; Modul
+            </p>
             {allowedTabs.map((tab) => {
               const isActive = currentTabConfig?.id === tab.id;
+              const TabIcon = TAB_ICONS[tab.id];
+              const badgeCount = getTabBadgeCount(tab.id);
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3.5 py-2.5 min-h-[40px] rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-between gap-2 ${
+                  onClick={() => handleSelectOpsTab(tab.id)}
+                  className={`w-full px-3 py-2.5 min-h-[42px] rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center justify-between gap-2 ${
                     isActive
-                      ? 'bg-[#14532D] text-white'
-                      : 'text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
-                  <span>{getTabLabelForRole(tab, user.role)}</span>
-                  {tab.id === 'komplain' && openComplaintsBadge > 0 && (
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
                     <span
-                      className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded tabular-price ${
-                        isActive ? 'bg-white text-[#14532D]' : 'bg-amber-100 text-amber-800'
+                      className={`w-7 h-7 rounded-md inline-flex items-center justify-center shrink-0 ${
+                        isActive
+                          ? 'bg-white/15 text-white'
+                          : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
                       }`}
                     >
-                      {openComplaintsBadge}
+                      <TabIcon className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <span className="truncate">{getTabLabelForRole(tab, user.role)}</span>
+                  </span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded tabular-price shrink-0 ${
+                        isActive
+                          ? 'bg-white text-[#14532D]'
+                          : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      {badgeCount}
                     </span>
                   )}
                 </button>
@@ -640,24 +768,35 @@ export function StaffPortal({
           </nav>
         </div>
 
-        <div className="hidden lg:block p-4 border-t border-zinc-200 space-y-2.5">
-          <div className="text-xs">
-            <p className="font-semibold text-zinc-900 truncate">{user.displayName}</p>
-            <p className="text-zinc-700 mt-0.5">{ROLE_LABELS[user.role]}</p>
-            <p className="text-[11px] text-zinc-500 mt-0.5">{ROLE_HIERARCHY_LEVEL[user.role]}</p>
+        <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+          <div className="flex items-start gap-2.5 text-xs">
+            <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                {user.displayName}
+              </p>
+              <p className="text-zinc-700 dark:text-zinc-300 mt-0.5 truncate">
+                {ROLE_LABELS[user.role]}
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                {ROLE_HIERARCHY_LEVEL[user.role]}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={handleOpenChangePass}
-            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[36px] rounded-lg border border-zinc-200 bg-zinc-50 text-xs font-medium text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
           >
-            <KeyRound className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+            <KeyRound className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
             <span>Ganti Sandi</span>
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Keluar Akun</span>
@@ -665,25 +804,225 @@ export function StaffPortal({
         </div>
       </aside>
 
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      {mobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex print:hidden">
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileSidebarOpen(false)}
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+          />
+          <aside
+            id="mobile-ops-sidebar"
+            aria-label="Sidebar navigasi staf"
+            className="relative z-10 w-76 max-w-[85vw] h-full bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 flex flex-col justify-between shadow-2xl overflow-y-auto"
+          >
+            <div>
+              <div className="px-4 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                    <Store className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                      Toko Dimas Jaya
+                    </p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                      Portal Operasional
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Tutup menu sidebar"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/40 flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    {user.displayName}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+                    {ROLE_LABELS[user.role]} · {ROLE_HIERARCHY_LEVEL[user.role]}
+                  </p>
+                </div>
+              </div>
+
+              <nav aria-label="Daftar divisi mobile" className="p-3 space-y-1">
+                <p className="px-2 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-zinc-400 dark:text-zinc-500">
+                  Pilih Divisi &amp; Modul
+                </p>
+                {allowedTabs.map((tab) => {
+                  const isActive = currentTabConfig?.id === tab.id;
+                  const TabIcon = TAB_ICONS[tab.id];
+                  const badgeCount = getTabBadgeCount(tab.id);
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleSelectOpsTab(tab.id)}
+                      className={`w-full px-3 py-2.5 min-h-[44px] rounded-xl text-left text-sm font-medium transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        isActive
+                          ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                          : 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                            isActive
+                              ? 'bg-white/15 text-white'
+                              : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          <TabIcon className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                        <span className="truncate">{getTabLabelForRole(tab, user.role)}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
+                        {badgeCount > 0 && (
+                          <span
+                            className={`text-[11px] font-mono font-bold px-1.5 py-0.5 rounded tabular-price ${
+                              isActive
+                                ? 'bg-white text-[#14532D]'
+                                : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {badgeCount}
+                          </span>
+                        )}
+                        {isActive && <Check className="w-4 h-4 text-white" aria-hidden="true" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  onBackToStorefront();
+                }}
+                className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Kembali ke Etalase Toko</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  handleOpenChangePass();
+                }}
+                className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>Ganti Kata Sandi</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-full inline-flex items-center justify-between gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  {isDark ? (
+                    <Sun className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>Tampilan: {isDark ? 'Mode Gelap' : 'Mode Terang'}</span>
+                </span>
+                <span className="text-[#14532D] dark:text-emerald-400 font-semibold">Ubah</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  handleLogout();
+                }}
+                className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100/70 dark:hover:bg-red-950/50 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Keluar Akun</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="bg-white border-b border-zinc-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-4 print:hidden">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-zinc-900 truncate">
-              Portal Staf <span className="text-zinc-400 mx-1">/</span>{' '}
-              {currentTabConfig ? getTabLabelForRole(currentTabConfig, user.role) : ''}
-            </p>
-            <p className="text-xs text-zinc-500 lg:hidden truncate">
-              {user.displayName} · {ROLE_LABELS[user.role]}
-            </p>
+        <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="mobile-ops-sidebar"
+              aria-label="Buka menu navigasi divisi"
+              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer shrink-0"
+            >
+              <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Menu</span>
+            </button>
+
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                <span className="hidden sm:inline">Portal Staf </span>
+                <span className="hidden sm:inline text-zinc-400 dark:text-zinc-600 mx-1">/</span>
+                {currentTabConfig ? getTabLabelForRole(currentTabConfig, user.role) : ''}
+              </p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 lg:hidden truncate">
+                {user.displayName} · {ROLE_LABELS[user.role]}
+              </p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {['PEMILIK', 'DIREKTUR', 'GUDANG', 'PEMASOK'].includes(user.role) && (
+              <StockNotificationCenter
+                userRole={user.role}
+                alerts={stockAlerts}
+                authToken={authToken}
+                open={stockNotifOpen}
+                onOpenChange={setStockNotifOpen}
+                onRefresh={() => loadOperationalData(authToken)}
+                onOpenWarehouse={() => handleSelectOpsTab('gudang')}
+                onOpenSupplier={() => handleSelectOpsTab('pemasok')}
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => loadOperationalData(authToken)}
               disabled={opsLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+              aria-label="Muat ulang data operasional"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${opsLoading ? 'animate-spin' : ''}`}
@@ -695,28 +1034,11 @@ export function StaffPortal({
             <button
               type="button"
               onClick={onBackToStorefront}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Etalase Toko</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenChangePass}
-              aria-label="Ganti sandi"
-              className="lg:hidden p-2 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-            >
-              <KeyRound className="w-4 h-4 text-[#14532D]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Keluar akun"
-              className="lg:hidden p-2 min-h-[38px] rounded-lg border border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">Etalase Toko</span>
+              <span className="sm:hidden">Toko</span>
             </button>
           </div>
         </header>
@@ -726,19 +1048,76 @@ export function StaffPortal({
             <div className="space-y-4 animate-pulse">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 {Array.from({length: 4}).map((_, i) => (
-                  <div key={i} className="h-24 bg-zinc-200 rounded-xl" />
+                  <div key={i} className="h-24 bg-zinc-200 dark:bg-zinc-800 rounded-xl" />
                 ))}
               </div>
-              <div className="h-64 bg-zinc-200 rounded-xl" />
+              <div className="h-64 bg-zinc-200 dark:bg-zinc-800 rounded-xl" />
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              {showPriorityStockBanner && (
+                <div
+                  role="alert"
+                  className={`rounded-xl border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden ${
+                    outOfStockAlertsCount > 0
+                      ? 'border-red-200 dark:border-red-900/70 bg-red-50/80 dark:bg-red-950/35 text-red-950 dark:text-red-100'
+                      : 'border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/35 text-amber-950 dark:text-amber-100'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {outOfStockAlertsCount > 0 ? (
+                      <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold">
+                        Peringatan Stok:{' '}
+                        {outOfStockAlertsCount > 0 && `${outOfStockAlertsCount} varian habis`}
+                        {outOfStockAlertsCount > 0 && lowStockOnlyAlertsCount > 0 && ' · '}
+                        {lowStockOnlyAlertsCount > 0 && `${lowStockOnlyAlertsCount} varian menipis`}
+                      </p>
+                      <p className="text-[11px] opacity-90 mt-0.5 truncate sm:whitespace-normal">
+                        Perlu perhatian:{' '}
+                        {stockAlerts
+                          .slice(0, 3)
+                          .map((a) => `${a.productName} (${a.variantLabel}: ${a.stock} unit)`)
+                          .join(', ')}
+                        {stockAlerts.length > 3 ? ` dan ${stockAlerts.length - 3} lainnya.` : '.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                    <button
+                      type="button"
+                      onClick={() => setStockNotifOpen(true)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        outOfStockAlertsCount > 0
+                          ? 'bg-red-700 hover:bg-red-800 text-white'
+                          : 'bg-amber-700 hover:bg-amber-800 text-white'
+                      }`}
+                    >
+                      Restok Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedStockSignature(stockAlertSignature)}
+                      aria-label="Sembunyikan sementara peringatan stok"
+                      className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div>
-                  <p className="text-xs font-semibold text-[#14532D]">
+                  <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400">
                     Hak Akses: {ROLE_LABELS[user.role]} · {ROLE_HIERARCHY_LEVEL[user.role]}
                   </p>
-                  <p className="text-xs text-zinc-600 mt-0.5">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
                     {ROLE_SCOPE_DESCRIPTIONS[user.role]}
                   </p>
                 </div>
@@ -841,13 +1220,15 @@ export function StaffPortal({
           role="dialog"
           aria-modal="true"
           aria-label="Ganti kata sandi akun"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
         >
-          <div className="bg-white border border-zinc-200 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-zinc-900">Ganti Kata Sandi Akun</h2>
-                <p className="text-xs text-zinc-500 mt-0.5">
+                <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                  Ganti Kata Sandi Akun
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                   {user.displayName} ({ROLE_LABELS[user.role]})
                 </p>
               </div>
@@ -855,22 +1236,22 @@ export function StaffPortal({
                 type="button"
                 onClick={() => setShowChangePassModal(false)}
                 aria-label="Tutup"
-                className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {user.id === 'env-owner' ? (
-              <div className="space-y-3 text-xs text-zinc-700">
-                <p className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-900">
+              <div className="space-y-3 text-xs text-zinc-700 dark:text-zinc-300">
+                <p className="bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-amber-900 dark:text-amber-200">
                   Anda sedang masuk menggunakan akun darurat <span className="font-mono">OWNER_PASSCODE</span>.
                   Kata sandi darurat diatur lewat panel Secrets. Untuk mengelola sandi di sini, masuk memakai akun Pemilik terdaftar.
                 </p>
                 <button
                   type="button"
                   onClick={() => setShowChangePassModal(false)}
-                  className="w-full py-2.5 rounded-lg bg-zinc-900 text-white font-semibold cursor-pointer"
+                  className="w-full py-2.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-semibold cursor-pointer"
                 >
                   Tutup
                 </button>
@@ -878,7 +1259,7 @@ export function StaffPortal({
             ) : (
               <form onSubmit={handleSubmitChangePass} className="space-y-3.5">
                 <div>
-                  <label htmlFor="me-cur-pass" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="me-cur-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Kata Sandi Saat Ini
                   </label>
                   <div className="relative">
@@ -888,13 +1269,13 @@ export function StaffPortal({
                       required
                       value={currentPassInput}
                       onChange={(e) => setCurrentPassInput(e.target.value)}
-                      className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                      className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowCurrentPassInput((v) => !v)}
                       aria-label={showCurrentPassInput ? 'Sembunyikan sandi lama' : 'Lihat sandi lama'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 cursor-pointer"
                     >
                       {showCurrentPassInput ? (
                         <EyeOff className="w-4 h-4" />
@@ -906,7 +1287,7 @@ export function StaffPortal({
                 </div>
 
                 <div>
-                  <label htmlFor="me-new-pass" className="block text-xs text-zinc-600 mb-1">
+                  <label htmlFor="me-new-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                     Kata Sandi Baru (Minimal 6 karakter)
                   </label>
                   <div className="relative">
@@ -917,13 +1298,13 @@ export function StaffPortal({
                       minLength={6}
                       value={newPassInput}
                       onChange={(e) => setNewPassInput(e.target.value)}
-                      className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg focus:outline-none focus:border-[#14532D]"
+                      className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowNewPassInput((v) => !v)}
                       aria-label={showNewPassInput ? 'Sembunyikan sandi baru' : 'Lihat sandi baru'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 cursor-pointer"
                     >
                       {showNewPassInput ? (
                         <EyeOff className="w-4 h-4" />
@@ -935,12 +1316,12 @@ export function StaffPortal({
                 </div>
 
                 {passChangeError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                  <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
                     {passChangeError}
                   </p>
                 )}
                 {passChangeSuccess && (
-                  <p className="text-xs text-[#14532D] bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                  <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
                     {passChangeSuccess}
                   </p>
                 )}
@@ -949,14 +1330,14 @@ export function StaffPortal({
                   <button
                     type="button"
                     onClick={() => setShowChangePassModal(false)}
-                    className="px-3.5 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
                   >
                     Tutup
                   </button>
                   <button
                     type="submit"
                     disabled={savingPassChange}
-                    className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                   >
                     {savingPassChange ? 'Menyimpan...' : 'Simpan Sandi Baru'}
                   </button>

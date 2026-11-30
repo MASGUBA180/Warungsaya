@@ -365,69 +365,69 @@ export function FinanceTab({
   return (
     <div className="space-y-8">
       {isCashierKasbonMode ? (
-        <div className="bg-zinc-100 border border-zinc-200 rounded-xl px-5 py-3.5 text-xs text-zinc-700">
+        <div className="bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-5 py-3.5 text-xs text-zinc-700 dark:text-zinc-300">
           Mode Meja Kasir: khusus pengecekan, pencatatan, dan cicilan kasbon pelanggan. Buku kas
           harian dikelola Divisi Keuangan, Direktur &amp; Pemilik.
         </div>
       ) : (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-500">
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Pemasukan {dateFrom || dateTo ? '(Periode Terpilih)' : 'Tercatat'}
               </p>
-              <p className="text-xl font-bold text-[#14532D] tabular-price mt-1">
+              <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
                 {formatRupiah(totalMasuk)}
               </p>
             </div>
-            <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-500">Pemasukan Tunai vs QRIS/Transfer</p>
-              <p className="text-sm font-bold text-zinc-900 tabular-price mt-1.5">
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Pemasukan Tunai vs QRIS/Transfer</p>
+              <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1.5">
                 Tunai {formatRupiah(masukTunai)}
               </p>
-              <p className="text-xs font-semibold text-[#14532D] tabular-price">
+              <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 tabular-price">
                 QRIS / Bank {formatRupiah(masukNonTunai)}
               </p>
             </div>
-            <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-500">
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 Pengeluaran {dateFrom || dateTo ? '(Periode Terpilih)' : 'Tercatat'}
               </p>
-              <p className="text-xl font-bold text-zinc-900 tabular-price mt-1">
+              <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
                 {formatRupiah(totalKeluar)}
               </p>
             </div>
-            <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-500">Selisih Arus Kas</p>
-              <p className="text-xl font-bold text-zinc-900 tabular-price mt-1">
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">Selisih Arus Kas</p>
+              <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
                 {formatRupiah(totalMasuk - totalKeluar)}
               </p>
             </div>
           </div>
 
           {/* Ringkasan Laba Rugi (P&L) */}
-          <div className="bg-white border border-zinc-200 rounded-xl p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-100">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-zinc-800">
               <div>
-                <h3 className="text-sm font-semibold text-zinc-900">
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                   Ringkasan Laba Rugi &amp; Neraca Kas
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   {dateFrom || dateTo
                     ? `Periode: ${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`
                     : 'Akumulasi seluruh buku kas tercatat'}
                 </p>
               </div>
               <div className="flex items-center gap-4 text-xs">
-                <span className="text-zinc-600">
+                <span className="text-zinc-600 dark:text-zinc-400">
                   Piutang Kasbon:{' '}
-                  <strong className="font-mono text-zinc-900 tabular-price">
+                  <strong className="font-mono text-zinc-900 dark:text-zinc-100 tabular-price">
                     {formatRupiah(totalPiutangKasbon)}
                   </strong>
                 </span>
-                <span className="text-zinc-600">
+                <span className="text-zinc-600 dark:text-zinc-400">
                   Hutang Tempo:{' '}
-                  <strong className="font-mono text-amber-800 tabular-price">
+                  <strong className="font-mono text-amber-800 dark:text-amber-400 tabular-price">
                     {formatRupiah(totalHutangTempo)}
                   </strong>
                 </span>
@@ -435,54 +435,54 @@ export function FinanceTab({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-3 text-xs">
               <div className="space-y-2">
-                <p className="font-semibold text-zinc-800">Arus Kas Masuk</p>
-                <div className="flex justify-between text-zinc-600">
+                <p className="font-semibold text-zinc-800 dark:text-zinc-200">Arus Kas Masuk</p>
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>Penjualan Toko, COD &amp; QRIS</span>
-                  <span className="font-mono tabular-price text-zinc-900">
+                  <span className="font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                     {formatRupiah(penjualanSales)}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-600">
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>Pelunasan Kasbon Warga</span>
-                  <span className="font-mono tabular-price text-zinc-900">
+                  <span className="font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                     {formatRupiah(pelunasanKasbon)}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-600">
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>Modal &amp; Pemasukan Lain</span>
-                  <span className="font-mono tabular-price text-zinc-900">
+                  <span className="font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                     {formatRupiah(pemasukanLain)}
                   </span>
                 </div>
-                <div className="flex justify-between font-semibold text-[#14532D] pt-1 border-t border-zinc-100">
+                <div className="flex justify-between font-semibold text-[#14532D] dark:text-emerald-400 pt-1 border-t border-zinc-100 dark:border-zinc-800">
                   <span>Subtotal Pemasukan</span>
                   <span className="font-mono tabular-price">{formatRupiah(totalMasuk)}</span>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <p className="font-semibold text-zinc-800">Arus Kas Keluar &amp; Beban</p>
-                <div className="flex justify-between text-zinc-600">
+                <p className="font-semibold text-zinc-800 dark:text-zinc-200">Arus Kas Keluar &amp; Beban</p>
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>Kulakan Stok &amp; Bayar Pemasok</span>
-                  <span className="font-mono tabular-price text-zinc-900">
+                  <span className="font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                     {formatRupiah(bebanKulakan)}
                   </span>
                 </div>
-                <div className="flex justify-between text-zinc-600">
+                <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>Operasional Toko, Listrik, Bensin &amp; Refund</span>
-                  <span className="font-mono tabular-price text-zinc-900">
+                  <span className="font-mono tabular-price text-zinc-900 dark:text-zinc-100">
                     {formatRupiah(bebanOperasionalRefund)}
                   </span>
                 </div>
-                <div className="flex justify-between font-semibold text-zinc-900 pt-1 border-t border-zinc-100">
+                <div className="flex justify-between font-semibold text-zinc-900 dark:text-zinc-100 pt-1 border-t border-zinc-100 dark:border-zinc-800">
                   <span>Subtotal Pengeluaran</span>
                   <span className="font-mono tabular-price">{formatRupiah(totalKeluar)}</span>
                 </div>
-                <div className="flex justify-between font-bold text-zinc-900 pt-1 border-t border-zinc-200">
+                <div className="flex justify-between font-bold text-zinc-900 dark:text-zinc-100 pt-1 border-t border-zinc-200 dark:border-zinc-700">
                   <span>Arus Kas Bersih Periode</span>
                   <span
                     className={`font-mono tabular-price ${
-                      totalMasuk - totalKeluar >= 0 ? 'text-[#14532D]' : 'text-red-700'
+                      totalMasuk - totalKeluar >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
                     }`}
                   >
                     {formatRupiah(totalMasuk - totalKeluar)}
@@ -497,21 +497,21 @@ export function FinanceTab({
       {canWriteLedger && (
         <form
           onSubmit={handleAddLedger}
-          className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4"
+          className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4"
         >
-          <h3 className="text-base font-semibold text-zinc-900">
+          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
             Catat Pemasukan / Pengeluaran Kas
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label htmlFor="ldg-type" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ldg-type" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Jenis Kas
               </label>
               <select
                 id="ldg-type"
                 value={entryType}
                 onChange={(e) => setEntryType(e.target.value as 'MASUK' | 'KELUAR')}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="KELUAR">Kas Keluar</option>
                 <option value="MASUK">Kas Masuk</option>
@@ -519,14 +519,14 @@ export function FinanceTab({
             </div>
 
             <div>
-              <label htmlFor="ldg-cat" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ldg-cat" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Kategori
               </label>
               <select
                 id="ldg-cat"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="Kulakan Barang">Kulakan Barang</option>
                 <option value="Operasional Toko">Operasional Toko</option>
@@ -537,7 +537,7 @@ export function FinanceTab({
             </div>
 
             <div className="lg:col-span-2">
-              <label htmlFor="ldg-desc" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ldg-desc" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Keterangan
               </label>
               <input
@@ -547,12 +547,12 @@ export function FinanceTab({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Contoh: Beli stok minyak goreng 5 dus"
-                className="w-full px-3 py-2 min-h-[40px] text-sm border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
 
             <div>
-              <label htmlFor="ldg-amt" className="block text-xs text-zinc-600 mb-1">
+              <label htmlFor="ldg-amt" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Nominal (Rp)
               </label>
               <input
@@ -563,13 +563,13 @@ export function FinanceTab({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="150000"
-                className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price border border-zinc-300 rounded-lg"
+                className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
           </div>
 
           {ledgerError && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {ledgerError}
             </p>
           )}
@@ -579,7 +579,7 @@ export function FinanceTab({
               aria-label="Metode pembayaran kas"
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
-              className="px-3 py-2 min-h-[38px] text-xs bg-white border border-zinc-300 rounded-lg"
+              className="px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
             >
               <option value="TUNAI">Kas Tunai Laci</option>
               <option value="TRANSFER">Transfer Bank / QRIS</option>
@@ -588,7 +588,7 @@ export function FinanceTab({
             <button
               type="submit"
               disabled={savingLedger}
-              className="px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
+              className="px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
             >
               {savingLedger ? 'Menyimpan...' : 'Simpan Catatan Kas'}
             </button>
@@ -598,19 +598,19 @@ export function FinanceTab({
 
       {/* Supplier Payables (TEMPO) */}
       {!isCashierKasbonMode && tempoPayables.length > 0 && (
-        <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-zinc-200">
-            <h3 className="text-base font-semibold text-zinc-900">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               Tagihan Hutang Pemasok (Tempo)
             </h3>
-            <p className="text-xs text-zinc-500 mt-0.5">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Tagihan suplai dengan skema Tempo yang perlu dilunasi Divisi Keuangan / Pimpinan.
             </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Pemasok</th>
                   <th className="py-3 px-4 font-medium">Barang Suplai</th>
                   <th className="py-3 px-4 font-medium">Jatuh Tempo</th>
@@ -618,39 +618,39 @@ export function FinanceTab({
                   {canWriteLedger && <th className="py-3 px-4 font-medium text-right">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {tempoPayables.map((d) => {
                   const dueState = getDueStatus(d.dueDate);
                   return (
-                    <tr key={d.id} className="hover:bg-zinc-50">
-                      <td className="py-3 px-4 font-semibold text-zinc-900">{d.supplierName}</td>
-                      <td className="py-3 px-4 text-zinc-700">
+                    <tr key={d.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-3 px-4 font-semibold text-zinc-900 dark:text-zinc-100">{d.supplierName}</td>
+                      <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">
                         {d.productName} ({d.variantLabel}) x{d.quantity}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`font-medium ${
                             dueState === 'OVERDUE'
-                              ? 'text-red-700 font-semibold'
+                              ? 'text-red-700 dark:text-red-400 font-semibold'
                               : dueState === 'SOON'
-                                ? 'text-amber-700 font-semibold'
-                                : 'text-zinc-700'
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-zinc-700 dark:text-zinc-300'
                           }`}
                         >
                           {d.dueDate || 'Segera'}
                         </span>
                         {dueState === 'OVERDUE' && (
-                          <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 text-[10px] font-semibold">
+                          <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-[10px] font-semibold">
                             Lewat Jatuh Tempo
                           </span>
                         )}
                         {dueState === 'SOON' && (
-                          <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                          <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
                             Jatuh Tempo ≤ 3 Hari
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold tabular-price text-zinc-900">
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-price text-zinc-900 dark:text-zinc-100">
                         {formatRupiah(d.unitCost * d.quantity)}
                       </td>
                       {canWriteLedger && (
@@ -665,7 +665,7 @@ export function FinanceTab({
                                   [d.id]: e.target.value as 'TRANSFER' | 'TUNAI',
                                 }))
                               }
-                              className="px-2 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                              className="px-2 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                             >
                               <option value="TRANSFER">Transfer</option>
                               <option value="TUNAI">Tunai</option>
@@ -674,7 +674,7 @@ export function FinanceTab({
                               type="button"
                               disabled={payingSupplierId === d.id}
                               onClick={() => handlePaySupplier(d.id)}
-                              className="px-3 py-1.5 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                              className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                             >
                               {payingSupplierId === d.id ? 'Memproses...' : 'Bayar Lunas'}
                             </button>
@@ -691,14 +691,14 @@ export function FinanceTab({
       )}
 
       {/* Kasbon / Piutang Pelanggan */}
-      <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 space-y-3">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 Catatan Bon / Kasbon Warga &amp; Warung
               </h3>
-              <p className="text-xs text-zinc-500 tabular-price mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
                 Menampilkan {filteredKasbon.length} dari {kasbon.length} data kasbon
               </p>
             </div>
@@ -706,15 +706,15 @@ export function FinanceTab({
               <button
                 type="button"
                 onClick={handleExportKasbonCsv}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                <Download className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                 <span>Unduh CSV Kasbon</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowAddKasbon((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{showAddKasbon ? 'Tutup Form Kasbon' : 'Catat Kasbon Baru'}</span>
@@ -752,8 +752,8 @@ export function FinanceTab({
                   onClick={() => setKasbonFilter(chip.id)}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer whitespace-nowrap ${
                     kasbonFilter === chip.id
-                      ? 'bg-[#14532D] text-white'
-                      : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                   }`}
                 >
                   {chip.label}
@@ -766,7 +766,7 @@ export function FinanceTab({
               onChange={(e) => setKasbonSearch(e.target.value)}
               placeholder="Cari nama warga, alamat, HP..."
               aria-label="Cari kasbon pelanggan"
-              className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg w-full sm:w-56"
+              className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-full sm:w-56"
             />
           </div>
         </div>
@@ -774,11 +774,11 @@ export function FinanceTab({
         {showAddKasbon && (
           <form
             onSubmit={handleAddKasbon}
-            className="p-5 bg-zinc-50 border-b border-zinc-200 space-y-3"
+            className="p-5 bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200 dark:border-zinc-800 space-y-3"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
-                <label htmlFor="ksb-name" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Nama Warga / Warung
                 </label>
                 <input
@@ -788,11 +788,11 @@ export function FinanceTab({
                   value={kasbonName}
                   onChange={(e) => setKasbonName(e.target.value)}
                   placeholder="Contoh: Ibu Siti / Warung Pak Budi"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="ksb-phone" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Nomor WhatsApp (Opsional)
                 </label>
                 <input
@@ -801,11 +801,11 @@ export function FinanceTab({
                   value={kasbonPhone}
                   onChange={(e) => setKasbonPhone(e.target.value)}
                   placeholder="0812..."
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="ksb-addr" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Alamat / Dusun (Opsional)
                 </label>
                 <input
@@ -814,11 +814,11 @@ export function FinanceTab({
                   value={kasbonAddress}
                   onChange={(e) => setKasbonAddress(e.target.value)}
                   placeholder="Dusun II Gunung Batin Udik"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="ksb-amt" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-amt" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Nominal Kasbon (Rp)
                 </label>
                 <input
@@ -829,11 +829,11 @@ export function FinanceTab({
                   value={kasbonAmount}
                   onChange={(e) => setKasbonAmount(e.target.value)}
                   placeholder="75000"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="ksb-due" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-due" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Jatuh Tempo (Opsional)
                 </label>
                 <input
@@ -841,11 +841,11 @@ export function FinanceTab({
                   type="date"
                   value={kasbonDueDate}
                   onChange={(e) => setKasbonDueDate(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
               <div>
-                <label htmlFor="ksb-note" className="block text-xs text-zinc-600 mb-1">
+                <label htmlFor="ksb-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                   Catatan Barang
                 </label>
                 <input
@@ -854,12 +854,12 @@ export function FinanceTab({
                   value={kasbonNote}
                   onChange={(e) => setKasbonNote(e.target.value)}
                   placeholder="Beras 5 kg & minyak goreng"
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white border border-zinc-300 rounded-lg"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
             </div>
             {kasbonError && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
                 {kasbonError}
               </p>
             )}
@@ -867,7 +867,7 @@ export function FinanceTab({
               <button
                 type="submit"
                 disabled={savingKasbon}
-                className="px-4 py-2 rounded-lg bg-[#14532D] text-white text-xs font-semibold hover:bg-[#166534] cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
               >
                 {savingKasbon ? 'Menyimpan...' : 'Simpan Catatan Kasbon'}
               </button>
@@ -876,7 +876,7 @@ export function FinanceTab({
         )}
 
         {filteredKasbon.length === 0 ? (
-          <div className="p-6 text-center text-sm text-zinc-500">
+          <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
             {kasbon.length === 0
               ? 'Tidak ada catatan kasbon pelanggan.'
               : 'Tidak ada data kasbon pada filter ini.'}
@@ -885,7 +885,7 @@ export function FinanceTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Pelanggan</th>
                   <th className="py-3 px-4 font-medium">Catatan &amp; Tempo</th>
                   <th className="py-3 px-4 font-medium text-right">Total Bon</th>
@@ -893,7 +893,7 @@ export function FinanceTab({
                   <th className="py-3 px-4 font-medium text-right">Pembayaran</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {filteredKasbon.map((k) => {
                   const remaining = Math.max(0, k.amountDue - k.totalPaid);
                   const dueState = remaining > 0 ? getDueStatus(k.dueDate) : null;
@@ -904,48 +904,48 @@ export function FinanceTab({
                     }. Terima kasih.`
                   );
                   return (
-                    <tr key={k.id} className="hover:bg-zinc-50">
+                    <tr key={k.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                       <td className="py-3 px-4">
-                        <p className="font-semibold text-zinc-900">{k.customerName}</p>
-                        <p className="text-zinc-500">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100">{k.customerName}</p>
+                        <p className="text-zinc-500 dark:text-zinc-400">
                           {k.address}
                           {k.phone ? ` · ${k.phone}` : ''}
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-zinc-600">
+                      <td className="py-3 px-4 text-zinc-600 dark:text-zinc-400">
                         <p>{k.note}</p>
                         {k.dueDate && (
                           <p className="mt-0.5">
                             <span
                               className={
                                 dueState === 'OVERDUE'
-                                  ? 'text-red-700 font-semibold'
+                                  ? 'text-red-700 dark:text-red-400 font-semibold'
                                   : dueState === 'SOON'
-                                    ? 'text-amber-700 font-semibold'
-                                    : 'text-zinc-500'
+                                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                    : 'text-zinc-500 dark:text-zinc-400'
                               }
                             >
                               Tempo: {k.dueDate}
                             </span>
                             {dueState === 'OVERDUE' && (
-                              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 text-[10px] font-semibold">
+                              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-[10px] font-semibold">
                                 Lewat Jatuh Tempo
                               </span>
                             )}
                             {dueState === 'SOON' && (
-                              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-semibold">
+                              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
                                 Jatuh Tempo ≤ 3 Hari
                               </span>
                             )}
                           </p>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-price text-zinc-700">
+                      <td className="py-3 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
                         {formatRupiah(k.amountDue)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-bold tabular-price text-zinc-900">
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-price text-zinc-900 dark:text-zinc-100">
                         {remaining === 0 ? (
-                          <span className="text-[#14532D]">Lunas</span>
+                          <span className="text-[#14532D] dark:text-emerald-400">Lunas</span>
                         ) : (
                           formatRupiah(remaining)
                         )}
@@ -958,7 +958,7 @@ export function FinanceTab({
                                 href={`https://wa.me/${waDigits}?text=${waMessage}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-200 bg-emerald-50 text-[#14532D] font-medium hover:bg-emerald-100 whitespace-nowrap"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-950 whitespace-nowrap"
                               >
                                 <MessageCircle className="w-3 h-3" aria-hidden="true" />
                                 <span>Ingatkan WA</span>
@@ -973,19 +973,19 @@ export function FinanceTab({
                                   value={payAmount}
                                   onChange={(e) => setPayAmount(e.target.value)}
                                   placeholder={String(remaining)}
-                                  className="w-24 px-2 py-1 text-xs tabular-price border border-zinc-300 rounded"
+                                  className="w-24 px-2 py-1 text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => handlePayKasbon(k)}
-                                  className="px-2.5 py-1 rounded bg-[#14532D] text-white text-xs font-medium cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
                                 >
                                   Simpan
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setPayingKasbonId(null)}
-                                  className="px-2 py-1 text-xs text-zinc-500 cursor-pointer"
+                                  className="px-2 py-1 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
                                 >
                                   Batal
                                 </button>
@@ -997,7 +997,7 @@ export function FinanceTab({
                                   setPayingKasbonId(k.id);
                                   setPayAmount(String(remaining));
                                 }}
-                                className="px-3 py-1.5 rounded border border-zinc-300 bg-white text-zinc-800 font-medium hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                                className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                               >
                                 Catat Bayar
                               </button>
@@ -1016,11 +1016,11 @@ export function FinanceTab({
 
       {/* Ledger Table with Filters & CSV Export */}
       {!isCashierKasbonMode && (
-        <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-zinc-900">Buku Kas Harian</h3>
-              <p className="text-xs text-zinc-500 tabular-price mt-0.5">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Buku Kas Harian</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
                 Menampilkan {filteredLedger.length} dari {ledger.length} transaksi kas
               </p>
             </div>
@@ -1031,15 +1031,15 @@ export function FinanceTab({
                 aria-label="Dari tanggal"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
-              <span className="text-xs text-zinc-400">s/d</span>
+              <span className="text-xs text-zinc-400 dark:text-zinc-500">s/d</span>
               <input
                 type="date"
                 aria-label="Sampai tanggal"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
               {(dateFrom || dateTo) && (
                 <button
@@ -1048,7 +1048,7 @@ export function FinanceTab({
                     setDateFrom('');
                     setDateTo('');
                   }}
-                  className="px-2 py-1.5 text-xs text-zinc-600 hover:text-zinc-900 cursor-pointer"
+                  className="px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
                 >
                   Reset
                 </button>
@@ -1058,13 +1058,13 @@ export function FinanceTab({
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder="Cari kategori / keterangan..."
-                className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg"
+                className="px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
               <select
                 aria-label="Filter jenis kas"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as 'ALL' | 'MASUK' | 'KELUAR')}
-                className="px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="ALL">Semua Jenis</option>
                 <option value="MASUK">Kas Masuk</option>
@@ -1074,7 +1074,7 @@ export function FinanceTab({
                 aria-label="Filter metode bayar"
                 value={filterMethod}
                 onChange={(e) => setFilterMethod(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
                 <option value="ALL">Semua Metode</option>
                 <option value="TUNAI">Tunai</option>
@@ -1083,9 +1083,9 @@ export function FinanceTab({
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-semibold text-zinc-800 hover:bg-zinc-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-[#14532D]" aria-hidden="true" />
+                <Download className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                 <span>Unduh CSV</span>
               </button>
             </div>
@@ -1093,7 +1093,7 @@ export function FinanceTab({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-zinc-200 bg-zinc-50 text-xs text-zinc-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
                   <th className="py-3 px-4 font-medium">Waktu</th>
                   <th className="py-3 px-4 font-medium">Kategori &amp; Keterangan</th>
                   <th className="py-3 px-4 font-medium">Metode</th>
@@ -1102,22 +1102,22 @@ export function FinanceTab({
                   {canWriteLedger && <th className="py-3 px-4 font-medium text-right">Aksi</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 text-xs">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
                 {filteredLedger.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-zinc-50">
-                    <td className="py-2.5 px-4 text-zinc-500 whitespace-nowrap">
+                  <tr key={entry.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                    <td className="py-2.5 px-4 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                       {formatShortDate(entry.createdAt)}
                     </td>
                     <td className="py-2.5 px-4">
-                      <span className="font-semibold text-zinc-900">{entry.category}</span>
-                      <span className="text-zinc-400 mx-1.5">·</span>
-                      <span className="text-zinc-700">{entry.description}</span>
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100">{entry.category}</span>
+                      <span className="text-zinc-400 dark:text-zinc-600 mx-1.5">·</span>
+                      <span className="text-zinc-700 dark:text-zinc-300">{entry.description}</span>
                     </td>
-                    <td className="py-2.5 px-4 text-zinc-600">{entry.paymentMethod}</td>
-                    <td className="py-2.5 px-4 text-zinc-600">{entry.actorName}</td>
+                    <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">{entry.paymentMethod}</td>
+                    <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">{entry.actorName}</td>
                     <td
                       className={`py-2.5 px-4 text-right font-mono font-semibold tabular-price ${
-                        entry.type === 'MASUK' ? 'text-[#14532D]' : 'text-red-700'
+                        entry.type === 'MASUK' ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
                       }`}
                     >
                       {entry.type === 'MASUK' ? '+' : '-'} {formatRupiah(entry.amount)}
@@ -1137,7 +1137,7 @@ export function FinanceTab({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteLedgerId(null)}
-                              className="text-[11px] text-zinc-500 cursor-pointer"
+                              className="text-[11px] text-zinc-500 dark:text-zinc-400 cursor-pointer"
                             >
                               Batal
                             </button>
@@ -1147,7 +1147,7 @@ export function FinanceTab({
                             type="button"
                             aria-label={`Hapus catatan kas ${entry.description}`}
                             onClick={() => setConfirmDeleteLedgerId(entry.id)}
-                            className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer"
+                            className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
