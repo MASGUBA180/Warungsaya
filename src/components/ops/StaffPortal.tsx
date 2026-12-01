@@ -48,6 +48,7 @@ import type {
   StockMovement,
   StoreSettings,
   SupplierDelivery,
+  WhatsappGatewayPublicStatus,
 } from '../../types/store';
 import {CashierPosTab} from './CashierPosTab';
 import {ComplaintsTab} from './ComplaintsTab';
@@ -178,6 +179,9 @@ export function StaffPortal({
   const [staff, setStaff] = useState<PublicStaffProfile[]>([]);
   const [couriers, setCouriers] = useState<PublicStaffProfile[]>([]);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [whatsappAutoEnabled, setWhatsappAutoEnabled] = useState(false);
+  const [whatsappGatewayStatus, setWhatsappGatewayStatus] =
+    useState<WhatsappGatewayPublicStatus | null>(null);
   const [stockNotifOpen, setStockNotifOpen] = useState(false);
   const [dismissedStockSignature, setDismissedStockSignature] = useState<string | null>(null);
 
@@ -241,6 +245,8 @@ export function StaffPortal({
           staff?: PublicStaffProfile[];
           couriers?: PublicStaffProfile[];
           settings?: StoreSettings | null;
+          whatsappAutoEnabled?: boolean;
+          whatsappGatewayStatus?: WhatsappGatewayPublicStatus | null;
         }>('/api/ops/bootstrap', {
           headers: {Authorization: `Bearer ${token}`},
         });
@@ -275,6 +281,8 @@ export function StaffPortal({
         setStaff(data.staff || []);
         setCouriers(data.couriers || []);
         setSettings(data.settings || null);
+        setWhatsappAutoEnabled(Boolean(data.whatsappAutoEnabled));
+        setWhatsappGatewayStatus(data.whatsappGatewayStatus ?? null);
         onStoreDataChanged();
       } finally {
         if (!silent) setOpsLoading(false);
@@ -1194,6 +1202,7 @@ export function StaffPortal({
                   shifts={shifts}
                   auditLogs={auditLogs}
                   settings={settings}
+                  whatsappGatewayStatus={whatsappGatewayStatus}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                   onNavigateTab={(t) => setActiveTab(t)}
@@ -1208,6 +1217,9 @@ export function StaffPortal({
                   shifts={shifts}
                   couriers={couriers}
                   kasbon={kasbon}
+                  settings={settings}
+                  overview={overview}
+                  whatsappAutoEnabled={whatsappAutoEnabled}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                 />
@@ -1243,6 +1255,7 @@ export function StaffPortal({
                   couriers={couriers}
                   orders={orders}
                   settings={settings}
+                  whatsappAutoEnabled={whatsappAutoEnabled}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                 />

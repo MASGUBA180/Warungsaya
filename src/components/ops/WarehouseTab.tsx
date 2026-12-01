@@ -1,4 +1,16 @@
-import {AlertTriangle, Camera, Download, Edit3, Plus, Printer, Search, Tag, Trash2, X} from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Camera,
+  Download,
+  Edit3,
+  Plus,
+  Printer,
+  Search,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {ChangeEvent, FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
@@ -16,6 +28,7 @@ import type {
   ProductVariant,
   StockMovement,
 } from '../../types/store';
+import {BarcodeScannerModal} from './BarcodeScannerModal';
 
 interface WarehouseTabProps {
   products: Product[];
@@ -109,6 +122,19 @@ export function WarehouseTab({
   const [stockNote, setStockNote] = useState('');
   const [recordExpense, setRecordExpense] = useState(true);
   const [savingStock, setSavingStock] = useState(false);
+
+  // Camera Barcode Scanner & Pecah Karung / Eceran conversion state
+  const [scannerTarget, setScannerTarget] = useState<
+    null | 'search' | 'newSku' | 'editVarSku' | 'addVarSku'
+  >(null);
+  const [convertTarget, setConvertTarget] = useState<Product | null>(null);
+  const [convertFromVarId, setConvertFromVarId] = useState('');
+  const [convertToVarId, setConvertToVarId] = useState('');
+  const [convertSourceQty, setConvertSourceQty] = useState('1');
+  const [convertRatio, setConvertRatio] = useState('10');
+  const [convertNote, setConvertNote] = useState('');
+  const [convertingStock, setConvertingStock] = useState(false);
+  const [actionSuccess, setActionSuccess] = useState('');
 
   // Stock movement filtering & export state
   const [movementTypeFilter, setMovementTypeFilter] = useState<
@@ -462,6 +488,66 @@ export function WarehouseTab({
     }
   };
 
+  const handleOpenConvert = (product: Product, preferredSourceVariantId?: string) => {
+    if (product.variants.length < 2) return;
+    const source =
+      product.variants.find((v) => v.id === preferredSourceVariantId) ||
+      product.variants[product.variants.length - 1];
+    const target =
+      product.variants.find((v) => v.id !== source.id) || product.variants[0];
+    setConvertTarget(product);
+    setConvertFromVarId(source.id);
+    setConvertToVarId(target.id);
+    setConvertSourceQty('1');
+    setConvertRatio('10');
+    setConvertNote('');
+    setActionError('');
+    setActionSuccess('');
+  };
+
+  const handleSubmitConvert = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!convertTarget) return;
+    setActionError('');
+    setActionSuccess('');
+    setConvertingStock(true);
+    try {
+      const res = await apiFetch<{error?: string}>('/api/ops/stock/convert', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          productId: convertTarget.id,
+          fromVariantId: convertFromVarId,
+          toVariantId: convertToVarId,
+          sourceQty: Number(convertSourceQty),
+          targetPerSource: Number(convertRatio),
+          note: convertNote.trim() || undefined,
+        }),
+      });
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal memecah kemasan stok.');
+        return;
+      }
+      const fromLabel =
+        convertTarget.variants.find((v) => v.id === convertFromVarId)?.label || 'Kemasan Besar';
+      const toLabel =
+        convertTarget.variants.find((v) => v.id === convertToVarId)?.label || 'Eceran';
+      const addedQty = Math.max(0, Number(convertSourceQty) * Number(convertRatio));
+      setActionSuccess(
+        `Berhasil pecah stok ${convertTarget.name}: -${convertSourceQty} (${fromLabel}) → +${addedQty} (${toLabel}).`
+      );
+      setConvertTarget(null);
+      await onRefresh();
+    } catch {
+      setActionError('Gagal terhubung ke server saat konversi stok.');
+    } finally {
+      setConvertingStock(false);
+    }
+  };
+
   const [packingId, setPackingId] = useState<string | null>(null);
 
   const onlinePackingOrders = orders.filter(
@@ -615,19 +701,29 @@ export function WarehouseTab({
               </option>
             ))}
           </select>
-          <div className="relative">
-            <Search
-              className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari produk atau SKU..."
-              aria-label="Cari produk atau SKU"
-              className="pl-8 pr-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-200 dark:border-zinc-700 rounded-lg w-44 sm:w-52"
-            />
+          <div className="flex items-center gap-1.5">
+            <div className="relative">
+              <Search
+                className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari produk atau SKU..."
+                aria-label="Cari produk atau SKU"
+                className="pl-8 pr-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-200 dark:border-zinc-700 rounded-lg w-40 sm:w-48"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setScannerTarget('search')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer whitespace-nowrap"
+            >
+              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Scan SKU</span>
+            </button>
           </div>
         </div>
 
@@ -713,6 +809,11 @@ export function WarehouseTab({
       {actionError && (
         <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-3">
           {actionError}
+        </p>
+      )}
+      {actionSuccess && (
+        <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-3">
+          {actionSuccess}
         </p>
       )}
 
@@ -825,14 +926,24 @@ export function WarehouseTab({
               <label htmlFor="np-sku" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 SKU / Barcode (Opsional)
               </label>
-              <input
-                id="np-sku"
-                type="text"
-                value={newSku}
-                onChange={(e) => setNewSku(e.target.value)}
-                placeholder="8992761001"
-                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="np-sku"
+                  type="text"
+                  value={newSku}
+                  onChange={(e) => setNewSku(e.target.value)}
+                  placeholder="8992761001"
+                  className="flex-1 min-w-0 px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('newSku')}
+                  aria-label="Scan barcode SKU produk baru"
+                  className="px-2.5 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer shrink-0"
+                >
+                  <Camera className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div>
@@ -1072,14 +1183,24 @@ export function WarehouseTab({
               <label htmlFor="ev-sku" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 SKU / Barcode (Opsional)
               </label>
-              <input
-                id="ev-sku"
-                type="text"
-                value={editVarSku}
-                onChange={(e) => setEditVarSku(e.target.value)}
-                placeholder="8992761001"
-                className="w-full px-3 py-2 min-h-[38px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="ev-sku"
+                  type="text"
+                  value={editVarSku}
+                  onChange={(e) => setEditVarSku(e.target.value)}
+                  placeholder="8992761001"
+                  className="flex-1 min-w-0 px-3 py-2 min-h-[38px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('editVarSku')}
+                  aria-label="Scan barcode SKU varian"
+                  className="px-2.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer shrink-0"
+                >
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <div>
               <label htmlFor="ev-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
@@ -1188,14 +1309,24 @@ export function WarehouseTab({
               <label htmlFor="av-sku" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 SKU / Barcode (Opsional)
               </label>
-              <input
-                id="av-sku"
-                type="text"
-                value={addVarSku}
-                onChange={(e) => setAddVarSku(e.target.value)}
-                placeholder="8992761002"
-                className="w-full px-3 py-2 min-h-[38px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="av-sku"
+                  type="text"
+                  value={addVarSku}
+                  onChange={(e) => setAddVarSku(e.target.value)}
+                  placeholder="8992761002"
+                  className="flex-1 min-w-0 px-3 py-2 min-h-[38px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerTarget('addVarSku')}
+                  aria-label="Scan barcode SKU kemasan baru"
+                  className="px-2.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer shrink-0"
+                >
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <div>
               <label htmlFor="av-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
@@ -1381,6 +1512,143 @@ export function WarehouseTab({
         </form>
       )}
 
+      {/* Pecah Karung / Eceran Stock Conversion Panel */}
+      {convertTarget && (
+        <form
+          onSubmit={handleSubmitConvert}
+          className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-900 rounded-xl p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                <ArrowRightLeft className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Pecah Karung / Konversi Eceran: {convertTarget.name}</span>
+              </h3>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                Kurangi kemasan grosir/karung secara otomatis untuk menambah stok kemasan eceran.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setConvertTarget(null)}
+              className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+            >
+              Batal
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label htmlFor="conv-from" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Kemasan Dibuka (Sumber)
+              </label>
+              <select
+                id="conv-from"
+                value={convertFromVarId}
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  setConvertFromVarId(nextFrom);
+                  if (nextFrom === convertToVarId) {
+                    const alt = convertTarget.variants.find((v) => v.id !== nextFrom);
+                    if (alt) setConvertToVarId(alt.id);
+                  }
+                }}
+                className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              >
+                {convertTarget.variants.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} (Stok {v.stock})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="conv-to" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Masuk ke Eceran (Target)
+              </label>
+              <select
+                id="conv-to"
+                value={convertToVarId}
+                onChange={(e) => setConvertToVarId(e.target.value)}
+                className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              >
+                {convertTarget.variants
+                  .filter((v) => v.id !== convertFromVarId)
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} (Stok {v.stock})
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="conv-qty" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Jumlah Dibuka
+              </label>
+              <input
+                id="conv-qty"
+                type="number"
+                required
+                min={1}
+                value={convertSourceQty}
+                onChange={(e) => setConvertSourceQty(e.target.value)}
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="conv-ratio" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Hasil Eceran per 1 Kemasan
+              </label>
+              <input
+                id="conv-ratio"
+                type="number"
+                required
+                min={1}
+                value={convertRatio}
+                onChange={(e) => setConvertRatio(e.target.value)}
+                placeholder="Contoh: 10, 15, 40"
+                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="conv-note" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Catatan (Opsional)
+              </label>
+              <input
+                id="conv-note"
+                type="text"
+                value={convertNote}
+                onChange={(e) => setConvertNote(e.target.value)}
+                placeholder="Buka karung baru..."
+                className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-[#14532D] dark:text-emerald-300 tabular-price">
+              Simulasi: <strong>-{Math.max(1, Number(convertSourceQty) || 1)}</strong>{' '}
+              {convertTarget.variants.find((v) => v.id === convertFromVarId)?.label} →{' '}
+              <strong>
+                +{Math.max(1, (Number(convertSourceQty) || 1) * (Number(convertRatio) || 1))}
+              </strong>{' '}
+              {convertTarget.variants.find((v) => v.id === convertToVarId)?.label}
+            </p>
+            <button
+              type="submit"
+              disabled={convertingStock || convertFromVarId === convertToVarId}
+              className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              {convertingStock ? 'Memecah Stok...' : 'Proses Pecah Kemasan'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Inventory table */}
       <div className={`bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden ${hideWhilePrintingShelf}`}>
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
@@ -1475,10 +1743,23 @@ export function WarehouseTab({
                       </p>
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs tabular-price">
-                      <span className={isLow ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-zinc-900 dark:text-zinc-100'}>
+                      <span
+                        className={
+                          variant.stock < 5
+                            ? 'font-bold text-red-700 dark:text-red-400'
+                            : isLow
+                              ? 'font-bold text-amber-700 dark:text-amber-400'
+                              : 'text-zinc-900 dark:text-zinc-100'
+                        }
+                      >
                         {variant.stock}
                       </span>
                       <span className="text-zinc-400 dark:text-zinc-500"> / min {variant.minStock}</span>
+                      {variant.stock < 5 && (
+                        <span className="block text-[10px] font-sans font-bold text-red-700 dark:text-red-400">
+                          {variant.stock <= 0 ? 'Habis — Perlu Kulakan' : 'Stok Kritis'}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
@@ -1497,6 +1778,15 @@ export function WarehouseTab({
                         >
                           Stok
                         </button>
+                        {product.variants.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenConvert(product, variant.id)}
+                            className="px-2.5 py-1.5 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-xs font-medium text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer whitespace-nowrap"
+                          >
+                            Pecah Stok
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1734,6 +2024,24 @@ export function WarehouseTab({
           </div>
         )}
       </div>
+
+      <BarcodeScannerModal
+        isOpen={scannerTarget !== null}
+        title={
+          scannerTarget === 'search'
+            ? 'Scan Barcode / QR Barang Gudang'
+            : 'Scan Barcode Kemasan untuk Kolom SKU'
+        }
+        subtitle="Arahkan kamera ke barcode produk untuk mencari atau mengisi kode SKU otomatis."
+        onDetected={(code) => {
+          if (scannerTarget === 'search') setSearchQuery(code);
+          if (scannerTarget === 'newSku') setNewSku(code);
+          if (scannerTarget === 'editVarSku') setEditVarSku(code);
+          if (scannerTarget === 'addVarSku') setAddVarSku(code);
+          setScannerTarget(null);
+        }}
+        onClose={() => setScannerTarget(null)}
+      />
     </div>
   );
 }

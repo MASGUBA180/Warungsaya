@@ -5,10 +5,12 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  MessageCircle,
   Navigation,
   Plus,
   Printer,
   RotateCcw,
+  Send,
   ShieldCheck,
   Tag,
   Trash2,
@@ -40,6 +42,8 @@ import type {
   PublicStaffProfile,
   StoreGalleryItem,
   StoreSettings,
+  WhatsappGatewayPublicStatus,
+  WhatsappProvider,
 } from '../../types/store';
 import {DeliveryMap} from '../DeliveryMap';
 import {ResilientImage} from '../ResilientImage';
@@ -49,6 +53,10 @@ export interface OverviewMetrics {
   totalExpense: number;
   netCash: number;
   estimatedProfit?: number;
+  todayCashSales?: number;
+  todayQrisSales?: number;
+  todayKasbonSales?: number;
+  todayEstimatedProfit?: number;
   pendingOrdersCount: number;
   activeDeliveriesCount: number;
   lowStockCount: number;
@@ -70,6 +78,7 @@ interface OwnerOverviewTabProps {
   shifts: CashierShift[];
   auditLogs: AuditLogEntry[];
   settings: StoreSettings;
+  whatsappGatewayStatus?: WhatsappGatewayPublicStatus | null;
   authToken: string;
   onRefresh: () => Promise<void>;
   onNavigateTab: (
@@ -101,6 +110,7 @@ export function OwnerOverviewTab({
   shifts,
   auditLogs,
   settings,
+  whatsappGatewayStatus = null,
   authToken,
   onRefresh,
   onNavigateTab,
@@ -178,6 +188,30 @@ export function OwnerOverviewTab({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
   const [settingsErrorMsg, setSettingsErrorMsg] = useState('');
+
+  // Official WhatsApp API Gateway state (Pemilik only)
+  const [waEnabled, setWaEnabled] = useState<boolean>(whatsappGatewayStatus?.enabled ?? false);
+  const [waProvider, setWaProvider] = useState<WhatsappProvider>(
+    whatsappGatewayStatus?.provider ?? 'META_CLOUD'
+  );
+  const [waPhoneNumberId, setWaPhoneNumberId] = useState<string>(
+    whatsappGatewayStatus?.phoneNumberId ?? ''
+  );
+  const [waApiUrl, setWaApiUrl] = useState<string>(whatsappGatewayStatus?.apiUrl ?? '');
+  const [waApiTokenInput, setWaApiTokenInput] = useState('');
+  const [waTestPhone, setWaTestPhone] = useState('');
+  const [waSaving, setWaSaving] = useState(false);
+  const [waTesting, setWaTesting] = useState(false);
+  const [waFeedback, setWaFeedback] = useState('');
+  const [waError, setWaError] = useState('');
+
+  useEffect(() => {
+    if (!whatsappGatewayStatus) return;
+    setWaEnabled(whatsappGatewayStatus.enabled);
+    setWaProvider(whatsappGatewayStatus.provider);
+    setWaPhoneNumberId(whatsappGatewayStatus.phoneNumberId ?? '');
+    setWaApiUrl(whatsappGatewayStatus.apiUrl ?? '');
+  }, [whatsappGatewayStatus]);
 
   useEffect(() => {
     setStoreNameInput(settings.name);
@@ -999,6 +1033,85 @@ export function OwnerOverviewTab({
       setSettingsErrorMsg('Gagal menghubungi server saat menyimpan pengaturan.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSaveWhatsappConfig = async (
+    e?: FormEvent,
+    options?: {clearSavedToken?: boolean}
+  ) => {
+    if (e) e.preventDefault();
+    setWaSaving(true);
+    setWaFeedback('');
+    setWaError('');
+    try {
+      const res = await apiFetch<{
+        status?: WhatsappGatewayPublicStatus;
+        error?: string;
+      }>('/api/ops/whatsapp-config', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          enabled: waEnabled,
+          provider: waProvider,
+          phoneNumberId: waPhoneNumberId.trim(),
+          apiUrl: waApiUrl.trim(),
+          ...(waApiTokenInput.trim() ? {apiToken: waApiTokenInput.trim()} : {}),
+          ...(options?.clearSavedToken ? {clearSavedToken: true} : {}),
+        }),
+      });
+      if (!res.ok) {
+        setWaError(res.data.error || 'Gagal menyimpan konfigurasi API WhatsApp.');
+        return;
+      }
+      setWaApiTokenInput('');
+      setWaFeedback(
+        options?.clearSavedToken
+          ? 'Token API WhatsApp tersimpan dihapus.'
+          : res.data.status?.configured
+            ? 'Konfigurasi API WhatsApp resmi tersimpan dan siap mengirim otomatis.'
+            : 'Konfigurasi WhatsApp disimpan (lengkapi token/endpoint agar aktif penuh).'
+      );
+      await onRefresh();
+    } catch {
+      setWaError('Gagal menghubungi server saat menyimpan konfigurasi WhatsApp.');
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
+  const handleTestWhatsappConfig = async () => {
+    if (!waTestPhone.trim()) {
+      setWaError('Masukkan nomor HP tujuan uji coba WhatsApp terlebih dahulu.');
+      return;
+    }
+    setWaTesting(true);
+    setWaFeedback('');
+    setWaError('');
+    try {
+      const res = await apiFetch<{ok?: boolean; detail?: string; error?: string}>(
+        '/api/ops/whatsapp-config/test',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({phone: waTestPhone.trim()}),
+        }
+      );
+      if (!res.ok) {
+        setWaError(res.data.error || res.data.detail || 'Uji kirim API WhatsApp gagal.');
+        return;
+      }
+      setWaFeedback(res.data.detail || 'Pesan uji coba WhatsApp berhasil dikirim via API.');
+    } catch {
+      setWaError('Gagal menghubungi server saat uji coba WhatsApp.');
+    } finally {
+      setWaTesting(false);
     }
   };
 
@@ -1956,6 +2069,185 @@ export function OwnerOverviewTab({
             </button>
           </div>
         </form>
+
+        {/* Official Automatic WhatsApp API Gateway Config (Pemilik Only, separate form) */}
+        {isOwner && (
+          <form
+            onSubmit={(e) => handleSaveWhatsappConfig(e)}
+            className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                  <MessageCircle className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Integrasi WhatsApp API Resmi (Kirim Otomatis)</span>
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Kirim struk belanja POS dan notifikasi status pesanan COD/QRIS otomatis tanpa membuka tautan manual.
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-semibold ${
+                  whatsappGatewayStatus?.configured
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                    : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                {whatsappGatewayStatus?.configured
+                  ? `Aktif (${whatsappGatewayStatus.provider})`
+                  : 'Mode Link Manual'}
+              </span>
+            </div>
+
+            <label className="flex items-center gap-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waEnabled}
+                onChange={(e) => setWaEnabled(e.target.checked)}
+                className="rounded border-zinc-300 dark:border-zinc-700 text-[#14532D]"
+              />
+              <span>Aktifkan kirim pesan WhatsApp otomatis via API server</span>
+            </label>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="wa-provider" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Provider API WhatsApp
+                </label>
+                <select
+                  id="wa-provider"
+                  value={waProvider}
+                  onChange={(e) => setWaProvider(e.target.value as WhatsappProvider)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                >
+                  <option value="META_CLOUD">WhatsApp Cloud API Resmi (Meta Graph v21.0)</option>
+                  <option value="FONNTE">Fonnte Gateway Indonesia</option>
+                  <option value="WEBHOOK">Webhook HTTPS Kustom (JSON Bearer)</option>
+                </select>
+              </div>
+
+              {waProvider === 'META_CLOUD' && (
+                <div>
+                  <label htmlFor="wa-phone-id" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Meta Phone Number ID
+                  </label>
+                  <input
+                    id="wa-phone-id"
+                    type="text"
+                    value={waPhoneNumberId}
+                    onChange={(e) => setWaPhoneNumberId(e.target.value)}
+                    placeholder="Contoh: 123456789012345"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+              )}
+
+              {(waProvider === 'FONNTE' || waProvider === 'WEBHOOK') && (
+                <div>
+                  <label htmlFor="wa-api-url" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    {waProvider === 'FONNTE'
+                      ? 'Endpoint URL Fonnte (Opsional, default api.fonnte.com/send)'
+                      : 'URL Endpoint Webhook HTTPS (Wajib)'}
+                  </label>
+                  <input
+                    id="wa-api-url"
+                    type="url"
+                    value={waApiUrl}
+                    onChange={(e) => setWaApiUrl(e.target.value)}
+                    placeholder={
+                      waProvider === 'FONNTE'
+                        ? 'https://api.fonnte.com/send'
+                        : 'https://gateway-anda.example.com/whatsapp/send'
+                    }
+                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+              )}
+
+              <div className="md:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label htmlFor="wa-token" className="block text-xs text-zinc-600 dark:text-zinc-400">
+                    Token API / Secret (disimpan aman di server, tidak dikirim ulang ke browser)
+                  </label>
+                  {(whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken) && (
+                    <span className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
+                      {whatsappGatewayStatus?.hasSavedToken
+                        ? `Token tersimpan (${whatsappGatewayStatus.maskedTokenHint || '***'})`
+                        : 'Via Environment WHATSAPP_API_TOKEN'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="wa-token"
+                    type="password"
+                    autoComplete="off"
+                    value={waApiTokenInput}
+                    onChange={(e) => setWaApiTokenInput(e.target.value)}
+                    placeholder={
+                      whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken
+                        ? 'Kosongkan jika tetap memakai token tersimpan, atau tempel token baru...'
+                        : 'Tempel Bearer Token / Fonnte API Key...'
+                    }
+                    className="flex-1 min-w-[220px] px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                  {whatsappGatewayStatus?.hasSavedToken && (
+                    <button
+                      type="button"
+                      disabled={waSaving}
+                      onClick={() => handleSaveWhatsappConfig(undefined, {clearSavedToken: true})}
+                      className="px-3 py-2 min-h-[40px] rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-zinc-950 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
+                    >
+                      Hapus Token Tersimpan
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Test Phone + Save Controls */}
+            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="tel"
+                  value={waTestPhone}
+                  onChange={(e) => setWaTestPhone(e.target.value)}
+                  placeholder="No. WA uji coba (08xx...)"
+                  aria-label="Nomor WA uji coba"
+                  className="px-3 py-2 min-h-[38px] text-xs font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-48"
+                />
+                <button
+                  type="button"
+                  disabled={waTesting}
+                  onClick={handleTestWhatsappConfig}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>{waTesting ? 'Menguji...' : 'Kirim Uji Coba'}</span>
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={waSaving}
+                className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {waSaving ? 'Menyimpan...' : 'Simpan Konfigurasi WA'}
+              </button>
+            </div>
+
+            {waFeedback && (
+              <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+                {waFeedback}
+              </p>
+            )}
+            {waError && (
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                {waError}
+              </p>
+            )}
+          </form>
+        )}
       </div>
     );
   }

@@ -583,6 +583,7 @@ export function OrderTrackModal({
                     >
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         {formatShortDate(notif.sentAt)} · oleh {notif.actorName}
+                        {notif.apiStatus === 'SENT' ? ' · Terkirim Otomatis' : ''}
                       </p>
                       <p className="whitespace-pre-line leading-relaxed">{notif.message}</p>
                     </div>

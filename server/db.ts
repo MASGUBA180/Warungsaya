@@ -20,6 +20,7 @@ import type {
   StockMovement,
   StoreSettings,
   SupplierDelivery,
+  WhatsappProvider,
 } from '../src/types/store.ts';
 
 export interface StoredStaff {
@@ -42,9 +43,19 @@ export interface StoredCustomer {
   createdAt: string;
 }
 
+export interface StoredWhatsappGateway {
+  enabled: boolean;
+  provider: WhatsappProvider;
+  phoneNumberId?: string;
+  apiUrl?: string;
+  apiToken?: string;
+  updatedAt?: string;
+}
+
 export interface TokoDatabase {
   catalogVersion?: number;
   settings: StoreSettings;
+  whatsappGateway?: StoredWhatsappGateway;
   products: Product[];
   orders: Order[];
   stockMovements: StockMovement[];

@@ -1,4 +1,8 @@
 import {
+  Bell,
+  BellOff,
+  Bluetooth,
+  Camera,
   CheckCircle2,
   LockOpen,
   MessageCircle,
@@ -9,16 +13,28 @@ import {
   QrCode,
   RotateCcw,
   Trash2,
+  Zap,
 } from 'lucide-react';
-import {FormEvent, type KeyboardEvent, useEffect, useState} from 'react';
+import {FormEvent, type KeyboardEvent, useEffect, useRef, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {
+  DEFAULT_STORE_SETTINGS,
   formatRupiah,
   formatShortDate,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   STORE_CATEGORIES,
 } from '../../lib/storeData';
+import {
+  connectThermalPrinter,
+  disconnectThermalPrinter,
+  getThermalPrinterStatus,
+  isWebBluetoothSupported,
+  printOrderThermalReceipt,
+  subscribeThermalPrinter,
+  type ThermalPaperWidth,
+  type ThermalPrinterStatus,
+} from '../../lib/thermalPrinter';
 import type {
   CashierShift,
   DivisionRole,
@@ -30,8 +46,10 @@ import type {
   ProductCategory,
   ProductVariant,
   PublicStaffProfile,
+  StoreSettings,
 } from '../../types/store';
 import {QrisCard} from '../QrisCard';
+import {BarcodeScannerModal} from './BarcodeScannerModal';
 
 interface PosBasketItem {
   key: string;
@@ -59,6 +77,14 @@ interface CashierPosTabProps {
   shifts: CashierShift[];
   couriers?: PublicStaffProfile[];
   kasbon?: KasbonRecord[];
+  settings?: StoreSettings | null;
+  overview?: {
+    todayCashSales?: number;
+    todayQrisSales?: number;
+    todayKasbonSales?: number;
+    todayEstimatedProfit?: number;
+  } | null;
+  whatsappAutoEnabled?: boolean;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
@@ -97,6 +123,38 @@ function buildPosWhatsappReceiptLink(order: Order): string {
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+function playOnlineOrderChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [
+      {freq: 880, start: 0, dur: 0.14},
+      {freq: 1174.66, start: 0.16, dur: 0.22},
+    ];
+    for (const t of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = t.freq;
+      gain.gain.setValueAtTime(0.14, now + t.start);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + t.start + t.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + t.start);
+      osc.stop(now + t.start + t.dur);
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // ignore Web Audio block prior to interaction
+  }
+}
+
 export function CashierPosTab({
   role,
   products,
@@ -104,12 +162,17 @@ export function CashierPosTab({
   shifts,
   couriers = [],
   kasbon = [],
+  settings = null,
+  overview = null,
+  whatsappAutoEnabled = false,
   authToken,
   onRefresh,
 }: CashierPosTabProps) {
   const isLeader = role === 'PEMILIK' || role === 'DIREKTUR';
   const openShift = shifts.find((s) => s.status === 'TERBUKA') || null;
 
+  const [fastPosMode, setFastPosMode] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [searchPos, setSearchPos] = useState('');
   const [posCategory, setPosCategory] = useState<ProductCategory>('Semua');
   const [posInStockOnly, setPosInStockOnly] = useState(false);
@@ -131,6 +194,25 @@ export function CashierPosTab({
   const [orderActionError, setOrderActionError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Thermal printer & Official WA state
+  const [printerStatus, setPrinterStatus] = useState<ThermalPrinterStatus>(() =>
+    getThermalPrinterStatus()
+  );
+  const [connectingPrinter, setConnectingPrinter] = useState(false);
+  const [paperWidth, setPaperWidth] = useState<ThermalPaperWidth>('58mm');
+  const [printingThermalId, setPrintingThermalId] = useState<string | null>(null);
+  const [printerFeedback, setPrinterFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const [sendingWaId, setSendingWaId] = useState<string | null>(null);
+  const [waFeedback, setWaFeedback] = useState<{orderId: string; ok: boolean; text: string} | null>(
+    null
+  );
+
+  // Incoming online order audio alarm & closing summary toggle
+  const [alarmEnabled, setAlarmEnabled] = useState(true);
+  const [newOnlineAlertCount, setNewOnlineAlertCount] = useState(0);
+  const prevPendingOnlineIdsRef = useRef<Set<string> | null>(null);
+  const [showDailyClosingReport, setShowDailyClosingReport] = useState(false);
+
   // Filters for online queue & POS history
   const [onlineStatusFilter, setOnlineStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [onlineSearch, setOnlineSearch] = useState('');
@@ -146,6 +228,10 @@ export function CashierPosTab({
       return [];
     }
   });
+
+  useEffect(() => {
+    return subscribeThermalPrinter((status) => setPrinterStatus(status));
+  }, []);
 
   useEffect(() => {
     try {
@@ -192,25 +278,37 @@ export function CashierPosTab({
     });
   };
 
-  const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Enter') return;
-    const q = searchPos.trim().toLowerCase();
-    if (!q) return;
+  const tryAddBySku = (rawCode: string, fromCamera = false): boolean => {
+    const q = rawCode.trim().toLowerCase();
+    if (!q) return false;
     for (const p of products) {
       const matchedVar = p.variants.find(
         (v) => v.sku && v.sku.trim().toLowerCase() === q
       );
       if (matchedVar) {
-        e.preventDefault();
         if (matchedVar.stock <= 0) {
           setScanNotice(`Stok ${p.name} (${matchedVar.label}) habis.`);
-          return;
+          return true;
         }
         addToBasket(p, matchedVar);
-        setScanNotice(`Masuk struk via SKU: ${p.name} (${matchedVar.label})`);
+        setScanNotice(
+          `Masuk struk${fromCamera ? ' via kamera' : ' via SKU'}: ${p.name} (${matchedVar.label})`
+        );
         setSearchPos('');
-        return;
+        return true;
       }
+    }
+    if (fromCamera) {
+      setSearchPos(rawCode.trim());
+      setScanNotice(`Kode ${rawCode.trim()} tidak persis cocok di SKU. Menampilkan hasil pencarian.`);
+    }
+    return false;
+  };
+
+  const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    if (tryAddBySku(searchPos, false)) {
+      e.preventDefault();
     }
   };
 
@@ -464,7 +562,135 @@ export function CashierPosTab({
     }
   };
 
+  const handleConnectPrinter = async () => {
+    setPrinterFeedback(null);
+    setConnectingPrinter(true);
+    try {
+      const res = await connectThermalPrinter();
+      setPrinterFeedback({
+        ok: true,
+        text: `Printer ${res.deviceName || 'Bluetooth Thermal'} terhubung (${paperWidth}).`,
+      });
+    } catch (err) {
+      setPrinterFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Gagal menghubungkan printer Bluetooth.',
+      });
+    } finally {
+      setConnectingPrinter(false);
+    }
+  };
+
+  const handleDisconnectPrinter = () => {
+    disconnectThermalPrinter();
+    setPrinterFeedback({ok: true, text: 'Koneksi printer thermal Bluetooth diputus.'});
+  };
+
+  const handlePrintThermal = async (
+    order: Order & {cashPaid?: number; changeDue?: number}
+  ) => {
+    setPrintingThermalId(order.id);
+    setPrinterFeedback(null);
+    try {
+      await printOrderThermalReceipt(order, settings ?? DEFAULT_STORE_SETTINGS, paperWidth, {
+        cashPaid: order.cashPaid,
+        changeDue: order.changeDue,
+      });
+      const latestStatus = getThermalPrinterStatus();
+      setPrinterFeedback({
+        ok: true,
+        text: `Struk #${order.orderNumber} terkirim ke printer ${latestStatus.deviceName || 'thermal'}.`,
+      });
+    } catch (err) {
+      setPrinterFeedback({
+        ok: false,
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mencetak ke printer thermal Bluetooth.',
+      });
+    } finally {
+      setPrintingThermalId(null);
+    }
+  };
+
+  const handleSendOfficialWhatsappReceipt = async (order: Order) => {
+    const digits = (order.phone || '').replace(/\D/g, '');
+    if (digits.length < 8) {
+      setWaFeedback({
+        orderId: order.id,
+        ok: false,
+        text: 'Nomor HP/WhatsApp pembeli belum diisi pada transaksi ini.',
+      });
+      return;
+    }
+    setSendingWaId(order.id);
+    setWaFeedback(null);
+    try {
+      const res = await apiFetch<{
+        notification?: {apiStatus?: string; apiDetail?: string};
+        error?: string;
+      }>(`/api/ops/orders/${order.id}/whatsapp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({trigger: 'POS_STRUK'}),
+      });
+      if (!res.ok) {
+        setWaFeedback({
+          orderId: order.id,
+          ok: false,
+          text: res.data.error || 'Gagal mengirim struk WhatsApp.',
+        });
+        return;
+      }
+      const n = res.data.notification;
+      setWaFeedback({
+        orderId: order.id,
+        ok: n?.apiStatus === 'SENT',
+        text:
+          n?.apiStatus === 'SENT'
+            ? `Struk #${order.orderNumber} terkirim otomatis via API WhatsApp resmi.`
+            : n?.apiDetail || 'Notifikasi dicatat. Gunakan tombol Link WA manual bila API belum aktif.',
+      });
+      await onRefresh();
+    } catch {
+      setWaFeedback({
+        orderId: order.id,
+        ok: false,
+        text: 'Gagal terhubung ke server saat mengirim struk WhatsApp.',
+      });
+    } finally {
+      setSendingWaId(null);
+    }
+  };
+
   const onlineOrders = orders.filter((o) => o.source === 'ONLINE');
+  const pendingOnlineOrders = onlineOrders.filter((o) => o.status === 'MENUNGGU');
+
+  useEffect(() => {
+    const currentIds = new Set(pendingOnlineOrders.map((o) => o.id));
+    if (prevPendingOnlineIdsRef.current === null) {
+      prevPendingOnlineIdsRef.current = currentIds;
+      return;
+    }
+    let newlyArrived = 0;
+    for (const id of currentIds) {
+      if (!prevPendingOnlineIdsRef.current.has(id)) {
+        newlyArrived += 1;
+      }
+    }
+    prevPendingOnlineIdsRef.current = currentIds;
+    if (newlyArrived > 0) {
+      setNewOnlineAlertCount((prev) => prev + newlyArrived);
+      if (alarmEnabled) {
+        playOnlineOrderChime();
+      }
+    }
+  }, [pendingOnlineOrders, alarmEnabled]);
+
   const onlineSearchNorm = onlineSearch.trim().toLowerCase();
   const filteredOnlineOrders = onlineOrders.filter((o) => {
     if (onlineStatusFilter !== 'ALL' && o.status !== onlineStatusFilter) return false;
@@ -496,57 +722,276 @@ export function CashierPosTab({
     ).values()
   );
 
+  // Daily Closing Summary fallback calculations if overview prop omitted
+  const todayStartMs = (() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  })();
+  const validTodayOrders = orders.filter((o) => {
+    if (o.status === 'DIBATALKAN') return false;
+    const ts = new Date(o.createdAt).getTime();
+    return Number.isFinite(ts) && ts >= todayStartMs;
+  });
+  const closingCashSales =
+    overview?.todayCashSales ??
+    validTodayOrders
+      .filter(
+        (o) =>
+          o.paymentMethod === 'TUNAI' ||
+          (o.paymentMethod === 'COD' && o.paymentStatus === 'LUNAS')
+      )
+      .reduce((s, o) => s + o.total, 0);
+  const closingQrisSales =
+    overview?.todayQrisSales ??
+    validTodayOrders
+      .filter((o) => o.paymentMethod === 'QRIS' && o.paymentStatus === 'LUNAS')
+      .reduce((s, o) => s + o.total, 0);
+  const closingKasbonSales =
+    overview?.todayKasbonSales ??
+    validTodayOrders
+      .filter((o) => o.paymentMethod === 'KASBON')
+      .reduce((s, o) => s + o.total, 0);
+  const closingEstimatedProfit = overview?.todayEstimatedProfit;
+
   return (
-    <div className="space-y-8">
-      {/* Shift Kasir (Buka / Tutup Laci) */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 print:hidden">
-        {openShift ? (
-          <>
-            <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 flex items-center gap-1.5">
-                <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Shift Kasir Aktif — {openShift.cashierName}</span>
-              </p>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
-                Modal awal {formatRupiah(openShift.openingCash)} · Perkiraan kas tunai{' '}
-                <strong className="text-zinc-900 dark:text-zinc-100">{formatRupiah(openShift.expectedCash)}</strong> ·
-                QRIS {formatRupiah(openShift.qrisSalesTotal)}
-              </p>
-            </div>
+    <div className="space-y-6">
+      {/* Incoming Online Order Notification Banner + Audio Alarm */}
+      {pendingOnlineOrders.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/50 border-2 border-amber-400 dark:border-amber-700 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-amber-950 dark:text-amber-200 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
+              <span>
+                {pendingOnlineOrders.length} Pesanan Online Menunggu Konfirmasi
+                {newOnlineAlertCount > 0 ? ` (${newOnlineAlertCount} baru masuk)` : ''}
+              </span>
+            </p>
+            <p className="text-[11px] text-amber-900 dark:text-amber-300">
+              Segera siapkan barang ({pendingOnlineOrders[0].orderNumber} · {pendingOnlineOrders[0].customerName}) agar stok fisik tidak bentrok.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setShowShiftModal('close');
-                setShiftCashInput(String(openShift.expectedCash));
-                setShiftError('');
-              }}
-              className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+              onClick={() => handleUpdateOrderStatus(pendingOnlineOrders[0].id, 'DISIAPKAN')}
+              className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
             >
-              Tutup Shift &amp; Hitung Laci
+              Siapkan #{pendingOnlineOrders[0].orderNumber}
             </button>
-          </>
-        ) : (
-          <>
-            <div>
-              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Laci Kasir Belum Dibuka</p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Catat uang modal kembalian awal sebelum melayani transaksi agar selisih kas tercatat otomatis.
-              </p>
-            </div>
             <button
               type="button"
-              onClick={() => {
-                setShowShiftModal('open');
-                setShiftCashInput('150000');
-                setShiftError('');
-              }}
-              className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+              onClick={() => setNewOnlineAlertCount(0)}
+              className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-zinc-900 text-xs font-medium text-amber-900 dark:text-amber-200 cursor-pointer whitespace-nowrap"
             >
-              Buka Shift Kasir
+              Tandai Dilihat
             </button>
-          </>
+          </div>
+        </div>
+      )}
+
+      {/* Shift Kasir (Buka / Tutup Laci) & Bluetooth Printer Bar */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {openShift ? (
+            <>
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 flex items-center gap-1.5">
+                  <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Shift Kasir Aktif — {openShift.cashierName}</span>
+                </p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
+                  Modal awal {formatRupiah(openShift.openingCash)} · Perkiraan kas tunai{' '}
+                  <strong className="text-zinc-900 dark:text-zinc-100">{formatRupiah(openShift.expectedCash)}</strong> ·
+                  QRIS {formatRupiah(openShift.qrisSalesTotal)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDailyClosingReport((v) => !v)}
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                >
+                  {showDailyClosingReport ? 'Tutup Rekap Harian' : 'Laporan Tutup Kasir'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShiftModal('close');
+                    setShiftCashInput(String(openShift.expectedCash));
+                    setShiftError('');
+                  }}
+                  className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-900 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                >
+                  Tutup Shift &amp; Hitung Laci
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">Laci Kasir Belum Dibuka</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Catat uang modal kembalian awal sebelum melayani transaksi agar selisih kas tercatat otomatis.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDailyClosingReport((v) => !v)}
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                >
+                  {showDailyClosingReport ? 'Tutup Rekap Harian' : 'Laporan Tutup Kasir'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShiftModal('open');
+                    setShiftCashInput('150000');
+                    setShiftError('');
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                >
+                  Buka Shift Kasir
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Thermal Bluetooth Printer & Online Sound Alarm Toolbar */}
+        <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              <Bluetooth
+                className={`w-3.5 h-3.5 ${
+                  printerStatus.connected
+                    ? 'text-[#14532D] dark:text-emerald-400'
+                    : 'text-zinc-400 dark:text-zinc-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {printerStatus.connected
+                  ? `Printer: ${printerStatus.deviceName || 'Thermal BT'}`
+                  : isWebBluetoothSupported()
+                    ? 'Printer Thermal BT Siap'
+                    : 'Browser tidak mendukung Web Bluetooth'}
+              </span>
+            </span>
+            <select
+              aria-label="Lebar kertas thermal"
+              value={paperWidth}
+              onChange={(e) => setPaperWidth(e.target.value as ThermalPaperWidth)}
+              className="px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 rounded-md"
+            >
+              <option value="58mm">Kertas 58mm</option>
+              <option value="80mm">Kertas 80mm</option>
+            </select>
+            {isWebBluetoothSupported() &&
+              (printerStatus.connected ? (
+                <button
+                  type="button"
+                  onClick={handleDisconnectPrinter}
+                  className="px-2.5 py-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                >
+                  Putuskan Printer
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={connectingPrinter}
+                  onClick={handleConnectPrinter}
+                  className="px-2.5 py-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {connectingPrinter ? 'Menghubungkan...' : 'Hubungkan Printer BT'}
+                </button>
+              ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setAlarmEnabled((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer whitespace-nowrap ${
+              alarmEnabled
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400'
+            }`}
+          >
+            {alarmEnabled ? (
+              <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <BellOff className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span>{alarmEnabled ? 'Alarm Order Online: Aktif' : 'Alarm Order: Senyap'}</span>
+          </button>
+        </div>
+
+        {printerFeedback && (
+          <p
+            className={`text-xs rounded-lg p-2.5 border ${
+              printerFeedback.ok
+                ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
+                : 'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900'
+            }`}
+          >
+            {printerFeedback.text}
+          </p>
         )}
       </div>
+
+      {/* Daily Cashier Closing Report (Laporan Tutup Kasir Harian) */}
+      {showDailyClosingReport && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-3 print:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                Ringkasan Tutup Kasir Hari Ini
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Pemisahan uang tunai laci, masuk QRIS, kasbon hari ini, dan estimasi laba bersih.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDailyClosingReport(false)}
+              className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Uang Tunai Seharusnya di Laci</p>
+              <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
+                {formatRupiah(openShift ? openShift.expectedCash : closingCashSales)}
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price">
+                Omzet tunai hari ini: {formatRupiah(closingCashSales)}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Masuk QRIS / Non-Tunai</p>
+              <p className="text-base font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
+                {formatRupiah(closingQrisSales)}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Transaksi Kasbon Hari Ini</p>
+              <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-price mt-1">
+                {formatRupiah(closingKasbonSales)}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Estimasi Keuntungan Bersih</p>
+              <p className="text-base font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
+                {closingEstimatedProfit !== undefined
+                  ? formatRupiah(closingEstimatedProfit)
+                  : 'Hitung saat tutup server'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showShiftModal && (
         <form
@@ -598,6 +1043,34 @@ export function CashierPosTab({
               />
             </div>
           </div>
+          {showShiftModal === 'close' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Tunai Laci Sistem</p>
+                <p className="font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
+                  {formatRupiah(openShift?.expectedCash ?? closingCashSales)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Masuk QRIS Hari Ini</p>
+                <p className="font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+                  {formatRupiah(closingQrisSales)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Kasbon Hari Ini</p>
+                <p className="font-bold text-amber-700 dark:text-amber-400 tabular-price">
+                  {formatRupiah(closingKasbonSales)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Estimasi Laba Bersih</p>
+                <p className="font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+                  {closingEstimatedProfit !== undefined ? formatRupiah(closingEstimatedProfit) : '-'}
+                </p>
+              </div>
+            </div>
+          )}
           {shiftError && (
             <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {shiftError}
@@ -679,8 +1152,16 @@ export function CashierPosTab({
                 }}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Cari nama barang atau SKU..."
-                className="w-full sm:w-56 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                className="w-full sm:w-52 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
               />
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Scan Kamera</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setPosInStockOnly((v) => !v)}
@@ -736,6 +1217,7 @@ export function CashierPosTab({
                   <div className="flex flex-wrap gap-1.5">
                     {product.variants.map((variant) => {
                       const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
+                      const isCriticalStock = variant.stock > 0 && variant.stock < 5;
                       return (
                         <button
                           key={variant.id}
@@ -745,11 +1227,22 @@ export function CashierPosTab({
                           className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
                             inCartQty > 0
                               ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
-                              : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
+                              : isCriticalStock
+                                ? 'bg-red-50/70 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 hover:border-red-500'
+                                : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
                           }`}
                         >
                           <span className="tabular-price">
-                            {variant.label} · {formatRupiah(variant.price)} ({variant.stock})
+                            {variant.label} · {formatRupiah(variant.price)}{' '}
+                            <span
+                              className={
+                                variant.stock <= 0 || isCriticalStock
+                                  ? 'text-red-700 dark:text-red-400 font-bold'
+                                  : ''
+                              }
+                            >
+                              ({variant.stock <= 0 ? 'Habis' : variant.stock})
+                            </span>
                             {inCartQty > 0 && (
                               <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
                                 [×{inCartQty}]
@@ -777,8 +1270,34 @@ export function CashierPosTab({
           className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 flex flex-col justify-between gap-4"
         >
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Struk Transaksi Toko</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  Struk Transaksi
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !fastPosMode;
+                    setFastPosMode(next);
+                    if (next) {
+                      setCustomerName('Pembeli Toko');
+                      setPhone('');
+                      setPaymentMethod('TUNAI');
+                      setDiscountAmount('');
+                      setNotes('');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                    fastPosMode
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                      : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  <Zap className="w-3 h-3" aria-hidden="true" />
+                  <span>{fastPosMode ? 'Kasir Cepat: ON' : 'Kasir Cepat'}</span>
+                </button>
+              </div>
               {basket.length > 0 && (
                 <div className="flex items-center gap-1.5">
                   <button
@@ -845,83 +1364,87 @@ export function CashierPosTab({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="pos-customer" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Nama Pembeli
-                </label>
-                <input
-                  id="pos-customer"
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="pos-method" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Metode Bayar
-                </label>
-                <select
-                  id="pos-method"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                >
-                  <option value="TUNAI">Tunai Laci</option>
-                  <option value="QRIS">QRIS Dinamis</option>
-                  <option value="KASBON">Bon / Kasbon</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label htmlFor="pos-discount" className="text-xs text-zinc-600 dark:text-zinc-400">
-                  Diskon Belanja ({discountMode === 'RP' ? 'Nominal Rp' : 'Persen %'})
-                </label>
-                <div className="inline-flex rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDiscountMode('RP');
-                      setDiscountAmount('');
-                    }}
-                    className={`px-2 py-0.5 cursor-pointer ${
-                      discountMode === 'RP'
-                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
-                        : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    Rp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDiscountMode('PERCENT');
-                      setDiscountAmount('');
-                    }}
-                    className={`px-2 py-0.5 cursor-pointer ${
-                      discountMode === 'PERCENT'
-                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
-                        : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    %
-                  </button>
+            {!fastPosMode && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="pos-customer" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                      Nama Pembeli
+                    </label>
+                    <input
+                      id="pos-customer"
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="pos-method" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                      Metode Bayar
+                    </label>
+                    <select
+                      id="pos-method"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                      className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    >
+                      <option value="TUNAI">Tunai Laci</option>
+                      <option value="QRIS">QRIS Dinamis</option>
+                      <option value="KASBON">Bon / Kasbon</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
-              <input
-                id="pos-discount"
-                type="number"
-                min={0}
-                max={discountMode === 'PERCENT' ? 100 : basketSubtotal}
-                value={discountAmount}
-                onChange={(e) => setDiscountAmount(e.target.value)}
-                placeholder="0"
-                className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="pos-discount" className="text-xs text-zinc-600 dark:text-zinc-400">
+                      Diskon Belanja ({discountMode === 'RP' ? 'Nominal Rp' : 'Persen %'})
+                    </label>
+                    <div className="inline-flex rounded border border-zinc-300 dark:border-zinc-700 overflow-hidden text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountMode('RP');
+                          setDiscountAmount('');
+                        }}
+                        className={`px-2 py-0.5 cursor-pointer ${
+                          discountMode === 'RP'
+                            ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
+                            : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        Rp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountMode('PERCENT');
+                          setDiscountAmount('');
+                        }}
+                        className={`px-2 py-0.5 cursor-pointer ${
+                          discountMode === 'PERCENT'
+                            ? 'bg-[#14532D] dark:bg-emerald-700 text-white font-semibold'
+                            : 'bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    id="pos-discount"
+                    type="number"
+                    min={0}
+                    max={discountMode === 'PERCENT' ? 100 : basketSubtotal}
+                    value={discountAmount}
+                    onChange={(e) => setDiscountAmount(e.target.value)}
+                    placeholder="0"
+                    className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+              </>
+            )}
 
             {paymentMethod === 'TUNAI' && basketTotal > 0 && (
               <div className="bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-lg p-3 space-y-2">
@@ -1019,34 +1542,36 @@ export function CashierPosTab({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="pos-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  No. HP / WhatsApp {paymentMethod === 'KASBON' ? '' : '(Opsional)'}
-                </label>
-                <input
-                  id="pos-phone"
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="08xx..."
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
+            {!fastPosMode && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="pos-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    No. HP / WhatsApp {paymentMethod === 'KASBON' ? '' : '(Opsional)'}
+                  </label>
+                  <input
+                    id="pos-phone"
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="08xx..."
+                    className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="pos-notes" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    {paymentMethod === 'KASBON' ? 'Alamat / Catatan Bon' : 'Catatan (Opsional)'}
+                  </label>
+                  <input
+                    id="pos-notes"
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Gang Makam RT..."
+                    className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
               </div>
-              <div>
-                <label htmlFor="pos-notes" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  {paymentMethod === 'KASBON' ? 'Alamat / Catatan Bon' : 'Catatan (Opsional)'}
-                </label>
-                <input
-                  id="pos-notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Gang Makam RT..."
-                  className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
@@ -1107,22 +1632,48 @@ export function CashierPosTab({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 print:hidden">
+              {whatsappAutoEnabled && (
+                <button
+                  type="button"
+                  disabled={sendingWaId === lastPosOrder.id}
+                  onClick={() => handleSendOfficialWhatsappReceipt(lastPosOrder)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {sendingWaId === lastPosOrder.id ? 'Mengirim WA...' : 'Kirim WA Otomatis'}
+                  </span>
+                </button>
+              )}
               <a
                 href={buildPosWhatsappReceiptLink(lastPosOrder)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Kirim Struk WA</span>
+                <span>{whatsappAutoEnabled ? 'Link WA Manual' : 'Kirim Struk WA'}</span>
               </a>
+              <button
+                type="button"
+                disabled={printingThermalId === lastPosOrder.id}
+                onClick={() => handlePrintThermal(lastPosOrder)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                <Bluetooth className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {printingThermalId === lastPosOrder.id
+                    ? 'Mencetak...'
+                    : `Cetak Thermal ${paperWidth}`}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => window.print()}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Cetak Struk</span>
+                <span>Cetak Browser</span>
               </button>
               <button
                 type="button"
@@ -1133,6 +1684,17 @@ export function CashierPosTab({
               </button>
             </div>
           </div>
+          {waFeedback && waFeedback.orderId === lastPosOrder.id && (
+            <p
+              className={`text-xs rounded-lg p-2.5 border print:hidden ${
+                waFeedback.ok
+                  ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
+                  : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
+              }`}
+            >
+              {waFeedback.text}
+            </p>
+          )}
 
           <div className="hidden print:block text-center border-b border-dashed border-zinc-400 pb-2 text-[11px] leading-snug text-black">
             <p className="font-bold text-xs tracking-wide">TOKO DIMAS JAYA</p>
@@ -1493,6 +2055,16 @@ export function CashierPosTab({
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       <div className="inline-flex items-center gap-1.5">
+                        {whatsappAutoEnabled && (ord.phone || '').replace(/\D/g, '').length >= 8 && (
+                          <button
+                            type="button"
+                            disabled={sendingWaId === ord.id}
+                            onClick={() => handleSendOfficialWhatsappReceipt(ord)}
+                            className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                          >
+                            {sendingWaId === ord.id ? '...' : 'Kirim WA'}
+                          </button>
+                        )}
                         <a
                           href={buildPosWhatsappReceiptLink(ord)}
                           target="_blank"
@@ -1501,6 +2073,14 @@ export function CashierPosTab({
                         >
                           WA
                         </a>
+                        <button
+                          type="button"
+                          disabled={printingThermalId === ord.id}
+                          onClick={() => handlePrintThermal(ord)}
+                          className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                        >
+                          {printingThermalId === ord.id ? '...' : 'Thermal'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => setLastPosOrder(ord)}
@@ -1594,6 +2174,17 @@ export function CashierPosTab({
           )}
         </div>
       )}
+
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        title="Scan Barcode / QR Kemasan di Kasir"
+        subtitle="Arahkan kamera ke barcode kemasan untuk langsung memasukkan barang ke struk."
+        onDetected={(code) => {
+          tryAddBySku(code, true);
+          setScannerOpen(false);
+        }}
+        onClose={() => setScannerOpen(false)}
+      />
     </div>
   );
 }

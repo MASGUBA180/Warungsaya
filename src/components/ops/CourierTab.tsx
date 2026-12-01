@@ -37,6 +37,7 @@ interface CourierTabProps {
   couriers?: PublicStaffProfile[];
   orders: Order[];
   settings: StoreSettings;
+  whatsappAutoEnabled?: boolean;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
@@ -52,6 +53,7 @@ export function CourierTab({
   currentUser,
   orders,
   settings,
+  whatsappAutoEnabled = false,
   authToken,
   onRefresh,
 }: CourierTabProps) {
@@ -129,6 +131,7 @@ export function CourierTab({
   const [gpsMessage, setGpsMessage] = useState('');
   const [savingTrack, setSavingTrack] = useState(false);
   const [sendingWaId, setSendingWaId] = useState<string | null>(null);
+  const [waFeedbackMap, setWaFeedbackMap] = useState<Record<string, {ok: boolean; text: string}>>({});
 
   const lastAutoPushRef = useRef<number>(0);
 
@@ -276,7 +279,10 @@ export function CourierTab({
   const handleTriggerWhatsapp = async (ord: Order) => {
     setSendingWaId(ord.id);
     try {
-      const res = await apiFetch(`/api/ops/orders/${ord.id}/whatsapp`, {
+      const res = await apiFetch<{
+        notification?: {apiStatus?: string; apiDetail?: string; deliveryMode?: string};
+        error?: string;
+      }>(`/api/ops/orders/${ord.id}/whatsapp`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -292,7 +298,26 @@ export function CourierTab({
         }),
       });
       if (res.ok) {
+        const n = res.data.notification;
+        setWaFeedbackMap((prev) => ({
+          ...prev,
+          [ord.id]: {
+            ok: n?.apiStatus !== 'FAILED',
+            text:
+              n?.apiStatus === 'SENT'
+                ? 'Notifikasi WhatsApp terkirim otomatis via API resmi.'
+                : n?.apiDetail || 'Log notifikasi WhatsApp dicatat. Gunakan link manual bila perlu.',
+          },
+        }));
         await onRefresh();
+      } else {
+        setWaFeedbackMap((prev) => ({
+          ...prev,
+          [ord.id]: {
+            ok: false,
+            text: res.data.error || 'Gagal mencatat notifikasi WhatsApp.',
+          },
+        }));
       }
     } finally {
       setSendingWaId(null);
@@ -798,22 +823,48 @@ export function CourierTab({
                     <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 p-3 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-[#14532D] dark:text-emerald-300 flex items-center gap-1.5">
-                          <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>
                             {latestWa
-                              ? `Notifikasi WA tercatat (${formatShortDate(latestWa.sentAt)})`
-                              : 'Siap Kirim Notifikasi WA Kurir'}
+                              ? latestWa.apiStatus === 'SENT'
+                                ? `Terkirim Otomatis via API (${formatShortDate(latestWa.sentAt)})`
+                                : latestWa.apiStatus === 'FAILED'
+                                  ? `API Gagal — Gunakan Link Manual (${formatShortDate(latestWa.sentAt)})`
+                                  : `Notifikasi WA tercatat (${formatShortDate(latestWa.sentAt)})`
+                              : whatsappAutoEnabled
+                                ? 'API WA Resmi Aktif (Siap Kirim Otomatis)'
+                                : 'Siap Kirim Notifikasi WA Kurir'}
                           </span>
                         </span>
                         <button
                           type="button"
                           disabled={sendingWaId === ord.id}
                           onClick={() => handleTriggerWhatsapp(ord)}
-                          className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400 underline cursor-pointer"
+                          className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400 underline cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          {sendingWaId === ord.id ? 'Mencatat...' : 'Log Notif WA'}
+                          {sendingWaId === ord.id
+                            ? 'Mengirim...'
+                            : whatsappAutoEnabled
+                              ? 'Kirim WA Otomatis'
+                              : 'Log Notif WA'}
                         </button>
                       </div>
+                      {waFeedbackMap[ord.id] && (
+                        <p
+                          className={`text-[11px] ${
+                            waFeedbackMap[ord.id].ok
+                              ? 'text-[#14532D] dark:text-emerald-300'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {waFeedbackMap[ord.id].text}
+                        </p>
+                      )}
+                      {latestWa?.apiDetail && latestWa.apiStatus === 'FAILED' && (
+                        <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                          Info API: {latestWa.apiDetail}
+                        </p>
+                      )}
                       <div className="flex flex-wrap items-center gap-3 pt-0.5">
                         <a
                           href={directWaLink}

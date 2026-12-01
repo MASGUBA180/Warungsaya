@@ -36,6 +36,7 @@ import type {
   StoreGalleryItem,
   StoreSettings,
   SupplierDelivery,
+  WhatsappGatewayPublicStatus,
   WhatsappNotification,
 } from '../types/store';
 
@@ -523,6 +524,7 @@ function recordLocalAuditLog(
 }
 
 function appendLocalWhatsappNotification(
+  db: LocalStoreDb,
   order: Order,
   trigger: WhatsappNotification['trigger'],
   actorName: string,
@@ -537,11 +539,15 @@ function appendLocalWhatsappNotification(
     addressNote: order.addressNote,
     total: order.total,
     paymentStatus: order.paymentStatus,
+    paymentMethod: order.paymentMethod,
     deliveryMethod: order.deliveryMethod,
     trigger,
     storeUrl:
       (storeUrl || '').trim() ||
       (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''),
+    storeName: db.settings.name,
+    discountAmount: order.discountAmount,
+    items: trigger === 'POS_STRUK' ? order.items : undefined,
   });
   const notif: WhatsappNotification = {
     id: randomId('wa'),
@@ -549,12 +555,75 @@ function appendLocalWhatsappNotification(
     recipientPhone: order.phone,
     message,
     waLink,
+    deliveryMode: 'MANUAL_LINK',
+    apiStatus: 'SKIPPED',
+    apiDetail: 'Mode browser statis: gunakan link WhatsApp manual atau aktifkan server API resmi.',
     actorName,
     sentAt: new Date().toISOString(),
   };
   if (!Array.isArray(order.whatsappNotifications)) order.whatsappNotifications = [];
   order.whatsappNotifications.unshift(notif);
   return notif;
+}
+
+function releaseExpiredLocalQrisLocks(db: LocalStoreDb): boolean {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  let changed = false;
+  for (const order of db.orders) {
+    if (
+      order.source === 'ONLINE' &&
+      order.paymentMethod === 'QRIS' &&
+      order.paymentStatus === 'MENUNGGU_QRIS' &&
+      order.status === 'MENUNGGU' &&
+      order.qris?.expiresAt &&
+      nowMs > new Date(order.qris.expiresAt).getTime()
+    ) {
+      order.status = 'DIBATALKAN';
+      order.qris.gatewayStatus = 'EXPIRED';
+      order.updatedAt = nowIso;
+      for (const item of order.items) {
+        const product = db.products.find((p) => p.id === item.productId);
+        const variant = product?.variants.find((v) => v.id === item.variantId);
+        if (product && variant) {
+          variant.stock += item.quantity;
+          syncProductAvailability(product);
+        }
+      }
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function computeLocalTodayClosingBreakdown(db: LocalStoreDb) {
+  const now = new Date();
+  const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  let todayCashSales = 0;
+  let todayQrisSales = 0;
+  let todayKasbonSales = 0;
+  let todayEstimatedProfit = 0;
+
+  for (const ord of db.orders) {
+    if (ord.status === 'DIBATALKAN') continue;
+    const createdMs = Date.parse(ord.createdAt);
+    if (!Number.isFinite(createdMs) || createdMs < startOfTodayMs) continue;
+    if (ord.paymentMethod === 'KASBON') {
+      todayKasbonSales += ord.total;
+    } else if (ord.paymentMethod === 'QRIS') {
+      if (ord.paymentStatus === 'LUNAS' || ord.source === 'POS') todayQrisSales += ord.total;
+    } else if (ord.source === 'POS' || ord.status === 'SELESAI' || ord.paymentStatus === 'LUNAS') {
+      todayCashSales += ord.total;
+    }
+    if (ord.source === 'POS' || ord.status === 'SELESAI') {
+      const orderProfit = ord.items.reduce((itemSum, i) => {
+        const hpp = i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85);
+        return itemSum + (i.unitPrice - hpp) * i.quantity;
+      }, 0);
+      todayEstimatedProfit += orderProfit - (ord.discountAmount || 0);
+    }
+  }
+  return {todayCashSales, todayQrisSales, todayKasbonSales, todayEstimatedProfit};
 }
 
 function getLocalAuthUser(headers?: HeadersInit): AuthUser | null {
@@ -879,6 +948,9 @@ async function handleStaticFallback(
   }
 
   if (path === '/api/public/orders' && method === 'POST') {
+    if (releaseExpiredLocalQrisLocks(db)) {
+      writeLocalDb(db);
+    }
     const loggedInCustomer = getLocalCustomer(options.headers, db);
     const customerName = String(body.customerName || loggedInCustomer?.name || '').trim();
     const phone = String(body.phone || loggedInCustomer?.phone || '').trim();
@@ -1051,7 +1123,7 @@ async function handleStaticFallback(
         createdAt: now,
       });
     }
-    appendLocalWhatsappNotification(order, 'QRIS_LUNAS', 'Sistem QRIS Otomatis', db.settings.storeUrl);
+    appendLocalWhatsappNotification(db, order, 'QRIS_LUNAS', 'Sistem QRIS Otomatis', db.settings.storeUrl);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order: sanitizeOrderForLocalPublic(order)}};
   }
@@ -1204,6 +1276,9 @@ async function handleStaticFallback(
   const isLeadership = user.role === 'PEMILIK' || user.role === 'DIREKTUR';
 
   if (path === '/api/ops/bootstrap' && method === 'GET') {
+    if (releaseExpiredLocalQrisLocks(db)) {
+      writeLocalDb(db);
+    }
     const role = user.role;
     const canSeeFinancialOverview = isLeadership || role === 'KEUANGAN';
     const totalRevenue = db.ledger.filter((l) => l.type === 'MASUK').reduce((s, l) => s + l.amount, 0);
@@ -1246,6 +1321,14 @@ async function handleStaticFallback(
       scopedSupplierDeliveries = db.supplierDeliveries.filter((d) => d.supplierId === user.id);
     }
 
+    const fallbackGatewayStatus: WhatsappGatewayPublicStatus = {
+      configured: false,
+      enabled: false,
+      provider: 'META_CLOUD',
+      hasEnvToken: false,
+      hasSavedToken: false,
+    };
+
     return {
       ok: true,
       status: 200,
@@ -1253,6 +1336,8 @@ async function handleStaticFallback(
       data: {
         user,
         settings: db.settings,
+        whatsappAutoEnabled: false,
+        whatsappGatewayStatus: role === 'PEMILIK' ? fallbackGatewayStatus : undefined,
         overview: {
           totalRevenue: canSeeFinancialOverview ? totalRevenue : 0,
           totalExpense: canSeeFinancialOverview ? totalExpense : 0,
@@ -1286,6 +1371,9 @@ async function handleStaticFallback(
             isLeadership || role === 'KASIR'
               ? db.shifts.filter((s) => s.status === 'TERBUKA').length
               : 0,
+          ...(isLeadership || role === 'KASIR' || role === 'KEUANGAN'
+            ? computeLocalTodayClosingBreakdown(db)
+            : {}),
         },
         products: scopedProducts,
         orders: scopedOrders,
@@ -1435,6 +1523,39 @@ async function handleStaticFallback(
     recordLocalAuditLog(db, user, 'UBAH_PENGATURAN', 'StoreSettings', 'Perbarui profil, foto etalase, jam buka, ongkir, promo, koordinat & WA toko');
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {settings: db.settings}};
+  }
+
+  if (path === '/api/ops/whatsapp-config' && method === 'PATCH') {
+    if (user.role !== 'PEMILIK') {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Pemilik.'}};
+    }
+    return {
+      ok: false,
+      status: 503,
+      storageMode: 'browser',
+      data: {
+        error:
+          'Pengiriman API WhatsApp resmi membutuhkan server backend aktif agar token rahasia tetap aman di server.',
+      },
+    };
+  }
+
+  if (path === '/api/ops/whatsapp-config/test' && method === 'POST') {
+    if (user.role !== 'PEMILIK') {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Pemilik.'}};
+    }
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'browser',
+      data: {
+        sent: false,
+        attempted: false,
+        deliveryMode: 'MANUAL_LINK',
+        detail:
+          'Mode penyimpanan browser lokal aktif — jalankan server backend dan isi token WhatsApp API untuk uji kirim otomatis.',
+      },
+    };
   }
 
   if (path === '/api/ops/staff' && method === 'POST') {
@@ -1784,7 +1905,7 @@ async function handleStaticFallback(
           courierCoords: order.tracking?.courierCoords ?? db.settings.storeCoords ?? null,
           updatedAt: now,
         };
-        appendLocalWhatsappNotification(order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+        appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
       } else if (nextStatus === 'SELESAI') {
         const uploadedProofPhoto = isValidUploadedPhoto(body.proofPhoto)
           ? body.proofPhoto.trim()
@@ -1876,7 +1997,7 @@ async function handleStaticFallback(
         createdAt: now,
       });
     }
-    appendLocalWhatsappNotification(order, 'QRIS_LUNAS', user.displayName, db.settings.storeUrl);
+    appendLocalWhatsappNotification(db, order, 'QRIS_LUNAS', user.displayName, db.settings.storeUrl);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
   }
@@ -1886,6 +2007,7 @@ async function handleStaticFallback(
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Pesanan tidak ditemukan.'}};
     const notification = appendLocalWhatsappNotification(
+      db,
       order,
       body.trigger || 'DIANTAR',
       user.displayName,
@@ -1970,7 +2092,7 @@ async function handleStaticFallback(
         body.courierCoords === null ? null : parsedCoords ?? order.tracking?.courierCoords ?? null,
       updatedAt: now,
     };
-    if (transitioned) appendLocalWhatsappNotification(order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+    if (transitioned) appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
   }
@@ -2177,6 +2299,57 @@ async function handleStaticFallback(
     }
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {product, movement}};
+  }
+
+  if (path === '/api/ops/stock/convert' && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG', 'KASIR'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Akses ditolak.'}};
+    }
+    const product = db.products.find((p) => p.id === body.productId);
+    const sourceVar = product?.variants.find((v) => v.id === body.sourceVariantId);
+    const targetVar = product?.variants.find((v) => v.id === body.targetVariantId);
+    const sourceQty = Math.floor(Number(body.sourceQty || 1));
+    const targetPerSource = Math.floor(Number(body.targetPerSource || 0));
+    if (!product || !sourceVar || !targetVar || sourceVar.id === targetVar.id || sourceQty < 1 || targetPerSource < 1) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Data konversi stok tidak valid.'}};
+    }
+    if (sourceVar.stock < sourceQty) {
+      return {ok: false, status: 409, storageMode: 'browser', data: {error: 'Stok kemasan induk tidak cukup.'}};
+    }
+    const addedQty = sourceQty * targetPerSource;
+    const now = new Date().toISOString();
+    sourceVar.stock -= sourceQty;
+    targetVar.stock += addedQty;
+    syncProductAvailability(product);
+    const desc = String(body.note || '').trim() || `Pecah ${sourceQty} ${sourceVar.label} menjadi ${addedQty} ${targetVar.label}`;
+    db.stockMovements.unshift(
+      {
+        id: randomId('stk'),
+        productId: product.id,
+        productName: product.name,
+        variantId: targetVar.id,
+        variantLabel: targetVar.label,
+        type: 'MASUK',
+        quantityDelta: addedQty,
+        note: desc,
+        actorName: user.displayName,
+        createdAt: now,
+      },
+      {
+        id: randomId('stk'),
+        productId: product.id,
+        productName: product.name,
+        variantId: sourceVar.id,
+        variantLabel: sourceVar.label,
+        type: 'KELUAR',
+        quantityDelta: -sourceQty,
+        note: desc,
+        actorName: user.displayName,
+        createdAt: now,
+      }
+    );
+    writeLocalDb(db);
+    return {ok: true, status: 200, storageMode: 'browser', data: {product}};
   }
 
   if (path === '/api/ops/supplier/deliveries' && method === 'POST') {

@@ -67,12 +67,28 @@ export interface QrisPaymentInfo {
   gatewayStatus: 'PENDING' | 'PAID' | 'EXPIRED';
 }
 
+export type WhatsappProvider = 'META_CLOUD' | 'FONNTE' | 'WEBHOOK';
+
+export interface WhatsappGatewayPublicStatus {
+  configured: boolean;
+  enabled: boolean;
+  provider: WhatsappProvider;
+  phoneNumberId?: string;
+  apiUrl?: string;
+  hasEnvToken: boolean;
+  hasSavedToken: boolean;
+  maskedTokenHint?: string;
+}
+
 export interface WhatsappNotification {
   id: string;
-  trigger: 'DISIAPKAN' | 'DIANTAR' | 'SELESAI' | 'QRIS_LUNAS';
+  trigger: 'DISIAPKAN' | 'DIANTAR' | 'SELESAI' | 'QRIS_LUNAS' | 'POS_STRUK';
   recipientPhone: string;
   message: string;
   waLink: string;
+  deliveryMode?: 'AUTO_API' | 'MANUAL_LINK';
+  apiStatus?: 'SENT' | 'FAILED' | 'SKIPPED';
+  apiDetail?: string;
   actorName: string;
   sentAt: string;
 }
