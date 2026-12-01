@@ -5,6 +5,13 @@ import {
 } from './qrisHelpers';
 import {isValidUploadedPhoto} from './imageHelpers';
 import {
+  applyPriceRounding,
+  calculatePriceFromGrams,
+  DEFAULT_SCALE_SETTINGS,
+  type RoundingDirection,
+  type RoundingStep,
+} from './scaleCalculator';
+import {
   CATALOG_SEED_VERSION,
   CATEGORY_FALLBACK_IMAGES,
   DEFAULT_STORE_SETTINGS,
@@ -1694,6 +1701,83 @@ async function handleStaticFallback(
     const verifiedItems: OrderItem[] = [];
 
     for (const raw of rawItems) {
+      if (raw?.isWeighedItem) {
+        const productName = String(raw?.productName || '').trim().slice(0, 100);
+        const weightGrams = Math.round(Number(raw?.weightGrams || 0));
+        const tareGrams = Math.max(0, Math.round(Number(raw?.tareGrams || 0)));
+        const pricePerKg = Math.round(Number(raw?.pricePerKg || 0));
+        const roundingStep = (
+          ['NONE', '100', '500'].includes(raw?.roundingStep) ? raw.roundingStep : '100'
+        ) as RoundingStep;
+        const roundingDirection = (
+          ['NEAREST', 'UP', 'DOWN'].includes(raw?.roundingDirection)
+            ? raw.roundingDirection
+            : 'NEAREST'
+        ) as RoundingDirection;
+        const requestedMax = Math.round(Number(raw?.maxGrams || DEFAULT_SCALE_SETTINGS.maxGrams));
+        const maxGrams = Math.min(100_000_000, Math.max(1000, requestedMax));
+        const customWeightDisplay = String(raw?.weightDisplay || '').trim().slice(0, 80);
+
+        if (productName.length < 2) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'browser',
+            data: {error: 'Nama barang timbang minimal 2 karakter.'},
+          };
+        }
+
+        const calc = calculatePriceFromGrams({
+          grossGrams: weightGrams + tareGrams,
+          tareGrams,
+          pricePerKg,
+          settings: {
+            ...DEFAULT_SCALE_SETTINGS,
+            roundingStep,
+            roundingDirection,
+            maxGrams,
+          },
+          customWeightDisplay: customWeightDisplay || undefined,
+        });
+
+        if (!calc.ok) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'browser',
+            data: {error: calc.error || 'Data timbangan tidak valid.'},
+          };
+        }
+
+        let finalSubtotal = calc.finalSubtotal;
+        const fromNominalRupiah = Math.round(Number(raw?.fromNominalRupiah || 0));
+        if (fromNominalRupiah > 0 && finalSubtotal > fromNominalRupiah) {
+          const downRounded = applyPriceRounding(calc.rawSubtotal, roundingStep, 'DOWN');
+          finalSubtotal = downRounded <= fromNominalRupiah ? downRounded : calc.rawSubtotal;
+        }
+
+        const linkedProductId = String(raw?.productId || '').trim();
+        const linkedProduct = linkedProductId
+          ? db.products.find((p) => p.id === linkedProductId)
+          : undefined;
+
+        verifiedItems.push({
+          productId: linkedProduct ? linkedProduct.id : 'scale-manual',
+          productName,
+          variantId: 'weighed',
+          variantLabel: calc.weightDisplay,
+          unitPrice: finalSubtotal,
+          costPrice: Math.round(finalSubtotal * 0.85),
+          quantity: 1,
+          isWeighedItem: true,
+          weightGrams: calc.netGrams,
+          weightDisplay: calc.weightDisplay,
+          pricePerKg: calc.pricePerKg,
+          rawSubtotalBeforeRounding: calc.rawSubtotal,
+        });
+        continue;
+      }
+
       const product = db.products.find((p) => p.id === raw.productId);
       const variant = product?.variants.find((v) => v.id === raw.variantId);
       const qty = Math.floor(Number(raw.quantity || 0));
@@ -1722,6 +1806,7 @@ async function handleStaticFallback(
 
     const now = new Date().toISOString();
     for (const item of verifiedItems) {
+      if (item.isWeighedItem) continue;
       const product = db.products.find((p) => p.id === item.productId)!;
       const variant = product.variants.find((v) => v.id === item.variantId)!;
       variant.stock -= item.quantity;

@@ -286,6 +286,10 @@ export function buildCourierWhatsappMessage(params: {
     variantLabel: string;
     unitPrice: number;
     quantity: number;
+    isWeighedItem?: boolean;
+    weightDisplay?: string;
+    pricePerKg?: number;
+    rawSubtotalBeforeRounding?: number;
   }[];
 }): string {
   const totalStr = formatRupiahPlain(params.total);
@@ -311,11 +315,26 @@ export function buildCourierWhatsappMessage(params: {
     if (params.items && params.items.length > 0) {
       lines.push('*Rincian Barang:*');
       for (const item of params.items) {
-        lines.push(
-          `- ${item.productName} (${item.variantLabel}) x${item.quantity} = ${formatRupiahPlain(
-            item.unitPrice * item.quantity
-          )}`
-        );
+        if (item.isWeighedItem) {
+          const wText = item.weightDisplay || item.variantLabel;
+          const rateText = item.pricePerKg ? ` @ ${formatRupiahPlain(item.pricePerKg)}/kg` : '';
+          const roundNote =
+            item.rawSubtotalBeforeRounding !== undefined &&
+            item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity
+              ? ` (sebelum pembulatan ${formatRupiahPlain(item.rawSubtotalBeforeRounding)})`
+              : '';
+          lines.push(
+            `- ${item.productName}  ${wText}${rateText} = ${formatRupiahPlain(
+              item.unitPrice * item.quantity
+            )}${roundNote}`
+          );
+        } else {
+          lines.push(
+            `- ${item.productName} (${item.variantLabel}) x${item.quantity} = ${formatRupiahPlain(
+              item.unitPrice * item.quantity
+            )}`
+          );
+        }
       }
       lines.push('');
     }

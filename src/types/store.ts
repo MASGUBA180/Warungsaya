@@ -163,6 +163,11 @@ export interface OrderItem {
   unitPrice: number;
   costPrice: number;
   quantity: number;
+  isWeighedItem?: boolean;
+  weightGrams?: number;
+  weightDisplay?: string;
+  pricePerKg?: number;
+  rawSubtotalBeforeRounding?: number;
 }
 
 export interface Order {

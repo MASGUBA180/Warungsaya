@@ -8,10 +8,12 @@ import {
   MessageCircle,
   Minus,
   PauseCircle,
+  Pencil,
   Plus,
   Printer,
   QrCode,
   RotateCcw,
+  Scale,
   Trash2,
   Zap,
 } from 'lucide-react';
@@ -50,13 +52,26 @@ import type {
 } from '../../types/store';
 import {QrisCard} from '../QrisCard';
 import {BarcodeScannerModal} from './BarcodeScannerModal';
+import {ScaleCalculatorPanel, type WeighedBasketPayload} from './ScaleCalculatorPanel';
+import {formatGramsSummary, formatWeighedItemDescription} from '../../lib/scaleCalculator';
 
-interface PosBasketItem {
-  key: string;
-  product: Product;
-  variant: ProductVariant;
-  quantity: number;
-}
+type PosBasketItem =
+  | {
+      kind: 'UNIT';
+      key: string;
+      product: Product;
+      variant: ProductVariant;
+      quantity: number;
+    }
+  | {
+      kind: 'WEIGHT';
+      key: string;
+      weighed: WeighedBasketPayload;
+    };
+
+type HeldTicketItem =
+  | {kind?: 'UNIT'; productId: string; variantId: string; quantity: number}
+  | {kind: 'WEIGHT'; weighed: WeighedBasketPayload};
 
 interface HeldReceiptTicket {
   id: string;
@@ -67,7 +82,7 @@ interface HeldReceiptTicket {
   discountValue: string;
   notes: string;
   savedAt: string;
-  items: {productId: string; variantId: string; quantity: number}[];
+  items: HeldTicketItem[];
 }
 
 interface CashierPosTabProps {
@@ -102,12 +117,21 @@ function buildPosWhatsappReceiptLink(order: Order): string {
           : `62${digits}`
       : '';
   const itemLines = order.items
-    .map(
-      (i) =>
-        `- ${i.productName} (${i.variantLabel}) x${i.quantity}: ${formatRupiah(
+    .map((i) => {
+      if (i.isWeighedItem) {
+        const roundNote =
+          i.rawSubtotalBeforeRounding !== undefined &&
+          i.rawSubtotalBeforeRounding !== i.unitPrice * i.quantity
+            ? ` (sblm bulat ${formatRupiah(i.rawSubtotalBeforeRounding)})`
+            : '';
+        return `- ${formatWeighedItemDescription(i)} = ${formatRupiah(
           i.unitPrice * i.quantity
-        )}`
-    )
+        )}${roundNote}`;
+      }
+      return `- ${i.productName} (${i.variantLabel}) x${i.quantity}: ${formatRupiah(
+        i.unitPrice * i.quantity
+      )}`;
+    })
     .join('\n');
   const discountLine =
     (order.discountAmount || 0) > 0
@@ -172,6 +196,8 @@ export function CashierPosTab({
   const openShift = shifts.find((s) => s.status === 'TERBUKA') || null;
 
   const [fastPosMode, setFastPosMode] = useState(false);
+  const [posLeftView, setPosLeftView] = useState<'CATALOG' | 'SCALE'>('CATALOG');
+  const [editingWeighedItem, setEditingWeighedItem] = useState<WeighedBasketPayload | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [searchPos, setSearchPos] = useState('');
   const [posCategory, setPosCategory] = useState<ProductCategory>('Semua');
@@ -263,19 +289,49 @@ export function CashierPosTab({
     );
   });
 
-  const basketQtyMap = new Map(basket.map((i) => [i.key, i.quantity]));
+  const basketQtyMap = new Map(
+    basket
+      .filter((i): i is Extract<PosBasketItem, {kind: 'UNIT'}> => i.kind === 'UNIT')
+      .map((i) => [i.key, i.quantity])
+  );
 
   const addToBasket = (product: Product, variant: ProductVariant) => {
     if (variant.stock <= 0) return;
     const key = `${product.id}__${variant.id}`;
     setBasket((prev) => {
-      const existing = prev.find((i) => i.key === key);
-      if (existing) {
+      const existing = prev.find((i) => i.kind === 'UNIT' && i.key === key);
+      if (existing && existing.kind === 'UNIT') {
         if (existing.quantity >= variant.stock) return prev;
-        return prev.map((i) => (i.key === key ? {...i, quantity: i.quantity + 1} : i));
+        return prev.map((i) =>
+          i.kind === 'UNIT' && i.key === key ? {...i, quantity: i.quantity + 1} : i
+        );
       }
-      return [...prev, {key, product, variant, quantity: 1}];
+      return [...prev, {kind: 'UNIT', key, product, variant, quantity: 1}];
     });
+  };
+
+  const handleAddWeighedItem = (payload: WeighedBasketPayload) => {
+    if (payload.editKey) {
+      setBasket((prev) =>
+        prev.map((i) =>
+          i.kind === 'WEIGHT' && i.key === payload.editKey
+            ? {...i, weighed: {...payload, editKey: undefined}}
+            : i
+        )
+      );
+      setEditingWeighedItem(null);
+      setPosSuccess(`Item timbang ${payload.productName} (${payload.weightDisplay}) diperbarui.`);
+      setPosError('');
+      return;
+    }
+    const key = `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setBasket((prev) => [...prev, {kind: 'WEIGHT', key, weighed: payload}]);
+    setPosSuccess(
+      `Masuk struk: ${payload.productName} ${payload.weightDisplay} = ${formatRupiah(
+        payload.finalSubtotal
+      )}`
+    );
+    setPosError('');
   };
 
   const tryAddBySku = (rawCode: string, fromCamera = false): boolean => {
@@ -317,16 +373,31 @@ export function CashierPosTab({
       prev
         .map((item) => {
           if (item.key !== key) return item;
+          if (item.kind === 'WEIGHT') {
+            return delta < 0 ? null : item;
+          }
           const next = item.quantity + delta;
           if (next > item.variant.stock) return item;
           return {...item, quantity: next};
         })
-        .filter((item) => item.quantity > 0)
+        .filter((item): item is PosBasketItem => {
+          if (!item) return false;
+          if (item.kind === 'WEIGHT') return true;
+          return item.quantity > 0;
+        })
     );
   };
 
+  const removeBasketItem = (key: string) => {
+    if (editingWeighedItem?.editKey === key) {
+      setEditingWeighedItem(null);
+    }
+    setBasket((prev) => prev.filter((item) => item.key !== key));
+  };
+
   const basketSubtotal = basket.reduce(
-    (sum, item) => sum + item.variant.price * item.quantity,
+    (sum, item) =>
+      sum + (item.kind === 'UNIT' ? item.variant.price * item.quantity : item.weighed.finalSubtotal),
     0
   );
   const rawDiscNum = Math.max(0, Number(discountAmount || 0) || 0);
@@ -352,14 +423,23 @@ export function CashierPosTab({
       discountValue: discountAmount,
       notes: notes.trim(),
       savedAt: new Date().toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit'}),
-      items: basket.map((b) => ({
-        productId: b.product.id,
-        variantId: b.variant.id,
-        quantity: b.quantity,
-      })),
+      items: basket.map((b) =>
+        b.kind === 'UNIT'
+          ? {
+              kind: 'UNIT',
+              productId: b.product.id,
+              variantId: b.variant.id,
+              quantity: b.quantity,
+            }
+          : {
+              kind: 'WEIGHT',
+              weighed: b.weighed,
+            }
+      ),
     };
     setHeldTickets((prev) => [ticket, ...prev].slice(0, 8));
     setBasket([]);
+    setEditingWeighedItem(null);
     setCustomerName('Pembeli Toko');
     setPhone('');
     setDiscountAmount('');
@@ -372,10 +452,19 @@ export function CashierPosTab({
   const handleResumeTicket = (ticket: HeldReceiptTicket) => {
     const restored: PosBasketItem[] = [];
     for (const item of ticket.items) {
+      if (item.kind === 'WEIGHT') {
+        restored.push({
+          kind: 'WEIGHT',
+          key: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          weighed: item.weighed,
+        });
+        continue;
+      }
       const product = products.find((p) => p.id === item.productId);
       const variant = product?.variants.find((v) => v.id === item.variantId);
       if (product && variant && variant.stock > 0) {
         restored.push({
+          kind: 'UNIT',
           key: `${product.id}__${variant.id}`,
           product,
           variant,
@@ -422,11 +511,27 @@ export function CashierPosTab({
           kasbonDueDate: paymentMethod === 'KASBON' && kasbonDueDate ? kasbonDueDate : undefined,
           discountAmount: parsedDiscount,
           notes: notes.trim(),
-          items: basket.map((i) => ({
-            productId: i.product.id,
-            variantId: i.variant.id,
-            quantity: i.quantity,
-          })),
+          items: basket.map((i) =>
+            i.kind === 'UNIT'
+              ? {
+                  productId: i.product.id,
+                  variantId: i.variant.id,
+                  quantity: i.quantity,
+                }
+              : {
+                  isWeighedItem: true,
+                  productId: i.weighed.productId,
+                  productName: i.weighed.productName,
+                  weightGrams: i.weighed.weightGrams,
+                  tareGrams: i.weighed.tareGrams,
+                  weightDisplay: i.weighed.weightDisplay,
+                  pricePerKg: i.weighed.pricePerKg,
+                  roundingStep: i.weighed.roundingStep,
+                  roundingDirection: i.weighed.roundingDirection,
+                  maxGrams: i.weighed.maxGrams,
+                  fromNominalRupiah: i.weighed.fromNominalRupiah,
+                }
+          ),
         }),
       });
       if (!res.ok || !res.data.order) {
@@ -447,6 +552,7 @@ export function CashierPosTab({
         `Transaksi #${res.data.order.orderNumber} (${formatRupiah(res.data.order.total)}) tercatat.`
       );
       setBasket([]);
+      setEditingWeighedItem(null);
       setCustomerName('Pembeli Toko');
       setPhone('');
       setKasbonDueDate('');
@@ -752,6 +858,19 @@ export function CashierPosTab({
       .filter((o) => o.paymentMethod === 'KASBON')
       .reduce((s, o) => s + o.total, 0);
   const closingEstimatedProfit = overview?.todayEstimatedProfit;
+  const todaySoldGrams = validTodayOrders.reduce(
+    (acc, ord) =>
+      acc +
+      ord.items.reduce(
+        (s, item) => s + (item.isWeighedItem && item.weightGrams ? item.weightGrams : 0),
+        0
+      ),
+    0
+  );
+  const todayWeighedItemCount = validTodayOrders.reduce(
+    (acc, ord) => acc + ord.items.filter((i) => i.isWeighedItem).length,
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -959,7 +1078,7 @@ export function CashierPosTab({
               Tutup
             </button>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Uang Tunai Seharusnya di Laci</p>
               <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
@@ -979,6 +1098,15 @@ export function CashierPosTab({
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Transaksi Kasbon Hari Ini</p>
               <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-price mt-1">
                 {formatRupiah(closingKasbonSales)}
+              </p>
+            </div>
+            <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Barang Timbang Terjual</p>
+              <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
+                {todaySoldGrams > 0 ? formatGramsSummary(todaySoldGrams).compactWeightLabel : '0 g'}
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price">
+                {todayWeighedItemCount} item timbangan hari ini
               </p>
             </div>
             <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
@@ -1135,132 +1263,176 @@ export function CashierPosTab({
       {/* POS Terminal */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 print:hidden">
         <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Kasir Langsung (POS)</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Ketuk varian barang atau scan/ketik kode SKU lalu tekan Enter.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="search"
-                value={searchPos}
-                onChange={(e) => {
-                  setSearchPos(e.target.value);
-                  if (scanNotice) setScanNotice('');
-                }}
-                onKeyDown={handleSearchKeyDown}
-                placeholder="Cari nama barang atau SKU..."
-                className="w-full sm:w-52 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="inline-flex rounded-lg border border-zinc-300 dark:border-zinc-700 p-0.5 bg-zinc-100 dark:bg-zinc-950">
               <button
                 type="button"
-                onClick={() => setScannerOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap cursor-pointer"
-              >
-                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Scan Kamera</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPosInStockOnly((v) => !v)}
-                className={`px-2.5 py-2 min-h-[38px] rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
-                  posInStockOnly
-                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
-                    : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                onClick={() => setPosLeftView('CATALOG')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  posLeftView === 'CATALOG'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
-                Stok Ada
+                Katalog Barang
               </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {STORE_CATEGORIES.map((cat) => (
               <button
-                key={cat}
                 type="button"
-                onClick={() => setPosCategory(cat)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                  posCategory === cat
+                onClick={() => setPosLeftView('SCALE')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  posLeftView === 'SCALE'
                     ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
-                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
-                {cat}
+                <Scale className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Timbangan Curah (1 Ons–1 Ton)</span>
               </button>
-            ))}
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {posLeftView === 'SCALE'
+                ? 'Hitung ons, pon, kg, kuintal, ton, hingga nominal uang.'
+                : 'Ketuk barang atau scan barcode kemasan.'}
+            </p>
           </div>
 
-          {scanNotice && (
-            <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg px-3 py-2">
-              {scanNotice}
-            </p>
-          )}
-
-          {filteredProducts.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg">
-              Tidak ada produk yang cocok dengan filter kasir saat ini.
-            </div>
+          {posLeftView === 'SCALE' ? (
+            <ScaleCalculatorPanel
+              products={products}
+              editingItem={editingWeighedItem}
+              onCancelEdit={() => setEditingWeighedItem(null)}
+              onAddWeighedItem={handleAddWeighedItem}
+            />
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
-              {filteredProducts.map((product) => (
-                <div
-                  key={product.id}
-                  className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
-                >
-                  <div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {product.variants.map((variant) => {
-                      const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
-                      const isCriticalStock = variant.stock > 0 && variant.stock < 5;
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          disabled={variant.stock <= 0}
-                          onClick={() => addToBasket(product, variant)}
-                          className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
-                            inCartQty > 0
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
-                              : isCriticalStock
-                                ? 'bg-red-50/70 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 hover:border-red-500'
-                                : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
-                          }`}
-                        >
-                          <span className="tabular-price">
-                            {variant.label} · {formatRupiah(variant.price)}{' '}
-                            <span
-                              className={
-                                variant.stock <= 0 || isCriticalStock
-                                  ? 'text-red-700 dark:text-red-400 font-bold'
-                                  : ''
-                              }
-                            >
-                              ({variant.stock <= 0 ? 'Habis' : variant.stock})
-                            </span>
-                            {inCartQty > 0 && (
-                              <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
-                                [×{inCartQty}]
-                              </strong>
-                            )}
-                          </span>
-                          {variant.sku && (
-                            <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-                              SKU: {variant.sku}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Kasir Langsung (POS)</h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Ketuk varian barang atau scan/ketik kode SKU lalu tekan Enter.
+                  </p>
                 </div>
-              ))}
-            </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={searchPos}
+                    onChange={(e) => {
+                      setSearchPos(e.target.value);
+                      if (scanNotice) setScanNotice('');
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    placeholder="Cari nama barang atau SKU..."
+                    className="w-full sm:w-52 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap cursor-pointer"
+                  >
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Scan Kamera</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPosInStockOnly((v) => !v)}
+                    className={`px-2.5 py-2 min-h-[38px] rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      posInStockOnly
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                        : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    Stok Ada
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {STORE_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setPosCategory(cat)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                      posCategory === cat
+                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {scanNotice && (
+                <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg px-3 py-2">
+                  {scanNotice}
+                </p>
+              )}
+
+              {filteredProducts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg">
+                  Tidak ada produk yang cocok dengan filter kasir saat ini.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+                  {filteredProducts.map((product) => (
+                    <div
+                      key={product.id}
+                      className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
+                    >
+                      <div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {product.variants.map((variant) => {
+                          const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
+                          const isCriticalStock = variant.stock > 0 && variant.stock < 5;
+                          return (
+                            <button
+                              key={variant.id}
+                              type="button"
+                              disabled={variant.stock <= 0}
+                              onClick={() => addToBasket(product, variant)}
+                              className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
+                                inCartQty > 0
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
+                                  : isCriticalStock
+                                    ? 'bg-red-50/70 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 hover:border-red-500'
+                                    : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
+                              }`}
+                            >
+                              <span className="tabular-price">
+                                {variant.label} · {formatRupiah(variant.price)}{' '}
+                                <span
+                                  className={
+                                    variant.stock <= 0 || isCriticalStock
+                                      ? 'text-red-700 dark:text-red-400 font-bold'
+                                      : ''
+                                  }
+                                >
+                                  ({variant.stock <= 0 ? 'Habis' : variant.stock})
+                                </span>
+                                {inCartQty > 0 && (
+                                  <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
+                                    [×{inCartQty}]
+                                  </strong>
+                                )}
+                              </span>
+                              {variant.sku && (
+                                <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                                  SKU: {variant.sku}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -1310,7 +1482,10 @@ export function CashierPosTab({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBasket([])}
+                    onClick={() => {
+                      setBasket([]);
+                      setEditingWeighedItem(null);
+                    }}
                     className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer whitespace-nowrap"
                   >
                     Kosongkan
@@ -1324,43 +1499,87 @@ export function CashierPosTab({
                 Belum ada barang dipilih.
               </p>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg max-h-52 overflow-y-auto">
-                {basket.map((item) => (
-                  <div key={item.key} className="p-3 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{item.product.name}</p>
-                      <p className="text-zinc-500 dark:text-zinc-400">
-                        {item.variant.label} · {formatRupiah(item.variant.price)}
-                      </p>
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg max-h-56 overflow-y-auto">
+                {basket.map((item) =>
+                  item.kind === 'WEIGHT' ? (
+                    <div key={item.key} className="p-3 flex items-center justify-between gap-2 text-xs bg-emerald-50/30 dark:bg-emerald-950/20">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                          {item.weighed.productName}{' '}
+                          <span className="text-[#14532D] dark:text-emerald-400 tabular-price">
+                            · {item.weighed.weightDisplay}
+                          </span>
+                        </p>
+                        <p className="text-zinc-500 dark:text-zinc-400 tabular-price">
+                          @ {formatRupiah(item.weighed.pricePerKg)}/kg ·{' '}
+                          <strong className="text-zinc-900 dark:text-zinc-100">
+                            {formatRupiah(item.weighed.finalSubtotal)}
+                          </strong>
+                          {item.weighed.rawSubtotalBeforeRounding !== item.weighed.finalSubtotal
+                            ? ` (sblm bulat ${formatRupiah(item.weighed.rawSubtotalBeforeRounding)})`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          title="Ubah berat atau harga"
+                          aria-label={`Ubah ${item.weighed.productName}`}
+                          onClick={() => {
+                            setEditingWeighedItem({...item.weighed, editKey: item.key});
+                            setPosLeftView('SCALE');
+                          }}
+                          className="p-1.5 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${item.weighed.productName}`}
+                          onClick={() => removeBasketItem(item.key)}
+                          className="p-1.5 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => updateBasketQty(item.key, -1)}
-                        className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="font-mono font-semibold w-5 text-center tabular-price text-zinc-900 dark:text-zinc-100">
-                        {item.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateBasketQty(item.key, 1)}
-                        className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateBasketQty(item.key, -item.quantity)}
-                        className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                  ) : (
+                    <div key={item.key} className="p-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{item.product.name}</p>
+                        <p className="text-zinc-500 dark:text-zinc-400 tabular-price">
+                          {item.variant.label} · {formatRupiah(item.variant.price)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateBasketQty(item.key, -1)}
+                          className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="font-mono font-semibold w-5 text-center tabular-price text-zinc-900 dark:text-zinc-100">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateBasketQty(item.key, 1)}
+                          className="p-1 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeBasketItem(item.key)}
+                          className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
             )}
 
@@ -1710,11 +1929,25 @@ export function CashierPosTab({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs print:grid-cols-1">
             <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400 print:p-2">
               {lastPosOrder.items.map((item, idx) => (
-                <div key={idx} className="flex justify-between gap-2 tabular-price">
-                  <span>
-                    {item.productName} ({item.variantLabel}) x{item.quantity}
-                  </span>
-                  <span>{formatRupiah(item.unitPrice * item.quantity)}</span>
+                <div key={idx} className="space-y-0.5">
+                  <div className="flex justify-between gap-2 tabular-price">
+                    <span>
+                      {item.isWeighedItem
+                        ? formatWeighedItemDescription(item)
+                        : `${item.productName} (${item.variantLabel}) x${item.quantity}`}
+                    </span>
+                    <span className="shrink-0 font-medium">
+                      {formatRupiah(item.unitPrice * item.quantity)}
+                    </span>
+                  </div>
+                  {item.isWeighedItem &&
+                    item.rawSubtotalBeforeRounding !== undefined &&
+                    item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity && (
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black tabular-price">
+                        Sebelum pembulatan {formatRupiah(item.rawSubtotalBeforeRounding)} →{' '}
+                        {formatRupiah(item.unitPrice * item.quantity)}
+                      </p>
+                    )}
                 </div>
               ))}
               {(lastPosOrder.discountAmount || 0) > 0 && (
@@ -2004,7 +2237,10 @@ export function CashierPosTab({
               Riwayat Transaksi Kasir (POS)
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
-              Menampilkan {Math.min(15, filteredPosOrders.length)} dari {posOrders.length} transaksi langsung di toko.
+              Menampilkan {Math.min(15, filteredPosOrders.length)} dari {posOrders.length} transaksi langsung di toko
+              {todaySoldGrams > 0
+                ? ` · Total barang timbang hari ini: ${formatGramsSummary(todaySoldGrams).compactWeightLabel}`
+                : '.'}
             </p>
           </div>
           <input
@@ -2046,7 +2282,11 @@ export function CashierPosTab({
                     <td className="py-2.5 px-4 font-medium text-zinc-900 dark:text-zinc-100">{ord.customerName}</td>
                     <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">
                       {ord.items
-                        .map((i) => `${i.productName} (${i.variantLabel}) x${i.quantity}`)
+                        .map((i) =>
+                          i.isWeighedItem
+                            ? `${i.productName} ${i.weightDisplay || i.variantLabel}`
+                            : `${i.productName} (${i.variantLabel}) x${i.quantity}`
+                        )
                         .join(', ')}
                     </td>
                     <td className="py-2.5 px-4 text-zinc-700 dark:text-zinc-300 font-medium">{ord.paymentMethod}</td>

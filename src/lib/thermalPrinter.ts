@@ -290,6 +290,30 @@ export function buildEscPosReceiptBytes(
 
   // Line items
   for (const item of order.items) {
+    if (item.isWeighedItem) {
+      const wText = item.weightDisplay || item.variantLabel;
+      for (const nameLine of wrapText(`${item.productName}  ${wText}`, cols)) {
+        pushLine(nameLine);
+      }
+      const leftRate = item.pricePerKg
+        ? `  @ ${formatRp(item.pricePerKg)}/kg`
+        : `  ${item.quantity} item`;
+      pushLine(padLine(leftRate, formatRp(item.unitPrice * item.quantity), cols));
+      if (
+        item.rawSubtotalBeforeRounding !== undefined &&
+        item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity
+      ) {
+        pushLine(
+          padLine(
+            `  Sblm bulat ${formatRp(item.rawSubtotalBeforeRounding)}`,
+            `Jadi ${formatRp(item.unitPrice * item.quantity)}`,
+            cols
+          )
+        );
+      }
+      continue;
+    }
+
     for (const nameLine of wrapText(
       `${item.productName} (${item.variantLabel})`,
       cols
