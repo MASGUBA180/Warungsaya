@@ -219,8 +219,8 @@ export function StaffPortal({
   }, []);
 
   const loadOperationalData = useCallback(
-    async (token: string) => {
-      setOpsLoading(true);
+    async (token: string, silent = false) => {
+      if (!silent) setOpsLoading(true);
       try {
         const res = await apiFetch<{
           user: AuthUser;
@@ -273,7 +273,7 @@ export function StaffPortal({
         setSettings(data.settings || null);
         onStoreDataChanged();
       } finally {
-        setOpsLoading(false);
+        if (!silent) setOpsLoading(false);
       }
     },
     [onStoreDataChanged]
@@ -283,6 +283,25 @@ export function StaffPortal({
     if (authToken && !user) {
       loadOperationalData(authToken);
     }
+  }, [authToken, user, loadOperationalData]);
+
+  useEffect(() => {
+    if (!authToken || !user) return;
+    const timer = window.setInterval(() => {
+      loadOperationalData(authToken, true);
+    }, 20000);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        loadOperationalData(authToken, true);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, [authToken, user, loadOperationalData]);
 
   const pickDefaultTabForRole = (role: DivisionRole): OpsTab => {

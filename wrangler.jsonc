@@ -1,0 +1,11 @@
+{
+  "name": "toko-dimas-jaya",
+  "compatibility_date": "2026-01-01",
+  "build": {
+    "command": "test -x node_modules/.bin/vite || npm install --no-audit --no-fund && npm run build"
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
