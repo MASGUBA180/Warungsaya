@@ -2,7 +2,7 @@
   "name": "toko-saya",
   "compatibility_date": "2026-01-01",
   "build": {
-    "command": "test -x node_modules/.bin/vite || npm install --no-audit --no-fund && npm run build"
+    "command": "npm run build:cf"
   },
   "assets": {
     "directory": "./dist",
