@@ -68,7 +68,7 @@ export function Header({
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-200 dark:border-zinc-800 transition-colors">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 lg:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Zone 1: Brand wordmark with store icon */}
           <button
             type="button"
@@ -458,7 +458,7 @@ export function Header({
         <div
           aria-hidden="true"
           onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 top-16 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 top-14 lg:top-16 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden"
         />
       )}
     </>

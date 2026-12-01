@@ -1,8 +1,9 @@
-import {AlertTriangle, Camera, Download, Edit3, Plus, Search, Trash2, X} from 'lucide-react';
+import {AlertTriangle, Camera, Download, Edit3, Plus, Printer, Search, Tag, Trash2, X} from 'lucide-react';
 import {ChangeEvent, FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
 import {
+  CATEGORY_FALLBACK_IMAGES,
   formatRupiah,
   formatShortDate,
   ORDER_STATUS_LABELS,
@@ -44,8 +45,10 @@ export function WarehouseTab({
   onRefresh,
 }: WarehouseTabProps) {
   const [filterMode, setFilterMode] = useState<'ALL' | 'LOW' | 'EXPIRY'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<ProductCategory>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddProduct, setShowAddProduct] = useState(false);
+  const [showShelfLabels, setShowShelfLabels] = useState(false);
 
   // Add Product Form
   const [newName, setNewName] = useState('');
@@ -136,6 +139,7 @@ export function WarehouseTab({
   const expiringCount = flatVariants.filter((r) => r.isExpiring).length;
   const q = searchQuery.trim().toLowerCase();
   const visibleRows = flatVariants.filter((r) => {
+    if (categoryFilter !== 'Semua' && r.product.category !== categoryFilter) return false;
     if (filterMode === 'LOW' && !r.isLow) return false;
     if (filterMode === 'EXPIRY' && !r.isExpiring) return false;
     if (
@@ -164,6 +168,49 @@ export function WarehouseTab({
     }
     return true;
   });
+
+  const handleExportInventoryCsv = () => {
+    const header = [
+      'Kategori',
+      'Produk',
+      'Kemasan',
+      'SKU',
+      'Harga Modal',
+      'Harga Jual',
+      'Margin (Rp)',
+      'Stok',
+      'Min Stok',
+      'Kedaluwarsa',
+    ];
+    const rows = visibleRows.map(({product, variant}) => {
+      const cost = variant.costPrice ?? Math.round(variant.price * 0.85);
+      return [
+        product.category.replace(/"/g, '""'),
+        product.name.replace(/"/g, '""'),
+        variant.label.replace(/"/g, '""'),
+        variant.sku || '',
+        String(cost),
+        String(variant.price),
+        String(variant.price - cost),
+        String(variant.stock),
+        String(variant.minStock),
+        variant.expiryDate || '',
+      ];
+    });
+    const csvContent = [
+      header.join(','),
+      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+    ].join('\n');
+    const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `inventaris-stok-toko-dimas-jaya-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const handleExportMovementsCsv = () => {
     const header = ['Waktu', 'Jenis', 'Produk', 'Kemasan', 'Perubahan', 'Keterangan', 'Petugas'];
@@ -440,10 +487,23 @@ export function WarehouseTab({
     }
   };
 
+  const newPriceNum = Number(newPrice || 0);
+  const newCostNum = Number(newCostPrice || 0);
+  const newMarginRp = newPriceNum > 0 ? newPriceNum - newCostNum : 0;
+  const newMarginPct = newPriceNum > 0 ? Math.round((newMarginRp / newPriceNum) * 100) : 0;
+
+  const editVarPriceNum = Number(editVarPrice || 0);
+  const editVarCostNum = Number(editVarCost || 0);
+  const editMarginRp = editVarPriceNum > 0 ? editVarPriceNum - editVarCostNum : 0;
+  const editMarginPct =
+    editVarPriceNum > 0 ? Math.round((editMarginRp / editVarPriceNum) * 100) : 0;
+
+  const hideWhilePrintingShelf = showShelfLabels ? 'print:hidden' : '';
+
   return (
     <div className="space-y-8">
       {/* Ringkasan Valuasi Inventaris */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 lg:grid-cols-4 gap-4 ${hideWhilePrintingShelf}`}>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
           <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Varian Aktif</p>
           <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
@@ -508,7 +568,7 @@ export function WarehouseTab({
       )}
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${hideWhilePrintingShelf}`}>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -543,6 +603,18 @@ export function WarehouseTab({
           >
             Cek Kedaluwarsa ({expiringCount})
           </button>
+          <select
+            aria-label="Filter kategori gudang"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as ProductCategory)}
+            className="px-3 py-2 min-h-[38px] text-xs font-medium bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 rounded-lg"
+          >
+            {STORE_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat === 'Semua' ? 'Semua Kategori' : cat}
+              </option>
+            ))}
+          </select>
           <div className="relative">
             <Search
               className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"
@@ -554,20 +626,89 @@ export function WarehouseTab({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari produk atau SKU..."
               aria-label="Cari produk atau SKU"
-              className="pl-8 pr-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-200 dark:border-zinc-700 rounded-lg w-48 sm:w-56"
+              className="pl-8 pr-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-200 dark:border-zinc-700 rounded-lg w-44 sm:w-52"
             />
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddProduct((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>{showAddProduct ? 'Tutup Form Produk' : 'Tambah Produk Baru'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowShelfLabels((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              showShelfLabels
+                ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showShelfLabels ? 'Tutup Label Rak' : 'Label Harga Rak'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAddProduct((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>{showAddProduct ? 'Tutup Form Produk' : 'Tambah Produk Baru'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Printable Shelf Price Labels Panel */}
+      {showShelfLabels && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl p-5 space-y-4 print:border-0 print:p-0 print:bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+            <div>
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                Pratinjau Label Harga Rak Minimarket ({visibleRows.length} item)
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Sesuai filter kategori/pencarian aktif. Klik Cetak Label untuk menempel di rak etalase.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Cetak Label Rak</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 print:grid-cols-3 print:gap-2">
+            {visibleRows.map(({product, variant}) => (
+              <div
+                key={`tag-${product.id}-${variant.id}`}
+                className="border-2 border-zinc-800 dark:border-zinc-600 rounded-lg p-3 bg-white text-zinc-900 flex flex-col justify-between gap-2 print:border-black print:break-inside-avoid"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                      {product.category}
+                    </p>
+                    <p className="text-xs font-bold text-zinc-900 leading-snug line-clamp-2">
+                      {product.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-600">{variant.label}</p>
+                  </div>
+                  <span className="text-[10px] font-bold text-[#14532D] shrink-0">TDJ</span>
+                </div>
+                <div className="pt-2 border-t border-dashed border-zinc-300 flex items-end justify-between gap-2">
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    {variant.sku ? `SKU ${variant.sku}` : 'NON-SKU'}
+                  </span>
+                  <span className="font-mono text-base font-extrabold text-zinc-900 tabular-price">
+                    {formatRupiah(variant.price)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-3">
@@ -763,7 +904,19 @@ export function WarehouseTab({
             </p>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
+              {newPriceNum > 0 ? (
+                <>
+                  Estimasi Margin Laba:{' '}
+                  <strong className={newMarginRp >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                    {formatRupiah(newMarginRp)} ({newMarginPct}%)
+                  </strong>
+                </>
+              ) : (
+                'Isi harga modal dan harga jual untuk melihat estimasi margin.'
+              )}
+            </p>
             <button
               type="submit"
               disabled={savingProd}
@@ -856,6 +1009,13 @@ export function WarehouseTab({
                   className="sr-only"
                 />
               </label>
+              <button
+                type="button"
+                onClick={() => setEditProdImage(CATEGORY_FALLBACK_IMAGES[editProdCategory])}
+                className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
+              >
+                Pakai Foto Default Kategori
+              </button>
               {editProdImage && (
                 <button
                   type="button"
@@ -974,7 +1134,13 @@ export function WarehouseTab({
               />
             </div>
           </div>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
+              Margin per unit:{' '}
+              <strong className={editMarginRp >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                {formatRupiah(editMarginRp)} ({editMarginPct}%)
+              </strong>
+            </p>
             <button
               type="submit"
               className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
@@ -1216,9 +1382,22 @@ export function WarehouseTab({
       )}
 
       {/* Inventory table */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
-          <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Inventaris Barang &amp; Harga</h3>
+      <div className={`bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden ${hideWhilePrintingShelf}`}>
+        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Inventaris Barang &amp; Harga</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
+              Menampilkan {visibleRows.length} varian dari {products.length} produk di toko.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportInventoryCsv}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+            <span>Unduh Stok CSV</span>
+          </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
@@ -1227,7 +1406,7 @@ export function WarehouseTab({
                 <th className="py-3 px-4 font-medium">Produk &amp; Kemasan</th>
                 <th className="py-3 px-4 font-medium">Kategori &amp; Exp</th>
                 <th className="py-3 px-4 font-medium text-right">Modal</th>
-                <th className="py-3 px-4 font-medium text-right">Harga Jual</th>
+                <th className="py-3 px-4 font-medium text-right">Harga Jual &amp; Margin</th>
                 <th className="py-3 px-4 font-medium text-right">Stok</th>
                 <th className="py-3 px-4 font-medium text-right">Aksi Gudang</th>
               </tr>
@@ -1235,6 +1414,9 @@ export function WarehouseTab({
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {visibleRows.map(({product, variant, isLow, isExpiring}) => {
                 const variantKey = `${product.id}:${variant.id}`;
+                const unitCost = variant.costPrice ?? Math.round(variant.price * 0.85);
+                const unitMargin = variant.price - unitCost;
+                const unitMarginPct = variant.price > 0 ? Math.round((unitMargin / variant.price) * 100) : 0;
                 return (
                   <tr key={`${product.id}-${variant.id}`} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                     <td className="py-3 px-4">
@@ -1282,10 +1464,15 @@ export function WarehouseTab({
                       )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
-                      {formatRupiah(variant.costPrice ?? 0)}
+                      {formatRupiah(unitCost)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
-                      {formatRupiah(variant.price)}
+                    <td className="py-3 px-4 text-right font-mono text-xs tabular-price">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(variant.price)}
+                      </p>
+                      <p className={`text-[10px] ${unitMargin >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                        Laba +{formatRupiah(unitMargin)} ({unitMarginPct}%)
+                      </p>
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs tabular-price">
                       <span className={isLow ? 'font-bold text-amber-700 dark:text-amber-400' : 'text-zinc-900 dark:text-zinc-100'}>
@@ -1431,7 +1618,7 @@ export function WarehouseTab({
       )}
 
       {/* Stock Movement Log */}
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+      <div className={`bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden ${hideWhilePrintingShelf}`}>
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Riwayat Pergerakan Stok</h3>

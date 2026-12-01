@@ -1,15 +1,22 @@
 import {
   ArrowUpDown,
   Coffee,
+  Cookie,
   GlassWater,
+  HeartPulse,
   LayoutGrid,
+  Milk,
+  Minus,
   Package,
   PackageCheck,
   Plus,
   RotateCcw,
   Search,
   ShoppingBasket,
+  Snowflake,
+  Sparkles,
   SprayCan,
+  Sprout,
   Utensils,
   Wheat,
   X,
@@ -25,10 +32,16 @@ type CatalogSortMode = 'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC' | 'STOCK_DESC';
 const CATEGORY_ICONS: Record<ProductCategory, typeof LayoutGrid> = {
   Semua: LayoutGrid,
   Sembako: Wheat,
-  'Kopi & Gula': Coffee,
+  'Sayur & Buah': Sprout,
+  'Lauk & Frozen': Snowflake,
   'Dapur & Bumbu': Utensils,
-  Kebersihan: SprayCan,
+  'Kopi & Gula': Coffee,
+  'Snack & Roti': Cookie,
   'Galon & Minuman': GlassWater,
+  'Susu & Bayi': Milk,
+  'Perawatan Diri': Sparkles,
+  Kebersihan: SprayCan,
+  'Obat & P3K': HeartPulse,
 };
 
 interface ProductCatalogProps {
@@ -40,6 +53,8 @@ interface ProductCatalogProps {
   onSearchChange: (value: string) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product, variant: ProductVariant) => void;
+  cartQuantities?: Record<string, number>;
+  onUpdateCartQuantity?: (key: string, delta: number) => void;
 }
 
 export function ProductCatalog({
@@ -51,6 +66,8 @@ export function ProductCatalog({
   onSearchChange,
   onSelectProduct,
   onQuickAdd,
+  cartQuantities,
+  onUpdateCartQuantity,
 }: ProductCatalogProps) {
   const [sortBy, setSortBy] = useState<CatalogSortMode>('DEFAULT');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -72,14 +89,10 @@ export function ProductCatalog({
   );
 
   const categoryCounts = useMemo(() => {
-    const counts: Record<ProductCategory, number> = {
-      Semua: baseMatchingProducts.length,
-      Sembako: 0,
-      'Kopi & Gula': 0,
-      'Dapur & Bumbu': 0,
-      Kebersihan: 0,
-      'Galon & Minuman': 0,
-    };
+    const counts = Object.fromEntries(
+      STORE_CATEGORIES.map((c) => [c, 0])
+    ) as Record<ProductCategory, number>;
+    counts.Semua = baseMatchingProducts.length;
     for (const product of baseMatchingProducts) {
       counts[product.category] = (counts[product.category] || 0) + 1;
     }
@@ -126,7 +139,7 @@ export function ProductCatalog({
               <span>Katalog Toko Dimas Jaya · Stok &amp; Harga Real-Time</span>
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1 [text-wrap:balance]">
-              Daftar Kebutuhan Pokok &amp; Rumah Tangga
+              Daftar Kebutuhan Pokok, Sayur Segar &amp; Minimarket
             </h2>
           </div>
 
@@ -139,7 +152,7 @@ export function ProductCatalog({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari beras, minyak, kopi, galon..."
+              placeholder="Cari beras, sayur, susu, gas LPG, obat..."
               aria-label="Cari produk di katalog"
               className="w-full min-h-[42px] pl-10 pr-9 py-2 text-sm bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
             />
@@ -158,11 +171,11 @@ export function ProductCatalog({
 
         {/* Category segmented controls + Sort & Stock Filter */}
         <div className="mt-6 space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
             <div
               role="tablist"
               aria-label="Filter kategori produk"
-              className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+              className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 sm:pb-0 sm:flex-wrap"
             >
               {STORE_CATEGORIES.map((category) => {
                 const active = selectedCategory === category;
@@ -335,6 +348,8 @@ export function ProductCatalog({
                 const defaultVariant =
                   product.variants.find((v) => v.stock > 0) ?? product.variants[0];
                 const isOutOfStock = !defaultVariant || defaultVariant.stock <= 0;
+                const cartKey = defaultVariant ? `${product.id}__${defaultVariant.id}` : '';
+                const inCartQty = cartKey ? (cartQuantities?.[cartKey] || 0) : 0;
 
                 return (
                   <motion.article
@@ -405,16 +420,41 @@ export function ProductCatalog({
                         </p>
                       </div>
 
-                      <motion.button
-                        type="button"
-                        whileTap={{scale: 0.95}}
-                        disabled={isOutOfStock}
-                        onClick={() => onQuickAdd(product, defaultVariant)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-semibold hover:bg-[#14532D] dark:hover:bg-emerald-700 hover:text-white hover:border-[#14532D] dark:hover:border-emerald-700 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{isOutOfStock ? 'Habis' : 'Tambah'}</span>
-                      </motion.button>
+                      {inCartQty > 0 && onUpdateCartQuantity ? (
+                        <div className="inline-flex items-center border border-[#14532D] dark:border-emerald-600 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/50 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateCartQuantity(cartKey, -1)}
+                            aria-label={`Kurangi ${product.name}`}
+                            className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-l-lg cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2.5 text-xs font-bold text-[#14532D] dark:text-emerald-300 tabular-price">
+                            {inCartQty}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={inCartQty >= defaultVariant.stock}
+                            onClick={() => onUpdateCartQuantity(cartKey, 1)}
+                            aria-label={`Tambah ${product.name}`}
+                            className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-40 rounded-r-lg cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <motion.button
+                          type="button"
+                          whileTap={{scale: 0.95}}
+                          disabled={isOutOfStock}
+                          onClick={() => onQuickAdd(product, defaultVariant)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-semibold hover:bg-[#14532D] dark:hover:bg-emerald-700 hover:text-white hover:border-[#14532D] dark:hover:border-emerald-700 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{isOutOfStock ? 'Habis' : 'Tambah'}</span>
+                        </motion.button>
+                      )}
                     </div>
                   </motion.article>
                 );

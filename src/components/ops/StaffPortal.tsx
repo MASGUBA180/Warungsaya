@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Store,
   Sun,
+  UserCircle2,
   UserCog,
   Wallet,
   X,
@@ -27,6 +28,7 @@ import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
 import {
+  formatRupiah,
   ROLE_HIERARCHY_LEVEL,
   ROLE_LABELS,
   ROLE_SCOPE_DESCRIPTIONS,
@@ -179,8 +181,9 @@ export function StaffPortal({
   const [stockNotifOpen, setStockNotifOpen] = useState(false);
   const [dismissedStockSignature, setDismissedStockSignature] = useState<string | null>(null);
 
-  // Self-service password change modal & mobile sidebar drawer state
+  // Self-service password change modal, user profile modal & mobile sidebar drawer state
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePassModal, setShowChangePassModal] = useState(false);
   const [currentPassInput, setCurrentPassInput] = useState('');
   const [newPassInput, setNewPassInput] = useState('');
@@ -191,15 +194,16 @@ export function StaffPortal({
   const [savingPassChange, setSavingPassChange] = useState(false);
 
   useEffect(() => {
-    if (!mobileSidebarOpen) return;
+    if (!mobileSidebarOpen && !showProfileModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMobileSidebarOpen(false);
+        setShowProfileModal(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileSidebarOpen]);
+  }, [mobileSidebarOpen, showProfileModal]);
 
   useEffect(() => {
     apiFetch<{ownerClaimed: boolean; envPasscodeActive: boolean}>('/api/auth/status')
@@ -787,23 +791,32 @@ export function StaffPortal({
           </nav>
         </div>
 
-        <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
-          <div className="flex items-start gap-2.5 text-xs">
-            <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0 mt-0.5">
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+        <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowProfileModal(true)}
+            className="w-full text-left flex items-start gap-2.5 p-2 -mx-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors cursor-pointer"
+          >
+            <span className="w-9 h-9 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center shrink-0 mt-0.5">
+              {user.displayName
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || '')
+                .join('') || 'ST'}
             </span>
-            <div className="min-w-0">
-              <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {user.displayName}
               </p>
-              <p className="text-zinc-700 dark:text-zinc-300 mt-0.5 truncate">
+              <p className="text-[11px] text-zinc-700 dark:text-zinc-300 mt-0.5 truncate">
                 {ROLE_LABELS[user.role]}
               </p>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
-                {ROLE_HIERARCHY_LEVEL[user.role]}
+              <p className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400 mt-0.5">
+                Profil &amp; Kinerja Akun →
               </p>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={handleOpenChangePass}
@@ -861,19 +874,36 @@ export function StaffPortal({
                 </button>
               </div>
 
-              <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/40 flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                    {user.displayName}
-                  </p>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
-                    {ROLE_LABELS[user.role]} · {ROLE_HIERARCHY_LEVEL[user.role]}
-                  </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
+                  setShowProfileModal(true);
+                }}
+                className="w-full text-left px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/40 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 flex items-center justify-between gap-2.5 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center shrink-0">
+                    {user.displayName
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w) => w[0]?.toUpperCase() || '')
+                      .join('') || 'ST'}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      {user.displayName}
+                    </p>
+                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+                      {ROLE_LABELS[user.role]} · {ROLE_HIERARCHY_LEVEL[user.role]}
+                    </p>
+                  </div>
                 </div>
-              </div>
+                <span className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400 shrink-0">
+                  Profil →
+                </span>
+              </button>
 
               <nav aria-label="Daftar divisi mobile" className="p-3 space-y-1">
                 <p className="px-2 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-zinc-400 dark:text-zinc-500">
@@ -1021,6 +1051,16 @@ export function StaffPortal({
                 onOpenSupplier={() => handleSelectOpsTab('pemasok')}
               />
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(true)}
+              aria-label="Buka profil akun saya"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+            >
+              <UserCircle2 className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+              <span>Profil Saya</span>
+            </button>
 
             <button
               type="button"
@@ -1233,6 +1273,289 @@ export function StaffPortal({
           )}
         </main>
       </div>
+
+      {showProfileModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profil dan kinerja akun pengguna"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4"
+        >
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-11 h-11 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center shrink-0">
+                  {user.displayName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('') || 'ST'}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                    {user.displayName}
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                    @{user.username} · {ROLE_LABELS[user.role]}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                aria-label="Tutup profil akun"
+                className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-zinc-500 dark:text-zinc-400">Tingkat Wewenang</span>
+                  <span className="font-semibold text-[#14532D] dark:text-emerald-400">
+                    {ROLE_HIERARCHY_LEVEL[user.role]}
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  {ROLE_SCOPE_DESCRIPTIONS[user.role]}
+                </p>
+              </div>
+
+              {(() => {
+                const nameLower = user.displayName.trim().toLowerCase();
+                const handledOrders = orders.filter(
+                  (o) =>
+                    o.status !== 'DIBATALKAN' &&
+                    (o.handledBy || '').trim().toLowerCase() === nameLower
+                );
+                const handledOmzet = handledOrders.reduce((s, o) => s + o.total, 0);
+                const handledProfit = handledOrders.reduce((sum, ord) => {
+                  const hpp = ord.items.reduce(
+                    (iSum, item) =>
+                      iSum +
+                      (item.costPrice > 0 ? item.costPrice : Math.round(item.unitPrice * 0.85)) *
+                        item.quantity,
+                    0
+                  );
+                  const goodsRev = ord.items.reduce(
+                    (iSum, item) => iSum + item.unitPrice * item.quantity,
+                    0
+                  );
+                  return sum + (goodsRev - hpp - (ord.discountAmount || 0));
+                }, 0);
+
+                const courierOrders = orders.filter(
+                  (o) =>
+                    o.status !== 'DIBATALKAN' &&
+                    ((o.assignedCourierId && o.assignedCourierId === user.id) ||
+                      (o.assignedCourierName || o.courierName || '').trim().toLowerCase() ===
+                        nameLower)
+                );
+                const courierCompleted = courierOrders.filter((o) => o.status === 'SELESAI');
+                const courierDeliveredValue = courierCompleted.reduce((s, o) => s + o.total, 0);
+
+                const supplierOwned = supplierDeliveries.filter(
+                  (d) =>
+                    d.supplierId === user.id || d.supplierName.trim().toLowerCase() === nameLower
+                );
+                const myMovements = stockMovements.filter(
+                  (m) => m.actorName.trim().toLowerCase() === nameLower
+                );
+                const myLedgerEntries = ledger.filter(
+                  (l) => l.actorName.trim().toLowerCase() === nameLower
+                );
+
+                return (
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                      Ringkasan Kinerja &amp; Profit Akun Anda
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {user.role === 'KURIR' ? (
+                        <>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Antaran Selesai
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {courierCompleted.length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Sedang Diantar
+                            </p>
+                            <p className="text-base font-bold tabular-price text-amber-700 dark:text-amber-400 mt-0.5">
+                              {courierOrders.filter((o) => o.status === 'DIANTAR').length}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Nilai Terkirim
+                            </p>
+                            <p className="text-base font-bold tabular-price text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              {formatRupiah(courierDeliveredValue)}
+                            </p>
+                          </div>
+                        </>
+                      ) : user.role === 'PEMASOK' ? (
+                        <>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Kiriman Diterima
+                            </p>
+                            <p className="text-base font-bold tabular-price text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              {supplierOwned.filter((d) => d.status === 'DITERIMA').length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Menunggu Terima
+                            </p>
+                            <p className="text-base font-bold tabular-price text-amber-700 dark:text-amber-400 mt-0.5">
+                              {supplierOwned.filter((d) => d.status === 'MENUNGGU_TERIMA').length}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Nilai Suplai Lunas
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {formatRupiah(
+                                supplierOwned
+                                  .filter((d) => d.paymentStatus !== 'TEMPO')
+                                  .reduce((s, d) => s + d.unitCost * d.quantity, 0)
+                              )}
+                            </p>
+                          </div>
+                        </>
+                      ) : user.role === 'GUDANG' ? (
+                        <>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Mutasi Stok Anda
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {myMovements.length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Peringatan Stok
+                            </p>
+                            <p className="text-base font-bold tabular-price text-amber-700 dark:text-amber-400 mt-0.5">
+                              {stockAlerts.length}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Suplai Masuk
+                            </p>
+                            <p className="text-base font-bold tabular-price text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              {pendingSupplierBadge} Antri
+                            </p>
+                          </div>
+                        </>
+                      ) : user.role === 'KEUANGAN' ? (
+                        <>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Jurnal Kas Anda
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {myLedgerEntries.length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Saldo Kas Toko
+                            </p>
+                            <p className="text-base font-bold tabular-price text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              {formatRupiah(overview?.netCash || 0)}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Total Piutang Bon
+                            </p>
+                            <p className="text-base font-bold tabular-price text-amber-700 dark:text-amber-400 mt-0.5">
+                              {formatRupiah(overview?.totalKasbonOutstanding || 0)}
+                            </p>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Transaksi Ditangani
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {handledOrders.length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Omzet Akun Anda
+                            </p>
+                            <p className="text-base font-bold tabular-price text-zinc-900 dark:text-zinc-100 mt-0.5">
+                              {formatRupiah(handledOmzet)}
+                            </p>
+                          </div>
+                          <div className="col-span-2 sm:col-span-1 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Kontribusi Profit
+                            </p>
+                            <p className="text-base font-bold tabular-price text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              {formatRupiah(handledProfit)}
+                            </p>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProfileModal(false);
+                    handleOpenChangePass();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Ganti Kata Sandi</span>
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileModal(false);
+                      handleLogout();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/70 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Keluar Akun</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileModal(false)}
+                    className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showChangePassModal && (
         <div

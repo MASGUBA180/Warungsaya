@@ -17,6 +17,7 @@ import {
   formatShortDate,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
+  STORE_CATEGORIES,
 } from '../../lib/storeData';
 import type {
   CashierShift,
@@ -26,6 +27,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   Product,
+  ProductCategory,
   ProductVariant,
   PublicStaffProfile,
 } from '../../types/store';
@@ -109,6 +111,8 @@ export function CashierPosTab({
   const openShift = shifts.find((s) => s.status === 'TERBUKA') || null;
 
   const [searchPos, setSearchPos] = useState('');
+  const [posCategory, setPosCategory] = useState<ProductCategory>('Semua');
+  const [posInStockOnly, setPosInStockOnly] = useState(false);
   const [scanNotice, setScanNotice] = useState('');
   const [basket, setBasket] = useState<PosBasketItem[]>([]);
   const [customerName, setCustomerName] = useState('Pembeli Toko');
@@ -162,6 +166,8 @@ export function CashierPosTab({
   const [assigningCourierId, setAssigningCourierId] = useState<string | null>(null);
 
   const filteredProducts = products.filter((p) => {
+    if (posCategory !== 'Semua' && p.category !== posCategory) return false;
+    if (posInStockOnly && !p.variants.some((v) => v.stock > 0)) return false;
     const q = searchPos.trim().toLowerCase();
     return (
       q === '' ||
@@ -170,6 +176,8 @@ export function CashierPosTab({
       p.variants.some((v) => (v.sku || '').toLowerCase().includes(q))
     );
   });
+
+  const basketQtyMap = new Map(basket.map((i) => [i.key, i.quantity]));
 
   const addToBasket = (product: Product, variant: ProductVariant) => {
     if (variant.stock <= 0) return;
@@ -661,17 +669,47 @@ export function CashierPosTab({
                 Ketuk varian barang atau scan/ketik kode SKU lalu tekan Enter.
               </p>
             </div>
-            <input
-              type="search"
-              value={searchPos}
-              onChange={(e) => {
-                setSearchPos(e.target.value);
-                if (scanNotice) setScanNotice('');
-              }}
-              onKeyDown={handleSearchKeyDown}
-              placeholder="Cari nama barang atau SKU..."
-              className="w-full sm:w-64 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={searchPos}
+                onChange={(e) => {
+                  setSearchPos(e.target.value);
+                  if (scanNotice) setScanNotice('');
+                }}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Cari nama barang atau SKU..."
+                className="w-full sm:w-56 px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => setPosInStockOnly((v) => !v)}
+                className={`px-2.5 py-2 min-h-[38px] rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  posInStockOnly
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                    : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300'
+                }`}
+              >
+                Stok Ada
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {STORE_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setPosCategory(cat)}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  posCategory === cat
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
 
           {scanNotice && (
@@ -680,39 +718,57 @@ export function CashierPosTab({
             </p>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
-            {filteredProducts.map((product) => (
-              <div
-                key={product.id}
-                className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
-              >
-                <div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
+          {filteredProducts.length === 0 ? (
+            <div className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg">
+              Tidak ada produk yang cocok dengan filter kasir saat ini.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+              {filteredProducts.map((product) => (
+                <div
+                  key={product.id}
+                  className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
+                >
+                  <div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {product.variants.map((variant) => {
+                      const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          disabled={variant.stock <= 0}
+                          onClick={() => addToBasket(product, variant)}
+                          className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
+                            inCartQty > 0
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
+                              : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
+                          }`}
+                        >
+                          <span className="tabular-price">
+                            {variant.label} · {formatRupiah(variant.price)} ({variant.stock})
+                            {inCartQty > 0 && (
+                              <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
+                                [×{inCartQty}]
+                              </strong>
+                            )}
+                          </span>
+                          {variant.sku && (
+                            <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                              SKU: {variant.sku}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {product.variants.map((variant) => (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      disabled={variant.stock <= 0}
-                      onClick={() => addToBasket(product, variant)}
-                      className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400 disabled:opacity-40 cursor-pointer text-left"
-                    >
-                      <span>
-                        {variant.label} · {formatRupiah(variant.price)} ({variant.stock})
-                      </span>
-                      {variant.sku && (
-                        <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-                          SKU: {variant.sku}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* POS Checkout Ticket */}
@@ -724,14 +780,23 @@ export function CashierPosTab({
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Struk Transaksi Toko</h3>
               {basket.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleHoldReceipt}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
-                >
-                  <PauseCircle className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
-                  <span>Tahan Struk</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleHoldReceipt}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                    <span>Tahan Struk</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBasket([])}
+                    className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer whitespace-nowrap"
+                  >
+                    Kosongkan
+                  </button>
+                </div>
               )}
             </div>
 
@@ -882,7 +947,7 @@ export function CashierPosTab({
                   >
                     Uang Pas
                   </button>
-                  {[20000, 50000, 100000, 200000].map((nom) => (
+                  {[10000, 20000, 50000, 100000, 200000].map((nom) => (
                     <button
                       key={nom}
                       type="button"
@@ -1069,8 +1134,19 @@ export function CashierPosTab({
             </div>
           </div>
 
+          <div className="hidden print:block text-center border-b border-dashed border-zinc-400 pb-2 text-[11px] leading-snug text-black">
+            <p className="font-bold text-xs tracking-wide">TOKO DIMAS JAYA</p>
+            <p>Gang Makam, Gunung Batin Udik, Lampung Tengah</p>
+            <p className="mt-1 font-mono">
+              #{lastPosOrder.orderNumber} · {formatShortDate(lastPosOrder.createdAt)}
+            </p>
+            <p>
+              Kasir: {lastPosOrder.handledBy || 'Kasir Toko'} · Pembeli: {lastPosOrder.customerName}
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs print:grid-cols-1">
-            <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400">
+            <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400 print:p-2">
               {lastPosOrder.items.map((item, idx) => (
                 <div key={idx} className="flex justify-between gap-2 tabular-price">
                   <span>
@@ -1080,13 +1156,19 @@ export function CashierPosTab({
                 </div>
               ))}
               {(lastPosOrder.discountAmount || 0) > 0 && (
-                <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
-                  <span>Diskon</span>
-                  <span>- {formatRupiah(lastPosOrder.discountAmount || 0)}</span>
-                </div>
+                <>
+                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black pt-1 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400 tabular-price">
+                    <span>Subtotal</span>
+                    <span>{formatRupiah(lastPosOrder.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
+                    <span>Diskon</span>
+                    <span>- {formatRupiah(lastPosOrder.discountAmount || 0)}</span>
+                  </div>
+                </>
               )}
               <div className="flex justify-between gap-2 font-bold text-zinc-900 dark:text-zinc-100 print:text-black pt-2 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400 tabular-price">
-                <span>Total Dibayar</span>
+                <span>Total Dibayar ({lastPosOrder.paymentMethod})</span>
                 <span>{formatRupiah(lastPosOrder.total)}</span>
               </div>
               {lastPosOrder.cashPaid !== undefined && (
@@ -1101,6 +1183,9 @@ export function CashierPosTab({
                   </div>
                 </>
               )}
+              <p className="hidden print:block text-center text-[10px] pt-2 border-t border-dashed border-zinc-400 text-black">
+                Terima kasih telah berbelanja di Toko Dimas Jaya. Simpan struk ini untuk layanan retur.
+              </p>
             </div>
 
             {lastPosOrder.qris && (

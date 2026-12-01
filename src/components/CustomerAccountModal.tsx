@@ -119,6 +119,8 @@ export function CustomerAccountModal({
   );
   const [profileGpsNotice, setProfileGpsNotice] = useState('');
   const [profileSaved, setProfileSaved] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [currentPasscode, setCurrentPasscode] = useState('');
   const [newPasscode, setNewPasscode] = useState('');
   const [passMessage, setPassMessage] = useState('');
@@ -250,6 +252,51 @@ export function CustomerAccountModal({
       .reduce((sum, o) => sum + o.total, 0);
     return {activeCount, completedCount, cancelledCount, totalSpent};
   }, [orders]);
+
+  const totalActiveKasbon = useMemo(
+    () => kasbonList.reduce((sum, k) => sum + Math.max(0, k.amountDue - k.totalPaid), 0),
+    [kasbonList]
+  );
+
+  const frequentItems = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        item: Order['items'][number];
+        timesOrdered: number;
+        totalQty: number;
+      }
+    >();
+    for (const ord of orders) {
+      if (ord.status === 'DIBATALKAN') continue;
+      for (const item of ord.items) {
+        const key = `${item.productId}__${item.variantId}`;
+        const existing = map.get(key);
+        if (existing) {
+          existing.timesOrdered += 1;
+          existing.totalQty += item.quantity;
+        } else {
+          map.set(key, {
+            key,
+            item: {...item, quantity: 1},
+            timesOrdered: 1,
+            totalQty: item.quantity,
+          });
+        }
+      }
+    }
+    return Array.from(map.values())
+      .sort((a, b) => b.timesOrdered - a.timesOrdered || b.totalQty - a.totalQty)
+      .slice(0, 4);
+  }, [orders]);
+
+  const customerInitials = useMemo(() => {
+    if (!customer?.name) return 'P';
+    const parts = customer.name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+  }, [customer?.name]);
 
   const filteredOrders = useMemo(() => {
     const query = orderSearch.trim().toLowerCase();
@@ -437,21 +484,34 @@ export function CustomerAccountModal({
     e.preventDefault();
     if (!customerToken) return;
     setProfileSaved('');
-    const res = await apiFetch<{customer?: CustomerProfile}>('/api/customer/profile', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${customerToken}`,
-      },
-      body: JSON.stringify({
-        name: editName.trim(),
-        defaultAddress: editAddr.trim(),
-        savedCoords: editSavedCoords,
-      }),
-    });
-    if (res.ok && res.data.customer) {
-      onAuthenticated(customerToken, res.data.customer);
-      setProfileSaved('Profil, alamat & pin lokasi tersimpan.');
+    setProfileError('');
+    setSavingProfile(true);
+    try {
+      const res = await apiFetch<{customer?: CustomerProfile; error?: string}>(
+        '/api/customer/profile',
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${customerToken}`,
+          },
+          body: JSON.stringify({
+            name: editName.trim(),
+            defaultAddress: editAddr.trim(),
+            savedCoords: editSavedCoords,
+          }),
+        }
+      );
+      if (res.ok && res.data.customer) {
+        onAuthenticated(customerToken, res.data.customer);
+        setProfileSaved('Profil, alamat & pin lokasi berhasil disimpan.');
+      } else {
+        setProfileError(res.data.error || 'Gagal menyimpan profil pelanggan.');
+      }
+    } catch {
+      setProfileError('Tidak dapat terhubung ke server saat menyimpan profil.');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -494,18 +554,18 @@ export function CustomerAccountModal({
         className="bg-white dark:bg-zinc-950 w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#F3F4F2] dark:bg-emerald-500/15 flex items-center justify-center text-[#14532D] dark:text-emerald-400 shrink-0">
-              <User className="w-4 h-4" aria-hidden="true" />
+        <div className="px-5 sm:px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0 bg-zinc-50/70 dark:bg-zinc-900/70">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white flex items-center justify-center font-display text-sm font-bold shrink-0">
+              {customer ? customerInitials : <User className="w-4 h-4" aria-hidden="true" />}
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                {customer ? `Halo, ${customer.name}` : 'Akun Pelanggan Warga'}
+              <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                {customer ? customer.name : 'Akun Pelanggan Warga'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                 {customer
-                  ? `${customer.phone} · Riwayat pesanan otomatis tersimpan`
+                  ? `${customer.phone} · ${customer.defaultAddress}`
                   : 'Masuk untuk melihat riwayat belanja tanpa mengetik ulang kode pesanan'}
               </p>
             </div>
@@ -515,7 +575,7 @@ export function CustomerAccountModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup akun pelanggan"
-            className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+            className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -730,7 +790,7 @@ export function CustomerAccountModal({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
               {activeTab === 'orders' && (
                 <section aria-labelledby="order-history-heading" className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -740,10 +800,10 @@ export function CustomerAccountModal({
                         className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2"
                       >
                         <Package className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                        <span>Riwayat Pesanan</span>
+                        <span>Ringkasan &amp; Riwayat Belanja</span>
                       </h3>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        Daftar pesanan sebelumnya yang tersimpan untuk nomor {customer.phone}.
+                        Terhubung ke nomor {customer.phone}. Klik Pesan Lagi untuk belanja cepat.
                       </p>
                     </div>
                   </div>
@@ -757,25 +817,77 @@ export function CustomerAccountModal({
                     />
                   )}
 
-                  {orders.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2.5">
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Total Pesanan</p>
-                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
-                          {orders.length} kali
+                  {(orders.length > 0 || totalActiveKasbon > 0) && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Total Belanja</p>
+                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5 truncate">
+                          {formatRupiah(orderSummary.totalSpent)}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Selesai</p>
+                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
+                          {orderSummary.completedCount} dari {orders.length}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5">
                         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Dalam Proses</p>
                         <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-0.5">
                           {orderSummary.activeCount} aktif
                         </p>
                       </div>
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2.5">
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Total Belanja</p>
-                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5 truncate">
-                          {formatRupiah(orderSummary.totalSpent)}
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3.5 py-2.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Sisa Kasbon</p>
+                        <p
+                          className={`text-sm font-bold tabular-price mt-0.5 truncate ${
+                            totalActiveKasbon > 0
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-zinc-900 dark:text-zinc-100'
+                          }`}
+                        >
+                          {formatRupiah(totalActiveKasbon)}
                         </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {frequentItems.length > 0 && (
+                    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/80 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Barang Langganan Anda (Pesan Cepat 1-Klik)
+                        </p>
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Berdasarkan riwayat belanja
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {frequentItems.map((entry) => (
+                          <div
+                            key={entry.key}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                                {entry.item.productName}
+                              </p>
+                              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-price">
+                                {entry.item.variantLabel} · {formatRupiah(entry.item.unitPrice)} · {entry.timesOrdered}× beli
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onReorderItems([entry.item]);
+                                onClose();
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-[11px] font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              + Pesan
+                            </button>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -1347,150 +1459,226 @@ export function CustomerAccountModal({
               )}
 
               {activeTab === 'profile' && (
-                <div className="space-y-6 max-w-md">
-                  <form onSubmit={handleSaveProfile} className="space-y-4">
-                    <div>
-                      <label htmlFor="prof-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Nomor HP / WhatsApp Terdaftar
-                      </label>
-                      <input
-                        id="prof-phone"
-                        type="text"
-                        disabled
-                        value={customer.phone}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 rounded-lg"
-                      />
+                <div className="space-y-5">
+                  {/* Account Identity Strip */}
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                        {customerInitials}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                          {customer.name}
+                        </p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono truncate">
+                          {customer.phone} · Bergabung {formatShortDate(customer.createdAt)}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <label htmlFor="prof-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Nama Pemesan
-                      </label>
-                      <input
-                        id="prof-name"
-                        type="text"
-                        required
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="prof-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Alamat Pengantaran Utama (Otomatis Terisi Saat Checkout)
-                      </label>
-                      <input
-                        id="prof-addr"
-                        type="text"
-                        required
-                        value={editAddr}
-                        onChange={(e) => setEditAddr(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                      />
-                    </div>
-                    <div className="space-y-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3">
-                      <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
-                        Pin Lokasi GPS Rumah (Opsional, otomatis ikut saat pesan COD)
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleCaptureProfileGps}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
-                        >
-                          <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" />
-                          <span>
-                            {editSavedCoords ? 'Perbarui Pin GPS Rumah' : 'Simpan Pin GPS Saat Ini'}
-                          </span>
-                        </button>
-                        {editSavedCoords && (
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                    >
+                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Keluar Akun</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                    {/* Left: Profile & Delivery Pin */}
+                    <form
+                      onSubmit={handleSaveProfile}
+                      className="md:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-4"
+                    >
+                      <div>
+                        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                          Data Diri &amp; Alamat Pengantaran
+                        </h3>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                          Otomatis terisi saat Anda checkout belanja atau antar kurir.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label htmlFor="prof-phone" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Nomor HP / WhatsApp Terdaftar
+                        </label>
+                        <input
+                          id="prof-phone"
+                          type="text"
+                          disabled
+                          value={customer.phone}
+                          className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="prof-name" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Nama Lengkap Pemesan
+                        </label>
+                        <input
+                          id="prof-name"
+                          type="text"
+                          required
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="prof-addr" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Alamat / Patokan Gang Utama
+                        </label>
+                        <textarea
+                          id="prof-addr"
+                          rows={2}
+                          required
+                          value={editAddr}
+                          onChange={(e) => setEditAddr(e.target.value)}
+                          className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div className="space-y-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                            Pin Lokasi GPS Rumah
+                          </p>
+                          {editSavedCoords && (
+                            <span className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
+                              {editSavedCoords.lat.toFixed(4)}, {editSavedCoords.lng.toFixed(4)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Opsional — memudahkan kurir menemukan rumah Anda saat pesan COD.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditSavedCoords(null);
-                              setProfileGpsNotice('Pin lokasi akan dihapus setelah klik Simpan.');
-                            }}
-                            className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                            onClick={handleCaptureProfileGps}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
                           >
-                            Hapus Pin
+                            <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" />
+                            <span>
+                              {editSavedCoords ? 'Perbarui Pin GPS' : 'Simpan Pin GPS Saat Ini'}
+                            </span>
                           </button>
+                          {editSavedCoords && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditSavedCoords(null);
+                                setProfileGpsNotice('Pin lokasi akan dihapus setelah klik Simpan.');
+                              }}
+                              className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
+                            >
+                              Hapus Pin
+                            </button>
+                          )}
+                        </div>
+                        {profileGpsNotice && (
+                          <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                            {profileGpsNotice}
+                          </p>
                         )}
                       </div>
-                      {editSavedCoords && (
-                        <p className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
-                          Tersimpan: {editSavedCoords.lat.toFixed(4)}, {editSavedCoords.lng.toFixed(4)}
-                        </p>
-                      )}
-                      {profileGpsNotice && (
-                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                          {profileGpsNotice}
-                        </p>
-                      )}
-                    </div>
-                    {profileSaved && (
-                      <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
-                        {profileSaved}
-                      </p>
-                    )}
-                    <button
-                      type="submit"
-                      className="px-4 py-2.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
-                    >
-                      Simpan Profil &amp; Alamat
-                    </button>
-                  </form>
 
-                  <form
-                    onSubmit={handleChangePassword}
-                    className="pt-5 border-t border-zinc-200 dark:border-zinc-800 space-y-3"
-                  >
-                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                      Ubah Kata Sandi Akun
-                    </h3>
-                    <div>
-                      <label htmlFor="cur-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Kata Sandi Saat Ini
-                      </label>
-                      <input
-                        id="cur-pass"
-                        type="password"
-                        required
-                        value={currentPasscode}
-                        onChange={(e) => setCurrentPasscode(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                      />
+                      {profileError && (
+                        <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
+                          {profileError}
+                        </p>
+                      )}
+                      {profileSaved && (
+                        <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
+                          {profileSaved}
+                        </p>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={savingProfile}
+                        className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                      >
+                        {savingProfile ? 'Menyimpan...' : 'Simpan Profil & Alamat'}
+                      </button>
+                    </form>
+
+                    {/* Right: Security & Notifications */}
+                    <div className="md:col-span-5 space-y-4">
+                      <form
+                        onSubmit={handleChangePassword}
+                        className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-3.5"
+                      >
+                        <div>
+                          <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                            Keamanan Kata Sandi
+                          </h3>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Ganti kata sandi secara berkala untuk menjaga akun belanja Anda.
+                          </p>
+                        </div>
+
+                        <div>
+                          <label htmlFor="cur-pass" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                            Kata Sandi Saat Ini
+                          </label>
+                          <input
+                            id="cur-pass"
+                            type="password"
+                            required
+                            value={currentPasscode}
+                            onChange={(e) => setCurrentPasscode(e.target.value)}
+                            className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="new-pass" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                            Kata Sandi Baru (Min. 6 karakter)
+                          </label>
+                          <input
+                            id="new-pass"
+                            type="password"
+                            required
+                            minLength={6}
+                            value={newPasscode}
+                            onChange={(e) => setNewPasscode(e.target.value)}
+                            className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                        </div>
+
+                        {passError && (
+                          <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
+                            {passError}
+                          </p>
+                        )}
+                        {passMessage && (
+                          <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
+                            {passMessage}
+                          </p>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={savingPass}
+                          className="w-full px-4 py-2.5 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-700 disabled:opacity-60 cursor-pointer"
+                        >
+                          {savingPass ? 'Menyimpan...' : 'Perbarui Kata Sandi'}
+                        </button>
+                      </form>
+
+                      {notificationPermission !== undefined && onRequestNotificationPermission && (
+                        <OrderNotificationOptIn
+                          compact
+                          permission={notificationPermission}
+                          onRequestPermission={onRequestNotificationPermission}
+                          onSendTest={onSendTestNotification}
+                        />
+                      )}
                     </div>
-                    <div>
-                      <label htmlFor="new-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Kata Sandi Baru (Min. 6 karakter)
-                      </label>
-                      <input
-                        id="new-pass"
-                        type="password"
-                        required
-                        minLength={6}
-                        value={newPasscode}
-                        onChange={(e) => setNewPasscode(e.target.value)}
-                        className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                      />
-                    </div>
-                    {passError && (
-                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
-                        {passError}
-                      </p>
-                    )}
-                    {passMessage && (
-                      <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-2.5">
-                        {passMessage}
-                      </p>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={savingPass}
-                      className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 text-xs font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-700 disabled:opacity-60 cursor-pointer"
-                    >
-                      {savingPass ? 'Menyimpan...' : 'Perbarui Kata Sandi'}
-                    </button>
-                  </form>
+                  </div>
                 </div>
               )}
             </div>

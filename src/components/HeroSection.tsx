@@ -1,29 +1,66 @@
 import {
   ArrowRight,
+  Coffee,
+  GlassWater,
+  HeartPulse,
   MapPin,
+  Milk,
   PackageCheck,
+  Search,
   ShieldCheck,
+  Snowflake,
+  Sprout,
   Truck,
+  Utensils,
   Wallet,
+  Wheat,
 } from 'lucide-react';
+import {FormEvent, useState} from 'react';
 import {STORE_HIGHLIGHTS} from '../lib/storeData';
-import type {StoreSettings} from '../types/store';
+import type {ProductCategory, StoreSettings} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
 const HIGHLIGHT_ICONS = [PackageCheck, Truck, Wallet, ShieldCheck];
 
+const HERO_QUICK_CATEGORIES: {
+  category: Exclude<ProductCategory, 'Semua'>;
+  subtitle: string;
+  icon: typeof Wheat;
+}[] = [
+  {category: 'Sayur & Buah', subtitle: 'Segar tiap pagi', icon: Sprout},
+  {category: 'Sembako', subtitle: 'Beras, minyak, telur', icon: Wheat},
+  {category: 'Lauk & Frozen', subtitle: 'Tahu, tempe, sosis', icon: Snowflake},
+  {category: 'Dapur & Bumbu', subtitle: 'Mie, kecap, bawang', icon: Utensils},
+  {category: 'Kopi & Gula', subtitle: 'Robusta & gula pasir', icon: Coffee},
+  {category: 'Galon & Minuman', subtitle: 'Air galon & gas LPG', icon: GlassWater},
+  {category: 'Susu & Bayi', subtitle: 'UHT, susu & popok', icon: Milk},
+  {category: 'Obat & P3K', subtitle: 'Tolak angin & plester', icon: HeartPulse},
+];
+
 interface HeroSectionProps {
   settings: StoreSettings;
   onSelectSection: (section: 'katalog' | 'lokasi') => void;
+  onOpenCategoryCatalog: (category: ProductCategory, initialQuery?: string) => void;
 }
 
-export function HeroSection({settings, onSelectSection}: HeroSectionProps) {
+export function HeroSection({
+  settings,
+  onSelectSection,
+  onOpenCategoryCatalog,
+}: HeroSectionProps) {
+  const [quickSearch, setQuickSearch] = useState('');
+
+  const handleQuickSearch = (e: FormEvent) => {
+    e.preventDefault();
+    onOpenCategoryCatalog('Semua', quickSearch.trim());
+  };
+
   return (
     <section
       id="beranda"
       className="bg-white dark:bg-zinc-950 transition-colors"
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-10 sm:pt-10 sm:pb-12 lg:pt-14 lg:pb-16">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-10 sm:pt-10 sm:pb-12 lg:pt-14 lg:pb-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-between py-1">
             <div>
@@ -42,19 +79,42 @@ export function HeroSection({settings, onSelectSection}: HeroSectionProps) {
 
               <p className="mt-4 sm:mt-5 text-sm sm:text-base text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-xl">
                 {settings.name} melayani warga Gang Makam dan Kampung Gunung Batin Udik setiap hari.
-                Tersedia beras, minyak goreng, telur segar, kopi Lampung, bumbu dapur, hingga air
-                galon siap antar langsung ke rumah.
+                Tersedia sayur segar, lauk harian, beras &amp; sembako lengkap, susu &amp; popok
+                bayi, perawatan diri, hingga gas LPG dan galon siap antar ke rumah.
               </p>
+
+              <form onSubmit={handleQuickSearch} className="mt-5 flex items-center gap-2 max-w-lg">
+                <div className="relative flex-1 min-w-0">
+                  <Search
+                    className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={quickSearch}
+                    onChange={(e) => setQuickSearch(e.target.value)}
+                    placeholder="Cari beras, sayur segar, gas LPG, susu..."
+                    aria-label="Cari produk cepat dari beranda"
+                    className="w-full min-h-[42px] pl-10 pr-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 min-h-[42px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Cari
+                </button>
+              </form>
             </div>
 
-            <div className="mt-7 sm:mt-8">
+            <div className="mt-6 sm:mt-7">
               <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                 <button
                   type="button"
-                  onClick={() => onSelectSection('katalog')}
+                  onClick={() => onOpenCategoryCatalog('Semua', '')}
                   className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-offset-zinc-950"
                 >
-                  <span>Lihat Katalog Produk</span>
+                  <span>Lihat Katalog Lengkap</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
 
@@ -90,7 +150,55 @@ export function HeroSection({settings, onSelectSection}: HeroSectionProps) {
           </div>
         </div>
 
-        {/* Full-width 4-column highlights strip below the split */}
+        {/* 1-tap popular category shortcuts */}
+        <div className="mt-10 pt-8 border-t border-zinc-200 dark:border-zinc-800">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">
+                Pilih Kebutuhan Cepat
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Ketuk salah satu rak kategori untuk langsung melihat stok dan harga.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenCategoryCatalog('Semua', '')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Semua 11 Kategori</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            {HERO_QUICK_CATEGORIES.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.category}
+                  type="button"
+                  onClick={() => onOpenCategoryCatalog(item.category, '')}
+                  className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/70 hover:bg-white dark:hover:bg-zinc-900 hover:border-[#14532D]/50 dark:hover:border-emerald-600/60 transition-colors text-left cursor-pointer"
+                >
+                  <span className="w-9 h-9 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0 group-hover:bg-[#14532D] group-hover:text-white dark:group-hover:bg-emerald-700 transition-colors">
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      {item.category}
+                    </span>
+                    <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      {item.subtitle}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Full-width 4-column highlights strip below */}
         <div
           id="layanan"
           className="mt-10 pt-8 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8"

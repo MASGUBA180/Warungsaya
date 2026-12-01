@@ -1,17 +1,25 @@
 import {
+  Camera,
   Download,
   Edit3,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   Navigation,
+  Plus,
   Printer,
+  RotateCcw,
   ShieldCheck,
   Tag,
   Trash2,
+  Users,
 } from 'lucide-react';
-import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type ChangeEvent, type FormEvent} from 'react';
 import {apiFetch} from '../../lib/apiClient';
+import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
 import {
+  DEFAULT_STORE_GALLERY,
+  DEFAULT_STORE_HERO_IMAGE,
   DEFAULT_STORE_SETTINGS,
   formatRupiah,
   formatShortDate,
@@ -30,9 +38,11 @@ import type {
   Product,
   ProductCategory,
   PublicStaffProfile,
+  StoreGalleryItem,
   StoreSettings,
 } from '../../types/store';
 import {DeliveryMap} from '../DeliveryMap';
+import {ResilientImage} from '../ResilientImage';
 
 export interface OverviewMetrics {
   totalRevenue: number;
@@ -99,6 +109,7 @@ export function OwnerOverviewTab({
 
   // Period filter state for Overview
   const [period, setPeriod] = useState<OverviewPeriod>('all');
+  const [profitAccountTab, setProfitAccountTab] = useState<'STAFF' | 'COURIER' | 'CUSTOMER'>('STAFF');
 
   // Audit log filter & expand state
   const [auditSearch, setAuditSearch] = useState('');
@@ -145,6 +156,15 @@ export function OwnerOverviewTab({
   );
   const [qrisNmid, setQrisNmid] = useState(settings.qrisNmid || 'ID1020260000188');
   const [storeCoords, setStoreCoords] = useState<GeoPoint | null>(settings.storeCoords ?? null);
+  const [heroImageInput, setHeroImageInput] = useState(
+    settings.heroImage || DEFAULT_STORE_HERO_IMAGE
+  );
+  const [galleryImagesInput, setGalleryImagesInput] = useState<StoreGalleryItem[]>(
+    settings.galleryImages && settings.galleryImages.length > 0
+      ? settings.galleryImages
+      : DEFAULT_STORE_GALLERY
+  );
+  const [photoUploadError, setPhotoUploadError] = useState('');
   const defaultPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
   const [promoEnabled, setPromoEnabled] = useState<boolean>(defaultPromo.enabled);
   const [promoBadge, setPromoBadge] = useState<string>(defaultPromo.badge);
@@ -157,6 +177,7 @@ export function OwnerOverviewTab({
   const [storeGpsNotice, setStoreGpsNotice] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
+  const [settingsErrorMsg, setSettingsErrorMsg] = useState('');
 
   useEffect(() => {
     setStoreNameInput(settings.name);
@@ -168,6 +189,12 @@ export function OwnerOverviewTab({
     setMapsUrlInput(settings.mapsUrl);
     setStoreUrlInput(settings.storeUrl || '');
     setStoreCoords(settings.storeCoords ?? null);
+    setHeroImageInput(settings.heroImage || DEFAULT_STORE_HERO_IMAGE);
+    setGalleryImagesInput(
+      settings.galleryImages && settings.galleryImages.length > 0
+        ? settings.galleryImages
+        : DEFAULT_STORE_GALLERY
+    );
     setWhatsappNumber(settings.whatsappNumber || '6281279008899');
     setQrisMerchantName(settings.qrisMerchantName || 'TOKO DIMAS JAYA');
     setQrisNmid(settings.qrisNmid || 'ID1020260000188');
@@ -188,6 +215,8 @@ export function OwnerOverviewTab({
     settings.mapsUrl,
     settings.storeUrl,
     settings.storeCoords,
+    settings.heroImage,
+    settings.galleryImages,
     settings.whatsappNumber,
     settings.qrisMerchantName,
     settings.qrisNmid,
@@ -217,6 +246,38 @@ export function OwnerOverviewTab({
     [products]
   );
 
+  const expiringVariants = useMemo(
+    () =>
+      products
+        .flatMap((p) =>
+          p.variants
+            .filter((v) => {
+              if (!v.expiryDate) return false;
+              const ts = new Date(v.expiryDate).getTime();
+              if (!Number.isFinite(ts)) return false;
+              const diffDays = (ts - Date.now()) / (1000 * 60 * 60 * 24);
+              return diffDays <= 30;
+            })
+            .map((v) => {
+              const diffDays = Math.ceil(
+                (new Date(v.expiryDate!).getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+              );
+              return {
+                productId: p.id,
+                productName: p.name,
+                category: p.category,
+                variantId: v.id,
+                variantLabel: v.label,
+                stock: v.stock,
+                expiryDate: v.expiryDate!,
+                daysLeft: diffDays,
+              };
+            })
+        )
+        .sort((a, b) => a.daysLeft - b.daysLeft),
+    [products]
+  );
+
   // Period-filtered metrics & analytics
   const analytics = useMemo(() => {
     const cutoff = getPeriodCutoffMs(period);
@@ -243,18 +304,36 @@ export function OwnerOverviewTab({
       period === 'all'
         ? overview.totalExpense
         : filteredLedger.filter((l) => l.type === 'KELUAR').reduce((s, l) => s + l.amount, 0);
+
+    const calcOrderHpp = (ord: Order) =>
+      ord.items.reduce((itemSum, i) => {
+        const unitCost = i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85);
+        return itemSum + unitCost * i.quantity;
+      }, 0);
+
+    const calcOrderGrossProfit = (ord: Order) => {
+      const hpp = calcOrderHpp(ord);
+      const goodsRevenue = ord.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
+      return goodsRevenue - hpp - (ord.discountAmount || 0);
+    };
+
     const profit =
       period === 'all'
         ? (overview.estimatedProfit ?? 0)
         : filteredOrders
             .filter((o) => o.status === 'SELESAI')
-            .reduce((orderSum, ord) => {
-              const orderGross = ord.items.reduce(
-                (itemSum, i) => itemSum + (i.unitPrice - (i.costPrice || 0)) * i.quantity,
-                0
-              );
-              return orderSum + orderGross - (ord.discountAmount || 0);
-            }, 0);
+            .reduce((orderSum, ord) => orderSum + calcOrderGrossProfit(ord), 0);
+
+    const nonPurchaseExpense = filteredLedger
+      .filter(
+        (l) =>
+          l.type === 'KELUAR' &&
+          l.category !== 'Kulakan Barang' &&
+          l.category !== 'Kulakan Pemasok' &&
+          l.category !== 'Bayar Hutang Pemasok'
+      )
+      .reduce((s, l) => s + l.amount, 0);
+    const netProfit = profit - nonPurchaseExpense;
 
     // 7-day trend buckets (last 7 calendar days up to today)
     const dayCount = period === '30d' ? 14 : 7;
@@ -319,21 +398,240 @@ export function OwnerOverviewTab({
       .filter((o) => o.paymentMethod === 'KASBON')
       .reduce((s, o) => s + o.total, 0);
 
+    const productCategoryById = new Map(products.map((p) => [p.id, p.category]));
+    const catMap = new Map<
+      Exclude<ProductCategory, 'Semua'>,
+      {
+        category: Exclude<ProductCategory, 'Semua'>;
+        productCount: number;
+        stockUnits: number;
+        stockRetailValue: number;
+        soldUnits: number;
+        soldRevenue: number;
+      }
+    >();
+    for (const c of STORE_CATEGORIES) {
+      if (c === 'Semua') continue;
+      catMap.set(c, {
+        category: c,
+        productCount: 0,
+        stockUnits: 0,
+        stockRetailValue: 0,
+        soldUnits: 0,
+        soldRevenue: 0,
+      });
+    }
+    for (const p of products) {
+      const entry = catMap.get(p.category);
+      if (!entry) continue;
+      entry.productCount += 1;
+      for (const v of p.variants) {
+        entry.stockUnits += v.stock;
+        entry.stockRetailValue += v.stock * v.price;
+      }
+    }
+    for (const ord of validOrders) {
+      for (const item of ord.items) {
+        const cat = productCategoryById.get(item.productId);
+        if (!cat) continue;
+        const entry = catMap.get(cat);
+        if (!entry) continue;
+        entry.soldUnits += item.quantity;
+        entry.soldRevenue += item.unitPrice * item.quantity;
+      }
+    }
+    const categorySummary = Array.from(catMap.values());
+
+    const completedGoodsRevenue = validOrders
+      .filter((o) => o.status === 'SELESAI')
+      .reduce((s, o) => s + o.subtotal, 0);
+    const grossMarginPct =
+      completedGoodsRevenue > 0 ? Math.round((profit / completedGoodsRevenue) * 1000) / 10 : 0;
+    const netMarginPct =
+      completedGoodsRevenue > 0 ? Math.round((netProfit / completedGoodsRevenue) * 1000) / 10 : 0;
+
+    // Profit Akun: 1) Staf / Kasir Penangan
+    const staffProfitMap = new Map<
+      string,
+      {
+        name: string;
+        roleLabel: string;
+        ordersCount: number;
+        completedCount: number;
+        omzet: number;
+        hpp: number;
+        discounts: number;
+        grossProfit: number;
+      }
+    >();
+    for (const member of staff) {
+      if (member.active && ['PEMILIK', 'DIREKTUR', 'KASIR'].includes(member.role)) {
+        staffProfitMap.set(member.displayName.toLowerCase(), {
+          name: member.displayName,
+          roleLabel: ROLE_LABELS[member.role],
+          ordersCount: 0,
+          completedCount: 0,
+          omzet: 0,
+          hpp: 0,
+          discounts: 0,
+          grossProfit: 0,
+        });
+      }
+    }
+    for (const ord of validOrders) {
+      const handlerName = (ord.handledBy || 'Belum Ditangani').trim();
+      const key = handlerName.toLowerCase();
+      const matchedStaff = staff.find((s) => s.displayName.toLowerCase() === key);
+      const entry = staffProfitMap.get(key) || {
+        name: handlerName,
+        roleLabel: matchedStaff ? ROLE_LABELS[matchedStaff.role] : 'Petugas / Online',
+        ordersCount: 0,
+        completedCount: 0,
+        omzet: 0,
+        hpp: 0,
+        discounts: 0,
+        grossProfit: 0,
+      };
+      const ordHpp = calcOrderHpp(ord);
+      const ordGrossProfit = calcOrderGrossProfit(ord);
+      entry.ordersCount += 1;
+      if (ord.status === 'SELESAI') {
+        entry.completedCount += 1;
+      }
+      entry.omzet += ord.total;
+      entry.hpp += ordHpp;
+      entry.discounts += ord.discountAmount || 0;
+      entry.grossProfit += ordGrossProfit;
+      staffProfitMap.set(key, entry);
+    }
+    const staffProfitRows = Array.from(staffProfitMap.values())
+      .map((row) => ({
+        ...row,
+        marginPct: row.omzet > 0 ? Math.round((row.grossProfit / row.omzet) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.grossProfit - a.grossProfit || b.omzet - a.omzet);
+
+    // Profit Akun: 2) Kurir Antar & Setoran COD
+    const courierStatsMap = new Map<
+      string,
+      {
+        name: string;
+        activeCount: number;
+        completedCount: number;
+        codCashCollected: number;
+        qrisDeliveredValue: number;
+        totalDelivered: number;
+      }
+    >();
+    for (const member of staff) {
+      if (member.active && member.role === 'KURIR') {
+        courierStatsMap.set(member.displayName.toLowerCase(), {
+          name: member.displayName,
+          activeCount: 0,
+          completedCount: 0,
+          codCashCollected: 0,
+          qrisDeliveredValue: 0,
+          totalDelivered: 0,
+        });
+      }
+    }
+    for (const ord of validOrders) {
+      const cname = (ord.assignedCourierName || ord.courierName || '').trim();
+      if (!cname && ord.deliveryMethod !== 'cod') continue;
+      const resolvedName = cname || 'Menunggu Kurir';
+      const key = resolvedName.toLowerCase();
+      const entry = courierStatsMap.get(key) || {
+        name: resolvedName,
+        activeCount: 0,
+        completedCount: 0,
+        codCashCollected: 0,
+        qrisDeliveredValue: 0,
+        totalDelivered: 0,
+      };
+      if (ord.status === 'DIANTAR') {
+        entry.activeCount += 1;
+      } else if (ord.status === 'SELESAI' && ord.deliveryMethod === 'cod') {
+        entry.completedCount += 1;
+        entry.totalDelivered += ord.total;
+        if (ord.paymentMethod === 'QRIS') {
+          entry.qrisDeliveredValue += ord.total;
+        } else if (ord.paymentMethod === 'COD' || ord.paymentMethod === 'TUNAI') {
+          entry.codCashCollected += ord.total;
+        }
+      }
+      courierStatsMap.set(key, entry);
+    }
+    const courierStatsRows = Array.from(courierStatsMap.values()).sort(
+      (a, b) => b.totalDelivered - a.totalDelivered || b.completedCount - a.completedCount
+    );
+
+    // Profit Akun: 3) Top Akun Pelanggan & Kontribusi Profit
+    const customerProfitMap = new Map<
+      string,
+      {
+        id: string;
+        customerName: string;
+        phone: string;
+        isMember: boolean;
+        ordersCount: number;
+        totalSpend: number;
+        profitContribution: number;
+        lastOrderAt: string;
+      }
+    >();
+    for (const ord of validOrders) {
+      const phoneDigits = (ord.phone || '').replace(/\D+/g, '');
+      const key = ord.customerId
+        ? `cid:${ord.customerId}`
+        : phoneDigits
+          ? `ph:${phoneDigits}`
+          : `nm:${ord.customerName.trim().toLowerCase()}`;
+      const existing = customerProfitMap.get(key) || {
+        id: key,
+        customerName: ord.customerName,
+        phone: ord.phone || '-',
+        isMember: Boolean(ord.customerId),
+        ordersCount: 0,
+        totalSpend: 0,
+        profitContribution: 0,
+        lastOrderAt: ord.createdAt,
+      };
+      existing.ordersCount += 1;
+      existing.totalSpend += ord.total;
+      existing.profitContribution += calcOrderGrossProfit(ord);
+      if (ord.createdAt > existing.lastOrderAt) {
+        existing.lastOrderAt = ord.createdAt;
+      }
+      if (ord.customerId) existing.isMember = true;
+      customerProfitMap.set(key, existing);
+    }
+    const customerProfitRows = Array.from(customerProfitMap.values())
+      .sort((a, b) => b.totalSpend - a.totalSpend || b.profitContribution - a.profitContribution)
+      .slice(0, 10);
+
     return {
       filteredOrders,
       rev,
       exp,
       net: rev - exp,
       profit,
+      nonPurchaseExpense,
+      netProfit,
+      grossMarginPct,
+      netMarginPct,
       trendDays: days,
       topProducts,
+      categorySummary,
+      staffProfitRows,
+      courierStatsRows,
+      customerProfitRows,
       posCount,
       onlineCount,
       tunaiTotal,
       qrisTotal,
       kasbonTotal,
     };
-  }, [period, orders, ledger, overview]);
+  }, [period, orders, ledger, overview, products, staff]);
 
   const filteredAuditLogs = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -383,19 +681,34 @@ export function OwnerOverviewTab({
       'Waktu',
       'Sumber',
       'Pelanggan',
+      'Petugas',
       'Status',
       'Metode Bayar',
       'Total (Rp)',
+      'Modal/HPP (Rp)',
+      'Laba Kotor (Rp)',
     ];
-    const rows = analytics.filteredOrders.map((o) => [
-      o.orderNumber,
-      o.createdAt,
-      o.source,
-      o.customerName.replace(/"/g, '""'),
-      ORDER_STATUS_LABELS[o.status],
-      o.paymentMethod,
-      String(o.total),
-    ]);
+    const rows = analytics.filteredOrders.map((o) => {
+      const hpp = o.items.reduce(
+        (sum, item) =>
+          sum + (item.costPrice > 0 ? item.costPrice : Math.round(item.unitPrice * 0.85)) * item.quantity,
+        0
+      );
+      const goodsRev = o.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+      const grossProfit = o.status === 'DIBATALKAN' ? 0 : goodsRev - hpp - (o.discountAmount || 0);
+      return [
+        o.orderNumber,
+        o.createdAt,
+        o.source,
+        o.customerName.replace(/"/g, '""'),
+        (o.handledBy || '-').replace(/"/g, '""'),
+        ORDER_STATUS_LABELS[o.status],
+        o.paymentMethod,
+        String(o.total),
+        String(o.status === 'DIBATALKAN' ? 0 : hpp),
+        String(grossProfit),
+      ];
+    });
     const csvContent = [
       header.join(','),
       ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
@@ -576,12 +889,70 @@ export function OwnerOverviewTab({
     );
   };
 
+  const handleHeroImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoUploadError('');
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.78);
+      setHeroImageInput(dataUrl);
+      setSettingsSavedMsg('');
+    } catch (err) {
+      setPhotoUploadError(err instanceof Error ? err.message : 'Gagal memproses foto sampul.');
+    }
+  };
+
+  const handleGalleryImageUpload = async (itemId: string, e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoUploadError('');
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 800, 0.75);
+      setGalleryImagesInput((prev) =>
+        prev.map((item) => (item.id === itemId ? {...item, image: dataUrl} : item))
+      );
+      setSettingsSavedMsg('');
+    } catch (err) {
+      setPhotoUploadError(err instanceof Error ? err.message : 'Gagal memproses foto galeri.');
+    }
+  };
+
+  const handleAddGalleryItem = () => {
+    if (galleryImagesInput.length >= 8) {
+      setPhotoUploadError('Maksimal 8 foto kelengkapan toko di galeri etalase.');
+      return;
+    }
+    setPhotoUploadError('');
+    const nextIdx = galleryImagesInput.length + 1;
+    setGalleryImagesInput((prev) => [
+      ...prev,
+      {
+        id: `gal-${Date.now()}-${nextIdx}`,
+        title: `Rak & Area Toko #${nextIdx}`,
+        caption: 'Stok barang harian tertata rapi siap dipilih.',
+        image: DEFAULT_STORE_GALLERY[nextIdx % DEFAULT_STORE_GALLERY.length].image,
+      },
+    ]);
+  };
+
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
     setSettingsSavedMsg('');
+    setSettingsErrorMsg('');
     try {
-      const res = await apiFetch('/api/ops/settings', {
+      const cleanedGallery = galleryImagesInput
+        .map((item, idx) => ({
+          id: item.id || `gal-${idx + 1}`,
+          title: item.title.trim() || `Kelengkapan Toko #${idx + 1}`,
+          caption: (item.caption || '').trim(),
+          image: item.image,
+        }))
+        .filter((item) => Boolean(item.image));
+
+      const res = await apiFetch<{error?: string}>('/api/ops/settings', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -603,6 +974,8 @@ export function OwnerOverviewTab({
           freeDeliveryMin: Number(freeDeliveryMin),
           whatsappNumber,
           ...(isOwner ? {qrisMerchantName, qrisNmid} : {}),
+          heroImage: heroImageInput,
+          galleryImages: cleanedGallery,
           promoBanner: {
             enabled: promoEnabled,
             badge: promoBadge.trim() || 'Promo Hari Ini',
@@ -615,9 +988,15 @@ export function OwnerOverviewTab({
         }),
       });
       if (res.ok) {
-        setSettingsSavedMsg('Pengaturan, promo beranda & identitas toko diperbarui.');
+        setSettingsSavedMsg(
+          'Pengaturan, foto etalase, promo beranda & identitas toko diperbarui.'
+        );
         await onRefresh();
+      } else {
+        setSettingsErrorMsg(res.data.error || 'Gagal menyimpan pengaturan toko.');
       }
+    } catch {
+      setSettingsErrorMsg('Gagal menghubungi server saat menyimpan pengaturan.');
     } finally {
       setSavingSettings(false);
     }
@@ -1378,12 +1757,200 @@ export function OwnerOverviewTab({
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-xs text-[#14532D] dark:text-emerald-400 font-medium">{settingsSavedMsg}</span>
+          {/* Editable Storefront & Completeness Photos */}
+          <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Foto Sampul Etalase &amp; Galeri Kelengkapan Toko</span>
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Pemilik &amp; Direktur dapat memperbarui foto depan toko serta foto rak/kelengkapan barang yang tampil ke pelanggan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('gudang')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Edit Foto Produk Katalog →</span>
+              </button>
+            </div>
+
+            {photoUploadError && (
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                {photoUploadError}
+              </p>
+            )}
+
+            {/* Hero Store Photo */}
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="w-full sm:w-48 h-28 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 shrink-0">
+                <ResilientImage
+                  src={heroImageInput}
+                  alt="Foto sampul Toko Dimas Jaya"
+                  className="w-full h-full object-cover"
+                  fallbackLabel="Sampul Toko"
+                />
+              </div>
+              <div className="flex-1 min-w-0 space-y-2">
+                <div>
+                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                    Foto Utama Beranda Toko (Sampul Etalase)
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Ditampilkan pada bagian utama halaman depan etalase pelanggan (rasio landscape 16:9).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap shrink-0">
+                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Ganti Foto Sampul</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleHeroImageUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeroImageInput(DEFAULT_STORE_HERO_IMAGE);
+                      setPhotoUploadError('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Pakai Foto Default</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Completeness Gallery Cards */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  Galeri Foto Kelengkapan &amp; Rak Toko ({galleryImagesInput.length}/8)
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGalleryImagesInput(DEFAULT_STORE_GALLERY);
+                      setPhotoUploadError('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Reset Galeri</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddGalleryItem}
+                    disabled={galleryImagesInput.length >= 8}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Tambah Slot Foto</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {galleryImagesInput.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-24 h-20 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 shrink-0">
+                        <ResilientImage
+                          src={item.image}
+                          alt={item.title || `Foto kelengkapan ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                          fallbackLabel={`Rak ${idx + 1}`}
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <input
+                          type="text"
+                          value={item.title}
+                          maxLength={80}
+                          onChange={(e) =>
+                            setGalleryImagesInput((prev) =>
+                              prev.map((g) => (g.id === item.id ? {...g, title: e.target.value} : g))
+                            )
+                          }
+                          aria-label={`Judul foto kelengkapan ${idx + 1}`}
+                          placeholder="Judul rak atau area toko..."
+                          className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                        />
+                        <input
+                          type="text"
+                          value={item.caption || ''}
+                          maxLength={160}
+                          onChange={(e) =>
+                            setGalleryImagesInput((prev) =>
+                              prev.map((g) => (g.id === item.id ? {...g, caption: e.target.value} : g))
+                            )
+                          }
+                          aria-label={`Keterangan foto kelengkapan ${idx + 1}`}
+                          placeholder="Keterangan singkat kelengkapan barang..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0">
+                        <Camera className="w-3 h-3 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                        <span>Unggah Foto Baru</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => handleGalleryImageUpload(item.id, e)}
+                          className="sr-only"
+                        />
+                      </label>
+                      {galleryImagesInput.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGalleryImagesInput((prev) => prev.filter((g) => g.id !== item.id))
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Hapus</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              {settingsSavedMsg && (
+                <span className="text-xs text-[#14532D] dark:text-emerald-400 font-medium">
+                  {settingsSavedMsg}
+                </span>
+              )}
+              {settingsErrorMsg && (
+                <span className="text-xs text-red-700 dark:text-red-400 font-medium">
+                  {settingsErrorMsg}
+                </span>
+              )}
+            </div>
             <button
               type="submit"
               disabled={savingSettings}
-              className="px-5 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+              className="px-5 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
             </button>
@@ -1485,6 +2052,9 @@ export function OwnerOverviewTab({
           <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
             {formatRupiah(analytics.profit)}
           </p>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price mt-1">
+            Margin kotor {analytics.grossMarginPct}%
+          </p>
         </div>
 
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
@@ -1492,6 +2062,240 @@ export function OwnerOverviewTab({
           <p className="text-xl font-bold text-amber-700 dark:text-amber-400 tabular-price mt-1">
             {formatRupiah(overview.totalKasbonOutstanding)}
           </p>
+        </div>
+      </div>
+
+      {/* Estimasi Laba Bersih & Analisis Profit Akun */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Users className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Profit Akun, Margin &amp; Laba Bersih Usaha
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Rincian profit bersih setelah beban operasional serta kontribusi omzet &amp; profit per akun staf, kurir, dan pelanggan.
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter rincian profit akun"
+            className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 print:hidden"
+          >
+            {(
+              [
+                {id: 'STAFF', label: 'Akun Staf & Kasir'},
+                {id: 'COURIER', label: 'Akun Kurir Antar'},
+                {id: 'CUSTOMER', label: 'Top Akun Pelanggan'},
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={profitAccountTab === tab.id}
+                onClick={() => setProfitAccountTab(tab.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  profitAccountTab === tab.id
+                    ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Margin & Net Profit Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-100 dark:divide-zinc-800 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/30">
+          <div className="p-4">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Laba Bersih Estimasi</p>
+            <p
+              className={`text-base font-bold tabular-price mt-0.5 ${
+                analytics.netProfit >= 0
+                  ? 'text-[#14532D] dark:text-emerald-400'
+                  : 'text-red-700 dark:text-red-400'
+              }`}
+            >
+              {formatRupiah(analytics.netProfit)}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Beban Operasional / Non-Kulakan</p>
+            <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
+              {formatRupiah(analytics.nonPurchaseExpense)}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Rasio Margin Kotor</p>
+            <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
+              {analytics.grossMarginPct}%
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Rasio Margin Bersih</p>
+            <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-0.5">
+              {analytics.netMarginPct}%
+            </p>
+          </div>
+        </div>
+
+        {/* Tabular Breakdown per Account */}
+        <div className="overflow-x-auto">
+          {profitAccountTab === 'STAFF' && (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                  <th className="py-2.5 px-4 font-medium">Nama Akun &amp; Divisi</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Order (Selesai)</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Total Omzet</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Modal (HPP)</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Diskon</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Estimasi Profit</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Margin</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {analytics.staffProfitRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 px-4 text-center text-zinc-500 dark:text-zinc-400">
+                      Belum ada transaksi akun staf pada periode ini.
+                    </td>
+                  </tr>
+                ) : (
+                  analytics.staffProfitRows.map((row) => (
+                    <tr key={row.name} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-2.5 px-4">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100">{row.name}</p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{row.roleLabel}</p>
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                        {row.ordersCount} ({row.completedCount})
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(row.omzet)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-600 dark:text-zinc-400">
+                        {formatRupiah(row.hpp)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-amber-700 dark:text-amber-400">
+                        {row.discounts > 0 ? `-${formatRupiah(row.discounts)}` : 'Rp 0'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold tabular-price text-[#14532D] dark:text-emerald-400">
+                        {formatRupiah(row.grossProfit)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                        {row.marginPct}%
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {profitAccountTab === 'COURIER' && (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                  <th className="py-2.5 px-4 font-medium">Akun Kurir</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Sedang Diantar</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Pengantaran Selesai</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Setoran COD Tunai</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Pengantaran QRIS</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Total Nilai Antar</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {analytics.courierStatsRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 px-4 text-center text-zinc-500 dark:text-zinc-400">
+                      Belum ada pengantaran kurir tercatat pada periode ini.
+                    </td>
+                  </tr>
+                ) : (
+                  analytics.courierStatsRows.map((row) => (
+                    <tr key={row.name} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-2.5 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
+                        {row.name}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-amber-700 dark:text-amber-400">
+                        {row.activeCount}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
+                        {row.completedCount}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-price text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(row.codCashCollected)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                        {formatRupiah(row.qrisDeliveredValue)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold tabular-price text-[#14532D] dark:text-emerald-400">
+                        {formatRupiah(row.totalDelivered)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+
+          {profitAccountTab === 'CUSTOMER' && (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                  <th className="py-2.5 px-4 font-medium">Pelanggan &amp; Kontak</th>
+                  <th className="py-2.5 px-4 font-medium">Jenis Akun</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Transaksi</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Total Belanja</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Kontribusi Profit</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Terakhir Belanja</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {analytics.customerProfitRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 px-4 text-center text-zinc-500 dark:text-zinc-400">
+                      Belum ada data transaksi pelanggan pada periode ini.
+                    </td>
+                  </tr>
+                ) : (
+                  analytics.customerProfitRows.map((row) => (
+                    <tr key={row.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-2.5 px-4">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          {row.customerName}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+                          {row.phone}
+                        </p>
+                      </td>
+                      <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-300">
+                        {row.isMember ? 'Akun Terdaftar' : 'Tamu / Kasir'}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                        {row.ordersCount}x
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-price text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(row.totalSpend)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold tabular-price text-[#14532D] dark:text-emerald-400">
+                        {formatRupiah(row.profitContribution)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+                        {formatShortDate(row.lastOrderAt)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 
@@ -1635,6 +2439,65 @@ export function OwnerOverviewTab({
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Category Breakdown: Sales & Stock per Kategori Minimarket */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Ringkasan Penjualan &amp; Stok per Kategori Minimarket
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Sebaran stok aktif, nilai etalase, dan perputaran penjualan di 11 kategori Toko Dimas Jaya.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('gudang')}
+            className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer print:hidden"
+          >
+            Kelola Stok Kategori →
+          </button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                <th className="py-2.5 px-4 font-medium">Kategori</th>
+                <th className="py-2.5 px-4 font-medium text-right">Produk</th>
+                <th className="py-2.5 px-4 font-medium text-right">Stok Tersedia</th>
+                <th className="py-2.5 px-4 font-medium text-right">Nilai Jual Stok</th>
+                <th className="py-2.5 px-4 font-medium text-right">Terjual (Periode)</th>
+                <th className="py-2.5 px-4 font-medium text-right">Omzet Kategori</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              {analytics.categorySummary.map((row) => (
+                <tr key={row.category} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                  <td className="py-2.5 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
+                    {row.category}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-600 dark:text-zinc-400">
+                    {row.productCount}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
+                    {row.stockUnits.toLocaleString('id-ID')}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                    {formatRupiah(row.stockRetailValue)}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
+                    {row.soldUnits}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-price text-[#14532D] dark:text-emerald-400">
+                    {formatRupiah(row.soldRevenue)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -1863,6 +2726,58 @@ export function OwnerOverviewTab({
           )}
         </div>
       </div>
+
+      {/* Expiring Fresh Goods Watchlist */}
+      {expiringVariants.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-red-200 dark:border-red-900/70 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-red-100 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/25 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-red-900 dark:text-red-200">
+                Pantauan Barang Segar &amp; Mendekati Kedaluwarsa (≤ 30 Hari)
+              </h3>
+              <p className="text-[11px] text-red-700 dark:text-red-300 tabular-price">
+                {expiringVariants.length} varian perlu diprioritaskan penjualannya (Sayur, Lauk, Roti, Susu/Obat).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('gudang')}
+              className="text-xs font-semibold text-red-800 dark:text-red-300 hover:underline cursor-pointer print:hidden whitespace-nowrap"
+            >
+              Cek di Gudang →
+            </button>
+          </div>
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {expiringVariants.slice(0, 6).map((item) => (
+              <div
+                key={`exp-${item.productId}-${item.variantId}`}
+                className="px-5 py-3 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    {item.productName}{' '}
+                    <span className="font-normal text-zinc-500 dark:text-zinc-400">
+                      ({item.variantLabel} · {item.category})
+                    </span>
+                  </p>
+                  <p className="text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
+                    Stok tersisa: {item.stock} unit · Exp: {item.expiryDate}
+                  </p>
+                </div>
+                <span
+                  className={`font-mono font-semibold tabular-price shrink-0 ${
+                    item.daysLeft <= 5
+                      ? 'text-red-700 dark:text-red-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {item.daysLeft <= 0 ? 'Lewat Exp' : `${item.daysLeft} hari lagi`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Cashier Shifts & Audit Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

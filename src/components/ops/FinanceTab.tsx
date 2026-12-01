@@ -52,8 +52,10 @@ export function FinanceTab({
   const [ledgerError, setLedgerError] = useState('');
   const [savingLedger, setSavingLedger] = useState(false);
   const [payingKasbonId, setPayingKasbonId] = useState<string | null>(null);
+  const [payingKasbonSavingId, setPayingKasbonSavingId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
+  const [financeActionError, setFinanceActionError] = useState('');
   const [supplierPayMethods, setSupplierPayMethods] = useState<
     Record<string, 'TRANSFER' | 'TUNAI'>
   >({});
@@ -306,38 +308,59 @@ export function FinanceTab({
   const handlePayKasbon = async (record: KasbonRecord) => {
     const remaining = Math.max(0, record.amountDue - record.totalPaid);
     const nominal = Number(payAmount || remaining);
-    if (!Number.isFinite(nominal) || nominal <= 0) return;
-
-    const res = await apiFetch(`/api/ops/kasbon/${record.id}/pay`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({amount: Math.min(nominal, remaining)}),
-    });
-    if (res.ok) {
-      setPayingKasbonId(null);
-      setPayAmount('');
-      await onRefresh();
+    if (!Number.isFinite(nominal) || nominal <= 0) {
+      setFinanceActionError('Nominal pembayaran kasbon tidak valid.');
+      return;
     }
-  };
 
-  const handlePaySupplier = async (deliveryId: string) => {
-    setPayingSupplierId(deliveryId);
-    const chosenMethod = supplierPayMethods[deliveryId] || 'TRANSFER';
+    setFinanceActionError('');
+    setPayingKasbonSavingId(record.id);
     try {
-      const res = await apiFetch(`/api/ops/supplier/deliveries/${deliveryId}/pay`, {
-        method: 'PATCH',
+      const res = await apiFetch<{error?: string}>(`/api/ops/kasbon/${record.id}/pay`, {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify({paymentMethod: chosenMethod}),
+        body: JSON.stringify({amount: Math.min(nominal, remaining)}),
       });
-      if (res.ok) {
-        await onRefresh();
+      if (!res.ok) {
+        setFinanceActionError(res.data.error || 'Gagal mencatat pelunasan kasbon.');
+        return;
       }
+      setPayingKasbonId(null);
+      setPayAmount('');
+      await onRefresh();
+    } catch {
+      setFinanceActionError('Gagal menghubungi server saat mencatat pembayaran kasbon.');
+    } finally {
+      setPayingKasbonSavingId(null);
+    }
+  };
+
+  const handlePaySupplier = async (deliveryId: string) => {
+    setFinanceActionError('');
+    setPayingSupplierId(deliveryId);
+    const chosenMethod = supplierPayMethods[deliveryId] || 'TRANSFER';
+    try {
+      const res = await apiFetch<{error?: string}>(
+        `/api/ops/supplier/deliveries/${deliveryId}/pay`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({paymentMethod: chosenMethod}),
+        }
+      );
+      if (!res.ok) {
+        setFinanceActionError(res.data.error || 'Gagal memproses pelunasan hutang pemasok.');
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setFinanceActionError('Gagal menghubungi server saat melunasi tagihan pemasok.');
     } finally {
       setPayingSupplierId(null);
     }
@@ -594,6 +617,22 @@ export function FinanceTab({
             </button>
           </div>
         </form>
+      )}
+
+      {financeActionError && (
+        <div
+          role="alert"
+          className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-700 dark:text-red-300"
+        >
+          <span>{financeActionError}</span>
+          <button
+            type="button"
+            onClick={() => setFinanceActionError('')}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
       )}
 
       {/* Supplier Payables (TEMPO) */}
@@ -977,13 +1016,15 @@ export function FinanceTab({
                                 />
                                 <button
                                   type="button"
+                                  disabled={payingKasbonSavingId === k.id}
                                   onClick={() => handlePayKasbon(k)}
-                                  className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium disabled:opacity-60 cursor-pointer whitespace-nowrap"
                                 >
-                                  Simpan
+                                  {payingKasbonSavingId === k.id ? 'Menyimpan...' : 'Simpan'}
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={payingKasbonSavingId === k.id}
                                   onClick={() => setPayingKasbonId(null)}
                                   className="px-2 py-1 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
                                 >

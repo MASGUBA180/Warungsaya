@@ -9,9 +9,10 @@ interface ProductModalProps {
   product: Product | null;
   onClose: () => void;
   onAddToCart: (product: Product, variant: ProductVariant, quantity: number) => void;
+  cartQuantities?: Record<string, number>;
 }
 
-export function ProductModal({product, onClose, onAddToCart}: ProductModalProps) {
+export function ProductModal({product, onClose, onAddToCart, cartQuantities}: ProductModalProps) {
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
   const [quantity, setQuantity] = useState(1);
 
@@ -41,6 +42,8 @@ export function ProductModal({product, onClose, onAddToCart}: ProductModalProps)
 
   const maxStock = activeVariant ? Math.max(0, activeVariant.stock) : 0;
   const subtotal = activeVariant ? activeVariant.price * quantity : 0;
+  const inCartQty =
+    product && activeVariant ? cartQuantities?.[`${product.id}__${activeVariant.id}`] || 0 : 0;
 
   return (
     <AnimatePresence>
@@ -82,12 +85,24 @@ export function ProductModal({product, onClose, onAddToCart}: ProductModalProps)
             <div className="md:col-span-7 p-6 flex flex-col justify-between gap-5">
               <div>
                 <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                     <span>{product.category}</span>
                     <span aria-hidden="true">·</span>
                     <span className={maxStock <= 0 ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
                       {maxStock > 0 ? `Stok ${maxStock} unit` : 'Stok Habis'}
                     </span>
+                    {activeVariant.sku && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">SKU {activeVariant.sku}</span>
+                      </>
+                    )}
+                    {activeVariant.expiryDate && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>Baik s/d {activeVariant.expiryDate}</span>
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -192,6 +207,12 @@ export function ProductModal({product, onClose, onAddToCart}: ProductModalProps)
                     </motion.p>
                   </div>
                 </div>
+
+                {inCartQty > 0 && (
+                  <p className="text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
+                    Sudah ada {inCartQty} unit di keranjang Anda.
+                  </p>
+                )}
 
                 <motion.button
                   type="button"

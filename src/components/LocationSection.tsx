@@ -7,12 +7,15 @@ import {
   MapPin,
   Search,
   ShoppingBag,
+  Store,
   Truck,
   Wallet,
 } from 'lucide-react';
 import {useState} from 'react';
+import {DEFAULT_STORE_GALLERY} from '../lib/storeData';
 import type {StoreSettings} from '../types/store';
 import {DeliveryMap} from './DeliveryMap';
+import {ResilientImage} from './ResilientImage';
 
 const ORDER_STEPS = [
   {
@@ -43,6 +46,11 @@ interface LocationSectionProps {
 
 export function LocationSection({settings, onOpenTracker, onSelectSection}: LocationSectionProps) {
   const [copied, setCopied] = useState(false);
+
+  const galleryItems =
+    settings.galleryImages && settings.galleryImages.length > 0
+      ? settings.galleryImages
+      : DEFAULT_STORE_GALLERY;
 
   const handleCopyAddress = async () => {
     try {
@@ -215,6 +223,58 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
             </div>
           </div>
         </div>
+
+        {/* Store Completeness Photo Gallery (Owner-editable) */}
+        {galleryItems.length > 0 && (
+          <div className="pt-8 border-t border-zinc-200 dark:border-zinc-800 space-y-5">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Kelengkapan Rak &amp; Etalase {settings.name}</span>
+                </p>
+                <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
+                  Foto Suasana &amp; Kelengkapan Stok Toko
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectSection('katalog')}
+                className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+              >
+                Belanja di Katalog →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+              {galleryItems.map((item) => (
+                <article
+                  key={item.id}
+                  className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col"
+                >
+                  <div className="aspect-4/3 w-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                    <ResilientImage
+                      src={item.image}
+                      alt={item.title}
+                      fallbackLabel={item.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-4 space-y-1">
+                    <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {item.title}
+                    </h4>
+                    {item.caption && (
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed line-clamp-2">
+                        {item.caption}
+                      </p>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

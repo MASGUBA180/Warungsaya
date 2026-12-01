@@ -5,8 +5,12 @@ import {
 } from './qrisHelpers';
 import {isValidUploadedPhoto} from './imageHelpers';
 import {
+  CATALOG_SEED_VERSION,
+  CATEGORY_FALLBACK_IMAGES,
   DEFAULT_STORE_SETTINGS,
   INITIAL_PUBLIC_PRODUCTS,
+  SEED_VARIANT_COSTS,
+  STORE_CATEGORIES,
 } from './storeData';
 import type {
   AuditLogEntry,
@@ -29,6 +33,7 @@ import type {
   Product,
   ProductCategory,
   StockMovement,
+  StoreGalleryItem,
   StoreSettings,
   SupplierDelivery,
   WhatsappNotification,
@@ -55,6 +60,7 @@ interface LocalCustomerRecord {
 }
 
 interface LocalStoreDb {
+  catalogVersion?: number;
   settings: StoreSettings;
   products: Product[];
   orders: Order[];
@@ -173,18 +179,28 @@ async function verifyLocalPasscode(
   return diff === 0;
 }
 
-function seedLocalDatabase(): LocalStoreDb {
-  const now = new Date().toISOString();
-  const products: Product[] = INITIAL_PUBLIC_PRODUCTS.map((p) => ({
+function buildSeededLocalProducts(): Product[] {
+  return INITIAL_PUBLIC_PRODUCTS.map((p) => ({
     ...p,
     variants: p.variants.map((v) => ({
       ...v,
-      costPrice: Math.round(v.price * 0.85),
+      costPrice: SEED_VARIANT_COSTS[v.id] ?? Math.round(v.price * 0.85),
     })),
   }));
+}
+
+function seedLocalDatabase(): LocalStoreDb {
+  const now = new Date().toISOString();
+  const products = buildSeededLocalProducts();
 
   return {
-    settings: {...DEFAULT_STORE_SETTINGS},
+    catalogVersion: CATALOG_SEED_VERSION,
+    settings: {
+      ...DEFAULT_STORE_SETTINGS,
+      promoBanner: DEFAULT_STORE_SETTINGS.promoBanner
+        ? {...DEFAULT_STORE_SETTINGS.promoBanner}
+        : undefined,
+    },
     products,
     orders: [
       {
@@ -369,6 +385,37 @@ function readLocalDb(): LocalStoreDb {
       if (!parsed.settings.qrisMerchantName) parsed.settings.qrisMerchantName = 'TOKO DIMAS JAYA';
       if (!parsed.settings.qrisNmid) parsed.settings.qrisNmid = 'ID1020260000188';
       if (!parsed.settings.whatsappNumber) parsed.settings.whatsappNumber = '6281279008899';
+      if (!Array.isArray(parsed.settings.galleryImages) && DEFAULT_STORE_SETTINGS.galleryImages) {
+        parsed.settings.galleryImages = DEFAULT_STORE_SETTINGS.galleryImages.map((g) => ({...g}));
+      }
+      if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
+        const seededProducts = buildSeededLocalProducts();
+        const existingMap = new Map(parsed.products.map((p) => [p.id, p]));
+        for (const seedProduct of seededProducts) {
+          const existing = existingMap.get(seedProduct.id);
+          if (!existing) {
+            parsed.products.push(seedProduct);
+          } else {
+            for (const seedVar of seedProduct.variants) {
+              const matchVar = existing.variants.find((v) => v.id === seedVar.id);
+              if (matchVar) {
+                if (!matchVar.sku && seedVar.sku) matchVar.sku = seedVar.sku;
+                if (!matchVar.expiryDate && seedVar.expiryDate) {
+                  matchVar.expiryDate = seedVar.expiryDate;
+                }
+                if (matchVar.costPrice === undefined) {
+                  matchVar.costPrice = seedVar.costPrice;
+                }
+              }
+            }
+          }
+        }
+        if (parsed.settings.tagline === 'Sembako & Kebutuhan Harian Lengkap') {
+          parsed.settings.tagline = DEFAULT_STORE_SETTINGS.tagline;
+        }
+        parsed.catalogVersion = CATALOG_SEED_VERSION;
+        writeLocalDb(parsed);
+      }
       return parsed;
     }
   } catch {
@@ -1164,7 +1211,13 @@ async function handleStaticFallback(
     const estimatedProfit = db.orders
       .filter((o) => o.status === 'SELESAI')
       .reduce((os, ord) => {
-        const g = ord.items.reduce((is, i) => is + (i.unitPrice - (i.costPrice || 0)) * i.quantity, 0);
+        const g = ord.items.reduce(
+          (is, i) =>
+            is +
+            (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
+              i.quantity,
+          0
+        );
         return os + g - (ord.discountAmount || 0);
       }, 0);
 
@@ -1298,14 +1351,7 @@ async function handleStaticFallback(
     const deliveryFee = Math.max(0, Number(body.deliveryFee ?? db.settings.deliveryFee));
     const freeDeliveryMin = Math.max(0, Number(body.freeDeliveryMin ?? db.settings.freeDeliveryMin));
 
-    const validCategories = new Set([
-      'Semua',
-      'Sembako',
-      'Kopi & Gula',
-      'Dapur & Bumbu',
-      'Kebersihan',
-      'Galon & Minuman',
-    ]);
+    const validCategories = new Set<string>(STORE_CATEGORIES);
     const rawPromo = body.promoBanner as Record<string, unknown> | undefined;
     const existingPromo = db.settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
     const nextPromoBanner =
@@ -1326,6 +1372,38 @@ async function handleStaticFallback(
           }
         : existingPromo;
 
+    const nextHeroImage = isValidUploadedPhoto(body.heroImage)
+      ? body.heroImage.trim()
+      : db.settings.heroImage;
+
+    let nextGalleryImages: StoreGalleryItem[] | undefined = db.settings.galleryImages;
+    if (Array.isArray(body.galleryImages)) {
+      const sanitized: StoreGalleryItem[] = [];
+      for (const rawItem of body.galleryImages.slice(0, 12)) {
+        if (!rawItem || typeof rawItem !== 'object') continue;
+        const candidate = rawItem as {
+          id?: unknown;
+          title?: unknown;
+          caption?: unknown;
+          image?: unknown;
+        };
+        if (!isValidUploadedPhoto(candidate.image)) continue;
+        const title = String(candidate.title || '').trim().slice(0, 80);
+        if (!title) continue;
+        sanitized.push({
+          id:
+            String(candidate.id || '')
+              .trim()
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 40) || randomId('gal'),
+          title,
+          caption: String(candidate.caption || '').trim().slice(0, 180),
+          image: candidate.image.trim(),
+        });
+      }
+      nextGalleryImages = sanitized;
+    }
+
     db.settings = {
       ...db.settings,
       name: nextName.length >= 2 ? nextName : db.settings.name,
@@ -1336,6 +1414,8 @@ async function handleStaticFallback(
       fullAddress: String(body.fullAddress ?? db.settings.fullAddress).trim() || db.settings.fullAddress,
       mapsUrl: safeMapsUrl,
       storeUrl: safeStoreUrl,
+      heroImage: nextHeroImage,
+      galleryImages: nextGalleryImages,
       hours: String(body.hours || db.settings.hours).trim(),
       daysOpen: String(body.daysOpen || db.settings.daysOpen).trim(),
       deliveryArea: String(body.deliveryArea || db.settings.deliveryArea).trim(),
@@ -1352,7 +1432,7 @@ async function handleStaticFallback(
       storeCoords:
         body.storeCoords === null ? null : parsedCoords ?? db.settings.storeCoords ?? null,
     };
-    recordLocalAuditLog(db, user, 'UBAH_PENGATURAN', 'StoreSettings', 'Perbarui profil / jam buka / ongkir / promo / koordinat / WA toko');
+    recordLocalAuditLog(db, user, 'UBAH_PENGATURAN', 'StoreSettings', 'Perbarui profil, foto etalase, jam buka, ongkir, promo, koordinat & WA toko');
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {settings: db.settings}};
   }
@@ -1678,6 +1758,9 @@ async function handleStaticFallback(
     const now = new Date().toISOString();
     order.status = nextStatus;
     order.updatedAt = now;
+    if (!order.handledBy) {
+      order.handledBy = user.displayName;
+    }
     if (nextStatus === 'DIANTAR' || (nextStatus === 'SELESAI' && order.deliveryMethod === 'cod')) {
       order.courierName = order.courierName || user.displayName;
     }
@@ -1726,6 +1809,18 @@ async function handleStaticFallback(
         if (product && variant) {
           variant.stock += item.quantity;
           syncProductAvailability(product);
+          db.stockMovements.unshift({
+            id: randomId('stk'),
+            productId: product.id,
+            productName: product.name,
+            variantId: variant.id,
+            variantLabel: variant.label,
+            type: 'MASUK',
+            quantityDelta: item.quantity,
+            note: `Pembatalan pesanan #${order.orderNumber}`,
+            actorName: user.displayName,
+            createdAt: now,
+          });
         }
       }
     }
@@ -1746,6 +1841,10 @@ async function handleStaticFallback(
           actorName: user.displayName,
           createdAt: now,
         });
+      }
+      const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+      if (activeShift && order.paymentMethod !== 'QRIS') {
+        activeShift.expectedCash += order.total;
       }
     }
     writeLocalDb(db);
@@ -1886,13 +1985,11 @@ async function handleStaticFallback(
     const stock = Math.max(0, Math.floor(Number(body.stock || 0)));
     const expiryDate = String(body.expiryDate || '').trim() || undefined;
     const uploadedImage = isValidUploadedPhoto(body.image) ? body.image.trim() : undefined;
-    const imageByCategory: Record<string, string> = {
-      Sembako: '/src/assets/images/produk_beras_minyak_telur_1795680105474.jpg',
-      'Kopi & Gula': '/src/assets/images/produk_kopi_lampung_gula_1795680105852.jpg',
-      'Dapur & Bumbu': '/src/assets/images/produk_bumbu_dapur_mie_1795680106723.jpg',
-      Kebersihan: '/src/assets/images/produk_sabun_deterjen_rumah_1795680106836.jpg',
-      'Galon & Minuman': '/src/assets/images/produk_galon_gas_minuman_1795680107564.jpg',
-    };
+    const validProductCats = STORE_CATEGORIES.filter((c) => c !== 'Semua');
+    if (name.length < 2 || !validProductCats.includes(category) || !Number.isFinite(price)) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Nama produk, kategori, dan harga wajib valid.'}};
+    }
+    const imageByCategory: Record<string, string> = CATEGORY_FALLBACK_IMAGES;
     const variantId = randomId('var');
     const newProduct: Product = {
       id: randomId('prd'),
@@ -1995,7 +2092,15 @@ async function handleStaticFallback(
       product.name = String(body.name).trim();
       product.imageAlt = product.name;
     }
-    if (body.category) product.category = body.category;
+    const validProductCats = STORE_CATEGORIES.filter(
+      (c): c is Exclude<ProductCategory, 'Semua'> => c !== 'Semua'
+    );
+    if (
+      body.category &&
+      validProductCats.includes(body.category as Exclude<ProductCategory, 'Semua'>)
+    ) {
+      product.category = body.category as Exclude<ProductCategory, 'Semua'>;
+    }
     if (String(body.description || '').trim()) product.description = String(body.description).trim();
     if (isValidUploadedPhoto(body.image)) product.image = body.image.trim();
     writeLocalDb(db);

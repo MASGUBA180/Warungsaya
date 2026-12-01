@@ -1,12 +1,13 @@
 import {AlertTriangle, Check, MessageCircle, X} from 'lucide-react';
 import {MotionConfig} from 'motion/react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {CartDrawer, CartItem} from './components/CartDrawer';
 import {CustomerAccountModal} from './components/CustomerAccountModal';
 import {Footer} from './components/Footer';
 import {Header} from './components/Header';
 import {HeroSection} from './components/HeroSection';
 import {LocationSection} from './components/LocationSection';
+import {MobileBottomNav} from './components/MobileBottomNav';
 import {StaffPortal} from './components/ops/StaffPortal';
 import {OrderTrackModal} from './components/OrderTrackModal';
 import {ProductCatalog} from './components/ProductCatalog';
@@ -461,6 +462,10 @@ function AppContent() {
   };
 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const cartQuantities = useMemo(
+    () => Object.fromEntries(cartItems.map((item) => [item.key, item.quantity])),
+    [cartItems]
+  );
   const storeWaDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6281279008899');
   const floatingWaHref = `https://wa.me/${storeWaDigits}?text=${encodeURIComponent(
     `Halo ${settings.name}, saya mau pesan kebutuhan harian.`
@@ -514,7 +519,7 @@ function AppContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors pb-16 lg:pb-0">
       {quotaBanner}
       <Header
         storeName={settings.name}
@@ -544,7 +549,15 @@ function AppContent() {
                 navigateSection('katalog');
               }}
             />
-            <HeroSection settings={settings} onSelectSection={navigateSection} />
+            <HeroSection
+              settings={settings}
+              onSelectSection={navigateSection}
+              onOpenCategoryCatalog={(category, initialQuery) => {
+                setSelectedCategory(category);
+                setSearchQuery(initialQuery || '');
+                navigateSection('katalog');
+              }}
+            />
           </>
         )}
 
@@ -558,6 +571,8 @@ function AppContent() {
             onSearchChange={setSearchQuery}
             onSelectProduct={(product) => setSelectedProduct(product)}
             onQuickAdd={(product, variant) => handleAddToCart(product, variant, 1)}
+            cartQuantities={cartQuantities}
+            onUpdateCartQuantity={handleUpdateQuantity}
           />
         )}
 
@@ -590,6 +605,7 @@ function AppContent() {
         product={selectedProduct}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+        cartQuantities={cartQuantities}
       />
 
       <CartDrawer
@@ -677,7 +693,7 @@ function AppContent() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 lg:bottom-20 left-4 right-4 sm:left-auto sm:right-5 z-40 sm:max-w-sm bg-zinc-900 dark:bg-zinc-800 border border-zinc-800 dark:border-zinc-700 text-white px-4 py-3 rounded-lg shadow-lg flex items-center justify-between sm:justify-start gap-3 text-sm"
+          className="fixed bottom-18 lg:bottom-20 left-4 right-4 sm:left-auto sm:right-5 z-40 sm:max-w-sm bg-zinc-900 dark:bg-zinc-800 border border-zinc-800 dark:border-zinc-700 text-white px-4 py-3 rounded-lg shadow-lg flex items-center justify-between sm:justify-start gap-3 text-sm"
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -711,6 +727,19 @@ function AppContent() {
           <span>Pesan via WA</span>
         </a>
       )}
+
+      <MobileBottomNav
+        activeSection={activeSection}
+        cartCount={totalCartCount}
+        hasCustomer={Boolean(customer && customerToken)}
+        onSelectSection={navigateSection}
+        onOpenCart={() => setIsCartOpen(true)}
+        onOpenTracker={() => {
+          setTrackerInitialCode('');
+          setIsTrackerOpen(true);
+        }}
+        onOpenAccount={() => setIsAccountOpen(true)}
+      />
     </div>
   );
 }

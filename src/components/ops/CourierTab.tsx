@@ -118,6 +118,8 @@ export function CourierTab({
   const [checkpoint, setCheckpoint] = useState<DeliveryCheckpoint>('MENUJU_LOKASI');
   const [locationNote, setLocationNote] = useState('');
   const [etaMinutes, setEtaMinutes] = useState('10');
+  const [actionError, setActionError] = useState('');
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [proofNote, setProofNote] = useState('');
   const [proofPhoto, setProofPhoto] = useState<string | undefined>(undefined);
   const [uploadingProof, setUploadingProof] = useState(false);
@@ -237,9 +239,11 @@ export function CourierTab({
   };
 
   const updateDeliveryStatus = async (orderId: string, status: OrderStatus) => {
+    setActionError('');
+    setUpdatingOrderId(orderId);
     try {
       const useSelectedProof = selectedOrder?.id === orderId;
-      const res = await apiFetch(`/api/ops/orders/${orderId}/status`, {
+      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -259,9 +263,13 @@ export function CourierTab({
           setAutoGpsActive(false);
         }
         await onRefresh();
+      } else {
+        setActionError(res.data.error || 'Gagal memperbarui status pengantaran.');
       }
     } catch {
-      // ignore transient
+      setActionError('Tidak dapat terhubung ke server saat memperbarui status antaran.');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -843,26 +851,40 @@ export function CourierTab({
                     {(ord.status === 'MENUNGGU' || ord.status === 'DISIAPKAN') && (
                       <button
                         type="button"
+                        disabled={updatingOrderId === ord.id}
                         onClick={() => updateDeliveryStatus(ord.id, 'DIANTAR')}
-                        className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+                        className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[40px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
                         <Truck className="w-4 h-4" aria-hidden="true" />
-                        <span>Mulai Antar + Notif WA</span>
+                        <span>
+                          {updatingOrderId === ord.id ? 'Memproses...' : 'Mulai Antar + Notif WA'}
+                        </span>
                       </button>
                     )}
 
                     {ord.status === 'DIANTAR' && (
                       <button
                         type="button"
+                        disabled={updatingOrderId === ord.id}
                         onClick={() => updateDeliveryStatus(ord.id, 'SELESAI')}
-                        className="flex-1 py-2.5 px-4 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                        className="flex-1 py-2.5 px-4 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
-                        {ord.paymentStatus === 'LUNAS'
-                          ? 'Selesai Diserahkan (Sudah Lunas)'
-                          : 'Selesai Diterima & Terima Tunai'}
+                        {updatingOrderId === ord.id
+                          ? 'Memproses...'
+                          : ord.paymentStatus === 'LUNAS'
+                            ? 'Selesai Diserahkan (Sudah Lunas)'
+                            : 'Selesai Diterima & Terima Tunai'}
                       </button>
                     )}
                   </div>
+                  {actionError && updatingOrderId === null && (
+                    <p
+                      role="alert"
+                      className="text-[11px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5"
+                    >
+                      {actionError}
+                    </p>
+                  )}
                 </div>
               );
             })}

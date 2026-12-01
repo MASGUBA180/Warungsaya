@@ -12,10 +12,16 @@ export type StoreSection = 'beranda' | 'katalog' | 'lokasi';
 export type ProductCategory =
   | 'Semua'
   | 'Sembako'
-  | 'Kopi & Gula'
+  | 'Sayur & Buah'
+  | 'Lauk & Frozen'
   | 'Dapur & Bumbu'
+  | 'Kopi & Gula'
+  | 'Snack & Roti'
+  | 'Galon & Minuman'
+  | 'Susu & Bayi'
+  | 'Perawatan Diri'
   | 'Kebersihan'
-  | 'Galon & Minuman';
+  | 'Obat & P3K';
 
 export type OrderStatus =
   | 'MENUNGGU'
@@ -103,6 +109,13 @@ export interface PromotionalBannerConfig {
   targetCategory?: ProductCategory;
 }
 
+export interface StoreGalleryItem {
+  id: string;
+  title: string;
+  caption?: string;
+  image: string;
+}
+
 export interface StoreSettings {
   name: string;
   tagline: string;
@@ -118,6 +131,7 @@ export interface StoreSettings {
   mapsUrl: string;
   storeUrl?: string;
   heroImage: string;
+  galleryImages?: StoreGalleryItem[];
   storeCoords?: GeoPoint | null;
   whatsappNumber?: string;
   qrisMerchantName?: string;

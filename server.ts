@@ -18,6 +18,7 @@ import {
   normalizePhoneDigits,
 } from './src/lib/qrisHelpers.ts';
 import {isValidUploadedPhoto} from './src/lib/imageHelpers.ts';
+import {CATEGORY_FALLBACK_IMAGES, STORE_CATEGORIES} from './src/lib/storeData.ts';
 import type {
   AuthUser,
   CashierShift,
@@ -34,6 +35,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   Product,
+  StoreGalleryItem,
   StoreSettings,
   SupplierDelivery,
   WhatsappNotification,
@@ -61,13 +63,9 @@ const DIRECTOR_MANAGED_ROLES: DivisionRole[] = [
   'KEUANGAN',
 ];
 
-const VALID_CATEGORIES = [
-  'Sembako',
-  'Kopi & Gula',
-  'Dapur & Bumbu',
-  'Kebersihan',
-  'Galon & Minuman',
-] as const;
+const VALID_CATEGORIES = STORE_CATEGORIES.filter(
+  (c): c is Exclude<(typeof STORE_CATEGORIES)[number], 'Semua'> => c !== 'Semua'
+);
 
 const VALID_COMPLAINT_CATEGORIES: ComplaintCategory[] = [
   'BARANG_RUSAK',
@@ -1261,7 +1259,10 @@ async function startServer() {
       .filter((o) => o.status === 'SELESAI')
       .reduce((orderSum, ord) => {
         const orderGross = ord.items.reduce(
-          (itemSum, i) => itemSum + (i.unitPrice - (i.costPrice || 0)) * i.quantity,
+          (itemSum, i) =>
+            itemSum +
+            (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
+              i.quantity,
           0
         );
         return orderSum + orderGross - (ord.discountAmount || 0);
@@ -1439,14 +1440,7 @@ async function startServer() {
         ? String(req.body?.qrisNmid ?? db.settings.qrisNmid ?? 'ID1020260000188').trim()
         : db.settings.qrisNmid;
 
-      const validCategories = new Set([
-        'Semua',
-        'Sembako',
-        'Kopi & Gula',
-        'Dapur & Bumbu',
-        'Kebersihan',
-        'Galon & Minuman',
-      ]);
+      const validCategories = new Set<string>(STORE_CATEGORIES);
       const rawPromo = req.body?.promoBanner;
       const existingPromo = db.settings.promoBanner ?? {
         enabled: true,
@@ -1490,6 +1484,38 @@ async function startServer() {
             }
           : existingPromo;
 
+      const nextHeroImage = isValidUploadedPhoto(req.body?.heroImage)
+        ? req.body.heroImage.trim()
+        : db.settings.heroImage;
+
+      let nextGalleryImages: StoreGalleryItem[] | undefined = db.settings.galleryImages;
+      if (Array.isArray(req.body?.galleryImages)) {
+        const sanitized: StoreGalleryItem[] = [];
+        for (const rawItem of req.body.galleryImages.slice(0, 12)) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
+          const candidate = rawItem as {
+            id?: unknown;
+            title?: unknown;
+            caption?: unknown;
+            image?: unknown;
+          };
+          if (!isValidUploadedPhoto(candidate.image)) continue;
+          const title = String(candidate.title || '').trim().slice(0, 80);
+          if (!title) continue;
+          sanitized.push({
+            id:
+              String(candidate.id || '')
+                .trim()
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .slice(0, 40) || `gal-${crypto.randomUUID().slice(0, 8)}`,
+            title,
+            caption: String(candidate.caption || '').trim().slice(0, 180),
+            image: candidate.image.trim(),
+          });
+        }
+        nextGalleryImages = sanitized;
+      }
+
       db.settings = {
         ...db.settings,
         name: name.length >= 2 ? name : db.settings.name,
@@ -1500,6 +1526,8 @@ async function startServer() {
         fullAddress: fullAddress || db.settings.fullAddress,
         mapsUrl: safeMapsUrl,
         storeUrl: safeStoreUrl,
+        heroImage: nextHeroImage,
+        galleryImages: nextGalleryImages,
         hours,
         daysOpen,
         deliveryArea,
@@ -1521,7 +1549,7 @@ async function startServer() {
         req.user!,
         'UBAH_PENGATURAN',
         'StoreSettings',
-        `Perbarui profil / jam buka / ongkir / promo / koordinat / WA toko`
+        `Perbarui profil, foto etalase, jam buka, ongkir, promo, koordinat & WA toko`
       );
       saveDatabase(db);
       res.json({settings: db.settings});
@@ -2439,13 +2467,7 @@ async function startServer() {
         return;
       }
 
-      const imageByCategory: Record<string, string> = {
-        Sembako: '/src/assets/images/produk_beras_minyak_telur_1795680105474.jpg',
-        'Kopi & Gula': '/src/assets/images/produk_kopi_lampung_gula_1795680105852.jpg',
-        'Dapur & Bumbu': '/src/assets/images/produk_bumbu_dapur_mie_1795680106723.jpg',
-        Kebersihan: '/src/assets/images/produk_sabun_deterjen_rumah_1795680106836.jpg',
-        'Galon & Minuman': '/src/assets/images/produk_galon_gas_minuman_1795680107564.jpg',
-      };
+      const imageByCategory: Record<string, string> = CATEGORY_FALLBACK_IMAGES;
 
       const db = loadDatabase();
       const idSlug = `${name

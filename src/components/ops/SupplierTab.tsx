@@ -305,21 +305,30 @@ export function SupplierTab({
     }
   };
 
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+
   const handleCancelDelivery = async (deliveryId: string) => {
     setTableError('');
-    const res = await apiFetch<{error?: string}>(
-      `/api/ops/supplier/deliveries/${deliveryId}`,
-      {
-        method: 'DELETE',
-        headers: {Authorization: `Bearer ${authToken}`},
+    setCancellingId(deliveryId);
+    try {
+      const res = await apiFetch<{error?: string}>(
+        `/api/ops/supplier/deliveries/${deliveryId}`,
+        {
+          method: 'DELETE',
+          headers: {Authorization: `Bearer ${authToken}`},
+        }
+      );
+      if (!res.ok) {
+        setTableError(res.data.error || 'Gagal membatalkan kiriman suplai.');
+        return;
       }
-    );
-    if (!res.ok) {
-      setTableError(res.data.error || 'Gagal membatalkan kiriman suplai.');
-      return;
+      setConfirmCancelId(null);
+      await onRefresh();
+    } catch {
+      setTableError('Gagal menghubungi server saat membatalkan kiriman.');
+    } finally {
+      setCancellingId(null);
     }
-    setConfirmCancelId(null);
-    await onRefresh();
   };
 
   const pendingDeliveries = supplierDeliveries.filter(
@@ -1018,10 +1027,11 @@ export function SupplierTab({
                                 {confirmCancelId === d.id ? (
                                   <button
                                     type="button"
+                                    disabled={cancellingId === d.id}
                                     onClick={() => handleCancelDelivery(d.id)}
-                                    className="px-2.5 py-1.5 rounded bg-red-600 text-white text-xs font-semibold hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                                    className="px-2.5 py-1.5 rounded bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                                   >
-                                    Yakin Batal?
+                                    {cancellingId === d.id ? '...' : 'Yakin Batal?'}
                                   </button>
                                 ) : (
                                   <button
