@@ -1,10 +1,23 @@
+const ALLOWED_RASTER_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
+
+const BASE64_RASTER_DATA_URI_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+const SAFE_LOCAL_ASSET_PATH_RE =
+  /^\/(?:src\/assets\/images|assets)\/[A-Za-z0-9_./-]+$/;
+
 export async function compressImageFileToDataUrl(
   file: File,
   maxWidth = 720,
   quality = 0.72
 ): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Pilih file gambar (JPG, PNG, atau WebP).');
+  if (!ALLOWED_RASTER_MIME_TYPES.has(file.type.toLowerCase())) {
+    throw new Error('Pilih file gambar JPG, PNG, atau WebP.');
   }
 
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
@@ -29,7 +42,9 @@ export async function compressImageFileToDataUrl(
   canvas.width = targetWidth;
   canvas.height = targetHeight;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return rawDataUrl;
+  if (!ctx) {
+    throw new Error('Browser tidak mendukung pemrosesan gambar kanvas.');
+  }
 
   ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
   const webpDataUrl = canvas.toDataURL('image/webp', quality);
@@ -43,9 +58,11 @@ export function isValidUploadedPhoto(val: unknown): val is string {
   if (typeof val !== 'string') return false;
   const trimmed = val.trim();
   if (!trimmed || trimmed.length > 1_200_000) return false;
-  return (
-    trimmed.startsWith('data:image/') ||
-    trimmed.startsWith('/src/assets/images/') ||
-    trimmed.startsWith('/assets/')
-  );
+  if (BASE64_RASTER_DATA_URI_RE.test(trimmed)) {
+    return true;
+  }
+  if (SAFE_LOCAL_ASSET_PATH_RE.test(trimmed) && !trimmed.includes('..')) {
+    return true;
+  }
+  return false;
 }

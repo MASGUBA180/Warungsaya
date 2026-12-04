@@ -2,6 +2,7 @@ import {
   ArrowUpDown,
   Coffee,
   Cookie,
+  Flame,
   GlassWater,
   HeartPulse,
   LayoutGrid,
@@ -11,6 +12,7 @@ import {
   PackageCheck,
   Plus,
   RotateCcw,
+  Scale,
   Search,
   ShoppingBasket,
   Snowflake,
@@ -23,7 +25,8 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {useMemo, useState} from 'react';
-import {formatRupiah, STORE_CATEGORIES} from '../lib/storeData';
+import {calculatePriceFromGrams, formatGramsSummary, formatRupiahInt} from '../lib/scaleCalculator';
+import {formatRupiah, getVariantStockGrams, STORE_CATEGORIES} from '../lib/storeData';
 import type {Product, ProductCategory, ProductVariant} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
@@ -42,6 +45,7 @@ const CATEGORY_ICONS: Record<ProductCategory, typeof LayoutGrid> = {
   'Perawatan Diri': Sparkles,
   Kebersihan: SprayCan,
   'Obat & P3K': HeartPulse,
+  'Rokok & Korek': Flame,
 };
 
 interface ProductCatalogProps {
@@ -53,9 +57,22 @@ interface ProductCatalogProps {
   onSearchChange: (value: string) => void;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product, variant: ProductVariant) => void;
+  onQuickAddWeighed?: (
+    product: Product,
+    weightGrams: number,
+    weightDisplay: string,
+    unitPrice: number
+  ) => void;
   cartQuantities?: Record<string, number>;
   onUpdateCartQuantity?: (key: string, delta: number) => void;
 }
+
+const CARD_WEIGHT_CHIPS: {grams: number; label: string}[] = [
+  {grams: 100, label: '1 ons'},
+  {grams: 250, label: '2,5 ons'},
+  {grams: 500, label: '5 ons'},
+  {grams: 1000, label: '1 kg'},
+];
 
 export function ProductCatalog({
   products,
@@ -66,6 +83,7 @@ export function ProductCatalog({
   onSearchChange,
   onSelectProduct,
   onQuickAdd,
+  onQuickAddWeighed,
   cartQuantities,
   onUpdateCartQuantity,
 }: ProductCatalogProps) {
@@ -109,8 +127,16 @@ export function ProductCatalog({
       if (sortBy === 'DEFAULT') return 0;
       const aVar = a.variants.find((v) => v.stock > 0) ?? a.variants[0];
       const bVar = b.variants.find((v) => v.stock > 0) ?? b.variants[0];
-      if (sortBy === 'PRICE_ASC') return (aVar?.price || 0) - (bVar?.price || 0);
-      if (sortBy === 'PRICE_DESC') return (bVar?.price || 0) - (aVar?.price || 0);
+      const aPrice =
+        a.sellByWeight && a.pricePerKg
+          ? calculatePriceFromGrams({grossGrams: 100, pricePerKg: a.pricePerKg}).finalSubtotal
+          : aVar?.price || 0;
+      const bPrice =
+        b.sellByWeight && b.pricePerKg
+          ? calculatePriceFromGrams({grossGrams: 100, pricePerKg: b.pricePerKg}).finalSubtotal
+          : bVar?.price || 0;
+      if (sortBy === 'PRICE_ASC') return aPrice - bPrice;
+      if (sortBy === 'PRICE_DESC') return bPrice - aPrice;
       const aStock = a.variants.reduce((s, v) => s + v.stock, 0);
       const bStock = b.variants.reduce((s, v) => s + v.stock, 0);
       return bStock - aStock;
@@ -347,9 +373,27 @@ export function ProductCatalog({
               {filteredProducts.map((product, index) => {
                 const defaultVariant =
                   product.variants.find((v) => v.stock > 0) ?? product.variants[0];
-                const isOutOfStock = !defaultVariant || defaultVariant.stock <= 0;
+                const pricePerKg = product.pricePerKg ?? defaultVariant?.price ?? 0;
+                const isWeighable = Boolean(
+                  product.sellByWeight && defaultVariant && pricePerKg >= 500 && onQuickAddWeighed
+                );
+                const availableGrams = defaultVariant ? getVariantStockGrams(defaultVariant) : 0;
+                const alreadyInCartGrams =
+                  isWeighable && cartQuantities
+                    ? Object.entries(cartQuantities).reduce((sum, [key, qty]) => {
+                        if (!key.startsWith(`${product.id}__`)) return sum;
+                        const match = key.match(/__w(\d+)$/);
+                        return match ? sum + Number(match[1]) * Number(qty || 0) : sum;
+                      }, 0)
+                    : 0;
+                const remainingGrams = Math.max(0, availableGrams - alreadyInCartGrams);
+                const isOutOfStock =
+                  !defaultVariant || (isWeighable ? availableGrams < 100 : defaultVariant.stock <= 0);
                 const cartKey = defaultVariant ? `${product.id}__${defaultVariant.id}` : '';
                 const inCartQty = cartKey ? (cartQuantities?.[cartKey] || 0) : 0;
+                const oneOnsPrice = isWeighable
+                  ? calculatePriceFromGrams({grossGrams: 100, pricePerKg}).finalSubtotal
+                  : 0;
 
                 return (
                   <motion.article
@@ -384,18 +428,42 @@ export function ProductCatalog({
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                             <span>{product.category}</span>
                             <span aria-hidden="true">·</span>
-                            <span className={isOutOfStock ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
-                              {isOutOfStock
-                                ? 'Stok Habis'
-                                : `Sisa ${defaultVariant.stock} unit`}
-                            </span>
-                            {product.variants.length > 1 && (
+                            {isWeighable ? (
+                              <span
+                                className={
+                                  isOutOfStock
+                                    ? 'text-red-600 dark:text-red-400 font-medium'
+                                    : 'tabular-price'
+                                }
+                              >
+                                {isOutOfStock
+                                  ? 'Stok Habis'
+                                  : `Stok ${formatGramsSummary(availableGrams).compactWeightLabel}`}
+                              </span>
+                            ) : (
+                              <span className={isOutOfStock ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
+                                {isOutOfStock
+                                  ? 'Stok Habis'
+                                  : `Sisa ${defaultVariant.stock} unit`}
+                              </span>
+                            )}
+                            {isWeighable ? (
                               <>
                                 <span aria-hidden="true">·</span>
-                                <span className="text-[#14532D] dark:text-emerald-400 font-medium">
-                                  {product.variants.length} kemasan
+                                <span className="text-[#14532D] dark:text-emerald-400 font-medium inline-flex items-center gap-1">
+                                  <Scale className="w-3 h-3" aria-hidden="true" />
+                                  <span>Bisa Timbang</span>
                                 </span>
                               </>
+                            ) : (
+                              product.variants.length > 1 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#14532D] dark:text-emerald-400 font-medium">
+                                    {product.variants.length} kemasan
+                                  </span>
+                                </>
+                              )
                             )}
                           </div>
 
@@ -410,52 +478,118 @@ export function ProductCatalog({
                       </button>
                     </div>
 
-                    <div className="px-5 pb-5 pt-3 mt-auto border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                          {defaultVariant.label}
-                        </p>
-                        <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
-                          {formatRupiah(defaultVariant.price)}
-                        </p>
-                      </div>
+                    {isWeighable ? (
+                      <div className="px-5 pb-5 pt-3 mt-auto border-t border-zinc-100 dark:border-zinc-800 space-y-2.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Mulai 1 ons (100 g)
+                            </p>
+                            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                              {formatRupiahInt(oneOnsPrice)}
+                            </p>
+                          </div>
+                          <p className="text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
+                            {formatRupiah(pricePerKg)}/kg
+                          </p>
+                        </div>
 
-                      {inCartQty > 0 && onUpdateCartQuantity ? (
-                        <div className="inline-flex items-center border border-[#14532D] dark:border-emerald-600 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/50 shrink-0">
+                        <div className="flex flex-wrap gap-1.5">
+                          {CARD_WEIGHT_CHIPS.map((chip) => {
+                            const disabled = remainingGrams < chip.grams;
+                            const chipCalc = calculatePriceFromGrams({
+                              grossGrams: chip.grams,
+                              pricePerKg,
+                            });
+                            const chipDisplay = formatGramsSummary(chip.grams).compactWeightLabel;
+                            const chipQty = defaultVariant
+                              ? cartQuantities?.[`${product.id}__${defaultVariant.id}__w${chip.grams}`] || 0
+                              : 0;
+                            return (
+                              <motion.button
+                                key={chip.grams}
+                                type="button"
+                                whileTap={{scale: 0.95}}
+                                disabled={disabled}
+                                onClick={() =>
+                                  onQuickAddWeighed?.(
+                                    product,
+                                    chip.grams,
+                                    chipDisplay,
+                                    chipCalc.finalSubtotal
+                                  )
+                                }
+                                title={`Tambah ${chip.label} (${formatRupiahInt(chipCalc.finalSubtotal)})`}
+                                className={`px-2.5 py-1.5 min-h-[34px] rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+                                  chipQty > 0
+                                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                                    : 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-[#14532D] dark:hover:bg-emerald-700 hover:text-white hover:border-[#14532D] dark:hover:border-emerald-700'
+                                }`}
+                              >
+                                <span className="tabular-price">
+                                  {chip.label}
+                                  {chipQty > 0 ? ` (×${chipQty})` : ''}
+                                </span>
+                              </motion.button>
+                            );
+                          })}
                           <button
                             type="button"
-                            onClick={() => onUpdateCartQuantity(cartKey, -1)}
-                            aria-label={`Kurangi ${product.name}`}
-                            className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-l-lg cursor-pointer"
+                            onClick={() => onSelectProduct(product)}
+                            className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="px-2.5 text-xs font-bold text-[#14532D] dark:text-emerald-300 tabular-price">
-                            {inCartQty}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={inCartQty >= defaultVariant.stock}
-                            onClick={() => onUpdateCartQuantity(cartKey, 1)}
-                            aria-label={`Tambah ${product.name}`}
-                            className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-40 rounded-r-lg cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
+                            Timbang Lain
                           </button>
                         </div>
-                      ) : (
-                        <motion.button
-                          type="button"
-                          whileTap={{scale: 0.95}}
-                          disabled={isOutOfStock}
-                          onClick={() => onQuickAdd(product, defaultVariant)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-semibold hover:bg-[#14532D] dark:hover:bg-emerald-700 hover:text-white hover:border-[#14532D] dark:hover:border-emerald-700 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500"
-                        >
-                          <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>{isOutOfStock ? 'Habis' : 'Tambah'}</span>
-                        </motion.button>
-                      )}
-                    </div>
+                      </div>
+                    ) : (
+                      <div className="px-5 pb-5 pt-3 mt-auto border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            {defaultVariant.label}
+                          </p>
+                          <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                            {formatRupiah(defaultVariant.price)}
+                          </p>
+                        </div>
+
+                        {inCartQty > 0 && onUpdateCartQuantity ? (
+                          <div className="inline-flex items-center border border-[#14532D] dark:border-emerald-600 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/50 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onUpdateCartQuantity(cartKey, -1)}
+                              aria-label={`Kurangi ${product.name}`}
+                              className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-l-lg cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-2.5 text-xs font-bold text-[#14532D] dark:text-emerald-300 tabular-price">
+                              {inCartQty}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={inCartQty >= defaultVariant.stock}
+                              onClick={() => onUpdateCartQuantity(cartKey, 1)}
+                              aria-label={`Tambah ${product.name}`}
+                              className="p-2 min-h-[38px] text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 disabled:opacity-40 rounded-r-lg cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <motion.button
+                            type="button"
+                            whileTap={{scale: 0.95}}
+                            disabled={isOutOfStock}
+                            onClick={() => onQuickAdd(product, defaultVariant)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs font-semibold hover:bg-[#14532D] dark:hover:bg-emerald-700 hover:text-white hover:border-[#14532D] dark:hover:border-emerald-700 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>{isOutOfStock ? 'Habis' : 'Tambah'}</span>
+                          </motion.button>
+                        )}
+                      </div>
+                    )}
                   </motion.article>
                 );
               })}

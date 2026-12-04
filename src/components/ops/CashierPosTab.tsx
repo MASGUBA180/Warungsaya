@@ -23,6 +23,7 @@ import {
   DEFAULT_STORE_SETTINGS,
   formatRupiah,
   formatShortDate,
+  getVariantStockGrams,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   STORE_CATEGORIES,
@@ -53,7 +54,13 @@ import type {
 import {QrisCard} from '../QrisCard';
 import {BarcodeScannerModal} from './BarcodeScannerModal';
 import {ScaleCalculatorPanel, type WeighedBasketPayload} from './ScaleCalculatorPanel';
-import {formatGramsSummary, formatWeighedItemDescription} from '../../lib/scaleCalculator';
+import {
+  calculatePriceFromGrams,
+  DEFAULT_SCALE_SETTINGS,
+  formatGramsSummary,
+  formatRupiahInt,
+  formatWeighedItemDescription,
+} from '../../lib/scaleCalculator';
 
 type PosBasketItem =
   | {
@@ -198,6 +205,12 @@ export function CashierPosTab({
   const [fastPosMode, setFastPosMode] = useState(false);
   const [posLeftView, setPosLeftView] = useState<'CATALOG' | 'SCALE'>('CATALOG');
   const [editingWeighedItem, setEditingWeighedItem] = useState<WeighedBasketPayload | null>(null);
+  const [preselectedScaleItem, setPreselectedScaleItem] = useState<{
+    productId: string;
+    productName: string;
+    pricePerKg: number;
+    key: number;
+  } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [searchPos, setSearchPos] = useState('');
   const [posCategory, setPosCategory] = useState<ProductCategory>('Semua');
@@ -310,7 +323,41 @@ export function CashierPosTab({
     });
   };
 
+  const weighedGramsByProduct = new Map<string, number>();
+  for (const item of basket) {
+    if (item.kind === 'WEIGHT' && item.weighed.productId) {
+      weighedGramsByProduct.set(
+        item.weighed.productId,
+        (weighedGramsByProduct.get(item.weighed.productId) || 0) + item.weighed.weightGrams
+      );
+    }
+  }
+
   const handleAddWeighedItem = (payload: WeighedBasketPayload) => {
+    if (payload.productId) {
+      const liveProd = products.find((p) => p.id === payload.productId);
+      const primaryVar = liveProd?.variants[0];
+      if (liveProd && primaryVar) {
+        const availableGrams = getVariantStockGrams(primaryVar);
+        const usedGramsExclEdit = basket.reduce((sum, item) => {
+          if (item.kind !== 'WEIGHT') return sum;
+          if (payload.editKey && item.key === payload.editKey) return sum;
+          if (item.weighed.productId !== payload.productId) return sum;
+          return sum + item.weighed.weightGrams;
+        }, 0);
+        if (usedGramsExclEdit + payload.weightGrams > availableGrams) {
+          const remaining = Math.max(0, availableGrams - usedGramsExclEdit);
+          const remLabel =
+            remaining >= 100
+              ? formatGramsSummary(remaining).compactWeightLabel
+              : `${remaining} g`;
+          setPosError(
+            `Stok ${liveProd.name} tersisa ${remLabel} lagi setelah keranjang kasir saat ini.`
+          );
+          return;
+        }
+      }
+    }
     if (payload.editKey) {
       setBasket((prev) =>
         prev.map((i) =>
@@ -1300,6 +1347,7 @@ export function CashierPosTab({
             <ScaleCalculatorPanel
               products={products}
               editingItem={editingWeighedItem}
+              preselectedItem={preselectedScaleItem}
               onCancelEdit={() => setEditingWeighedItem(null)}
               onAddWeighedItem={handleAddWeighedItem}
             />
@@ -1375,61 +1423,161 @@ export function CashierPosTab({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
-                  {filteredProducts.map((product) => (
-                    <div
-                      key={product.id}
-                      className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
-                    >
-                      <div>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">{product.category}</p>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{product.name}</p>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {product.variants.map((variant) => {
-                          const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
-                          const isCriticalStock = variant.stock > 0 && variant.stock < 5;
-                          return (
-                            <button
-                              key={variant.id}
-                              type="button"
-                              disabled={variant.stock <= 0}
-                              onClick={() => addToBasket(product, variant)}
-                              className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
-                                inCartQty > 0
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
-                                  : isCriticalStock
-                                    ? 'bg-red-50/70 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 hover:border-red-500'
-                                    : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
-                              }`}
-                            >
-                              <span className="tabular-price">
-                                {variant.label} · {formatRupiah(variant.price)}{' '}
-                                <span
-                                  className={
-                                    variant.stock <= 0 || isCriticalStock
-                                      ? 'text-red-700 dark:text-red-400 font-bold'
-                                      : ''
-                                  }
-                                >
-                                  ({variant.stock <= 0 ? 'Habis' : variant.stock})
-                                </span>
-                                {inCartQty > 0 && (
-                                  <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
-                                    [×{inCartQty}]
-                                  </strong>
-                                )}
-                              </span>
-                              {variant.sku && (
-                                <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
-                                  SKU: {variant.sku}
+                  {filteredProducts.map((product) => {
+                    const primaryVar = product.variants[0];
+                    const pricePerKg = product.pricePerKg ?? primaryVar?.price ?? 0;
+                    const isWeighable = Boolean(
+                      product.sellByWeight && primaryVar && pricePerKg >= 500
+                    );
+                    const availableGrams = primaryVar ? getVariantStockGrams(primaryVar) : 0;
+                    const inBasketGrams = weighedGramsByProduct.get(product.id) || 0;
+                    const remainingGrams = Math.max(0, availableGrams - inBasketGrams);
+                    const posWeightChips = [
+                      {grams: 100, label: '1 ons'},
+                      {grams: 250, label: '2,5 ons'},
+                      {grams: 500, label: '5 ons'},
+                      {grams: 750, label: '7,5 ons'},
+                      {grams: 1000, label: '1 kg'},
+                      {grams: 2000, label: '2 kg'},
+                    ];
+                    return (
+                      <div
+                        key={product.id}
+                        className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-2.5 bg-zinc-50/50 dark:bg-zinc-800/40"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                              {product.category}
+                              {isWeighable && (
+                                <span className="ml-1.5 text-[#14532D] dark:text-emerald-400 font-medium tabular-price">
+                                  · {formatRupiah(pricePerKg)}/kg
                                 </span>
                               )}
+                            </p>
+                            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                              {product.name}
+                            </p>
+                          </div>
+                          {isWeighable && (
+                            <span
+                              className={`text-[11px] font-medium tabular-price shrink-0 ${
+                                availableGrams < 100
+                                  ? 'text-red-600 dark:text-red-400 font-bold'
+                                  : 'text-zinc-500 dark:text-zinc-400'
+                              }`}
+                            >
+                              {availableGrams < 100
+                                ? 'Habis'
+                                : `Stok ${formatGramsSummary(availableGrams).compactWeightLabel}`}
+                            </span>
+                          )}
+                        </div>
+
+                        {isWeighable ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {posWeightChips.map((chip) => {
+                              const calc = calculatePriceFromGrams({
+                                grossGrams: chip.grams,
+                                pricePerKg,
+                              });
+                              const summary = formatGramsSummary(chip.grams);
+                              const disabled = remainingGrams < chip.grams;
+                              return (
+                                <button
+                                  key={chip.grams}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() =>
+                                    handleAddWeighedItem({
+                                      productId: product.id,
+                                      productName: product.name,
+                                      weightGrams: chip.grams,
+                                      tareGrams: 0,
+                                      weightDisplay: summary.compactWeightLabel,
+                                      pricePerKg,
+                                      rawSubtotalBeforeRounding: calc.rawSubtotal,
+                                      finalSubtotal: calc.finalSubtotal,
+                                      roundingStep: DEFAULT_SCALE_SETTINGS.roundingStep,
+                                      roundingDirection: DEFAULT_SCALE_SETTINGS.roundingDirection,
+                                      maxGrams: availableGrams,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-md text-xs font-medium border bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400 cursor-pointer disabled:opacity-40"
+                                >
+                                  <span className="tabular-price">
+                                    {chip.label} · {formatRupiahInt(calc.finalSubtotal)}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingWeighedItem(null);
+                                setPreselectedScaleItem({
+                                  productId: product.id,
+                                  productName: product.name,
+                                  pricePerKg,
+                                  key: Date.now(),
+                                });
+                                setPosLeftView('SCALE');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold border border-[#14532D]/40 dark:border-emerald-600/50 bg-emerald-50/70 dark:bg-emerald-950/40 text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
+                            >
+                              <Scale className="w-3 h-3" aria-hidden="true" />
+                              <span>Timbang Lain</span>
                             </button>
-                          );
-                        })}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {product.variants.map((variant) => {
+                              const inCartQty = basketQtyMap.get(`${product.id}__${variant.id}`) || 0;
+                              const isCriticalStock = variant.stock > 0 && variant.stock < 5;
+                              return (
+                                <button
+                                  key={variant.id}
+                                  type="button"
+                                  disabled={variant.stock <= 0}
+                                  onClick={() => addToBasket(product, variant)}
+                                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border text-left cursor-pointer disabled:opacity-40 ${
+                                    inCartQty > 0
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#14532D] dark:border-emerald-500 text-[#14532D] dark:text-emerald-300'
+                                      : isCriticalStock
+                                        ? 'bg-red-50/70 dark:bg-red-950/30 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200 hover:border-red-500'
+                                        : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] dark:hover:border-emerald-500 hover:text-[#14532D] dark:hover:text-emerald-400'
+                                  }`}
+                                >
+                                  <span className="tabular-price">
+                                    {variant.label} · {formatRupiah(variant.price)}{' '}
+                                    <span
+                                      className={
+                                        variant.stock <= 0 || isCriticalStock
+                                          ? 'text-red-700 dark:text-red-400 font-bold'
+                                          : ''
+                                      }
+                                    >
+                                      ({variant.stock <= 0 ? 'Habis' : variant.stock})
+                                    </span>
+                                    {inCartQty > 0 && (
+                                      <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
+                                        [×{inCartQty}]
+                                      </strong>
+                                    )}
+                                  </span>
+                                  {variant.sku && (
+                                    <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                                      SKU: {variant.sku}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </>

@@ -24,10 +24,16 @@ import {
   applyPriceRounding,
   calculatePriceFromGrams,
   DEFAULT_SCALE_SETTINGS,
+  formatGramsSummary,
   type RoundingDirection,
   type RoundingStep,
 } from './src/lib/scaleCalculator.ts';
-import {CATEGORY_FALLBACK_IMAGES, STORE_CATEGORIES} from './src/lib/storeData.ts';
+import {
+  CATEGORY_FALLBACK_IMAGES,
+  getVariantStockGrams,
+  setVariantStockGrams,
+  STORE_CATEGORIES,
+} from './src/lib/storeData.ts';
 import type {
   AuthUser,
   CashierShift,
@@ -44,6 +50,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   Product,
+  ProductVariant,
   StoreGalleryItem,
   StoreSettings,
   SupplierDelivery,
@@ -266,6 +273,7 @@ function sanitizeProductForPublic(product: Product): Product {
       sku: v.sku,
       price: v.price,
       stock: v.stock,
+      stockGrams: v.stockGrams,
       minStock: v.minStock,
       expiryDate: v.expiryDate,
     })),
@@ -365,22 +373,37 @@ function recordAuditLog(
   }
 }
 
+function isValidHttpOrHttpsUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function resolveRequestStoreUrl(req: express.Request, settings: StoreSettings): string {
   const configured = (settings.storeUrl || '').trim();
-  if (/^https?:\/\//i.test(configured)) {
+  if (configured && isValidHttpOrHttpsUrl(configured)) {
     return configured.replace(/\/+$/, '');
   }
   const origin = String(req.headers.origin || '').trim();
-  if (/^https?:\/\//i.test(origin)) {
+  if (origin && isValidHttpOrHttpsUrl(origin)) {
     return origin.replace(/\/+$/, '');
   }
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+  const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
     .split(',')[0]
-    .trim();
+    .trim()
+    .toLowerCase();
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
   const host = String(req.headers['x-forwarded-host'] || req.get('host') || '')
     .split(',')[0]
     .trim();
-  if (!host) return '';
+  if (!host || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) return '';
   return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
@@ -431,6 +454,7 @@ function isValidSafeExternalHttpsUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.port && parsed.port !== '443') return false;
     if (parsed.username || parsed.password) return false;
     if (isPrivateOrBlockedHostname(parsed.hostname)) return false;
     return true;
@@ -557,6 +581,7 @@ async function sendOfficialWhatsappViaApi(
       )}/messages`;
       const response = await fetch(endpoint, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           Authorization: `Bearer ${gw.token}`,
           'Content-Type': 'application/json',
@@ -601,6 +626,7 @@ async function sendOfficialWhatsappViaApi(
           : 'https://api.fonnte.com/send';
       const response = await fetch(endpoint, {
         method: 'POST',
+        redirect: 'error',
         headers: {
           Authorization: gw.token,
           'Content-Type': 'application/json',
@@ -644,6 +670,7 @@ async function sendOfficialWhatsappViaApi(
     }
     const response = await fetch(gw.apiUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         Authorization: `Bearer ${gw.token}`,
         'Content-Type': 'application/json',
@@ -746,6 +773,20 @@ async function appendAndDispatchWhatsappNotification(
   return notif;
 }
 
+function applyOrderItemStockDelta(
+  variant: ProductVariant,
+  item: OrderItem,
+  direction: -1 | 1
+): void {
+  if (item.isWeighedItem && item.weightGrams && item.weightGrams > 0) {
+    const currentGrams = getVariantStockGrams(variant);
+    const deltaGrams = item.weightGrams * item.quantity * direction;
+    setVariantStockGrams(variant, currentGrams + deltaGrams);
+    return;
+  }
+  variant.stock = Math.max(0, variant.stock + item.quantity * direction);
+}
+
 function releaseExpiredQrisLocks(db: TokoDatabase): boolean {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -767,17 +808,17 @@ function releaseExpiredQrisLocks(db: TokoDatabase): boolean {
         const product = db.products.find((p) => p.id === item.productId);
         const variant = product?.variants.find((v) => v.id === item.variantId);
         if (product && variant) {
-          variant.stock += item.quantity;
+          applyOrderItemStockDelta(variant, item, 1);
           syncProductAvailability(product);
           db.stockMovements.unshift({
             id: `stk-${crypto.randomUUID().slice(0, 8)}`,
             productId: product.id,
             productName: product.name,
             variantId: variant.id,
-            variantLabel: variant.label,
+            variantLabel: item.variantLabel || variant.label,
             type: 'MASUK',
             quantityDelta: item.quantity,
-            note: `Kunci stok QRIS kedaluwarsa dilepas otomatis (#${order.orderNumber})`,
+            note: `Kunci stok QRIS kedaluwarsa dilepas otomatis (#${order.orderNumber}${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''})`,
             actorName: 'Sistem Stok Otomatis',
             createdAt: nowIso,
           });
@@ -840,10 +881,7 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
 }
 
 function doesCustomerOwnOrder(customer: {id: string; phone: string}, order: Order): boolean {
-  if (order.customerId && order.customerId === customer.id) return true;
-  const custPhone = normalizePhoneDigits(customer.phone);
-  const ordPhone = normalizePhoneDigits(order.phone);
-  return Boolean(custPhone && ordPhone && custPhone === ordPhone);
+  return Boolean(order.customerId && order.customerId === customer.id);
 }
 
 async function startServer() {
@@ -939,10 +977,9 @@ async function startServer() {
     if (
       envOwnerPasscode &&
       username === 'pemilik' &&
-      passcode.length === envOwnerPasscode.length &&
       crypto.timingSafeEqual(
-        Buffer.from(passcode, 'utf8'),
-        Buffer.from(envOwnerPasscode, 'utf8')
+        crypto.createHash('sha256').update(passcode, 'utf8').digest(),
+        crypto.createHash('sha256').update(envOwnerPasscode, 'utf8').digest()
       )
     ) {
       const envOwner: AuthUser = {
@@ -1056,14 +1093,6 @@ async function startServer() {
     };
 
     db.customers.push(newCustomer);
-
-    // Link historical orders with matching phone number automatically
-    for (const order of db.orders) {
-      if (!order.customerId && normalizePhoneDigits(order.phone) === normalizedPhone) {
-        order.customerId = newCustomer.id;
-      }
-    }
-
     saveDatabase(db);
 
     const profile: CustomerProfile = {
@@ -1123,15 +1152,10 @@ async function startServer() {
       .filter((o) => doesCustomerOwnOrder(customer, o))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .map(sanitizeOrderForPublic);
-    const myComplaints = db.complaints.filter(
-      (c) =>
-        c.customerId === customer.id ||
-        normalizePhoneDigits(c.phone) === custPhoneDigits
-    );
+    const myComplaints = db.complaints.filter((c) => c.customerId === customer.id);
     const myKasbon = db.kasbon.filter((k) => {
       const kp = normalizePhoneDigits(k.phone);
-      if (custPhoneDigits && kp) return kp === custPhoneDigits;
-      return k.customerName.trim().toLowerCase() === customer.name.trim().toLowerCase();
+      return Boolean(custPhoneDigits.length >= 8 && kp && kp === custPhoneDigits);
     });
     res.json({
       customer,
@@ -1273,30 +1297,93 @@ async function startServer() {
     }
 
     const verifiedItems: OrderItem[] = [];
+    const usedUnitQty = new Map<string, number>();
+    const usedWeighedGrams = new Map<string, number>();
 
     for (const raw of rawItems) {
       const productId = String(raw?.productId || '');
       const variantId = String(raw?.variantId || '');
       const qty = Math.floor(Number(raw?.quantity || 0));
 
-      if (!productId || !variantId || qty <= 0 || qty > 100) {
+      if (!productId || qty <= 0 || qty > 100) {
         res.status(400).json({error: 'Jumlah atau item pesanan tidak valid.'});
         return;
       }
 
       const product = db.products.find((p) => p.id === productId);
-      const variant = product?.variants.find((v) => v.id === variantId);
-      if (!product || !variant) {
+      if (!product) {
         res.status(404).json({error: 'Salah satu produk tidak ditemukan.'});
         return;
       }
 
-      if (variant.stock < qty) {
+      if (raw?.isWeighedItem || (product.sellByWeight && raw?.weightGrams !== undefined)) {
+        const primaryVar =
+          (variantId ? product.variants.find((v) => v.id === variantId) : undefined) ??
+          product.variants[0];
+        const pricePerKg = product.pricePerKg ?? primaryVar?.price ?? 0;
+        const weightGrams = Math.round(Number(raw?.weightGrams || 0));
+
+        if (!product.sellByWeight || !primaryVar || pricePerKg < 500 || qty > 50) {
+          res.status(400).json({error: `Produk ${product.name} tidak valid untuk pesanan timbang.`});
+          return;
+        }
+
+        const calc = calculatePriceFromGrams({
+          grossGrams: weightGrams,
+          pricePerKg,
+          settings: DEFAULT_SCALE_SETTINGS,
+        });
+
+        if (!calc.ok) {
+          res.status(400).json({error: calc.error || `Berat timbangan ${product.name} tidak valid.`});
+          return;
+        }
+
+        const availableGrams = getVariantStockGrams(primaryVar);
+        const weightKey = `${product.id}__${primaryVar.id}`;
+        const prevGrams = usedWeighedGrams.get(weightKey) || 0;
+        const neededGrams = prevGrams + calc.netGrams * qty;
+        if (availableGrams < neededGrams) {
+          res.status(409).json({
+            error: `Stok ${product.name} hanya tersisa ${formatGramsSummary(availableGrams).compactWeightLabel}.`,
+          });
+          return;
+        }
+        usedWeighedGrams.set(weightKey, neededGrams);
+
+        const perKgCost = primaryVar.costPrice ?? Math.round(pricePerKg * 0.85);
+        verifiedItems.push({
+          productId: product.id,
+          productName: product.name,
+          variantId: primaryVar.id,
+          variantLabel: calc.weightDisplay,
+          unitPrice: calc.finalSubtotal,
+          costPrice: Math.round((perKgCost * calc.netGrams) / 1000),
+          quantity: qty,
+          isWeighedItem: true,
+          weightGrams: calc.netGrams,
+          weightDisplay: calc.weightDisplay,
+          pricePerKg,
+          rawSubtotalBeforeRounding: calc.rawSubtotal,
+        });
+        continue;
+      }
+
+      const variant = product.variants.find((v) => v.id === variantId);
+      if (!variant) {
+        res.status(404).json({error: 'Salah satu varian produk tidak ditemukan.'});
+        return;
+      }
+
+      const unitKey = `${product.id}__${variant.id}`;
+      const prevQty = usedUnitQty.get(unitKey) || 0;
+      if (variant.stock < prevQty + qty) {
         res.status(409).json({
           error: `Stok ${product.name} (${variant.label}) hanya tersisa ${variant.stock}.`,
         });
         return;
       }
+      usedUnitQty.set(unitKey, prevQty + qty);
 
       verifiedItems.push({
         productId: product.id,
@@ -1313,17 +1400,17 @@ async function startServer() {
     for (const item of verifiedItems) {
       const product = db.products.find((p) => p.id === item.productId)!;
       const variant = product.variants.find((v) => v.id === item.variantId)!;
-      variant.stock -= item.quantity;
+      applyOrderItemStockDelta(variant, item, -1);
       syncProductAvailability(product);
       db.stockMovements.unshift({
         id: `stk-${crypto.randomUUID().slice(0, 8)}`,
         productId: product.id,
         productName: product.name,
         variantId: variant.id,
-        variantLabel: variant.label,
+        variantLabel: item.variantLabel,
         type: 'KELUAR',
         quantityDelta: -item.quantity,
-        note: `Pesanan online pelanggan (${customerName})`,
+        note: `Pesanan online pelanggan (${customerName})${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
         actorName: 'Etalase Online',
         createdAt: now,
       });
@@ -1438,10 +1525,23 @@ async function startServer() {
     }
 
     const now = new Date().toISOString();
-    if (Date.now() > new Date(order.qris.expiresAt).getTime()) {
+    if (
+      order.qris.gatewayStatus === 'EXPIRED' ||
+      Date.now() > new Date(order.qris.expiresAt).getTime()
+    ) {
+      releaseExpiredQrisLocks(db);
       order.qris.gatewayStatus = 'EXPIRED';
       saveDatabase(db);
-      res.status(410).json({error: 'QRIS telah kedaluwarsa. Silakan buat pesanan baru atau bayar di tempat.'});
+      res.status(410).json({
+        error: 'QRIS telah kedaluwarsa dan kunci stok sudah dilepas. Silakan buat pesanan baru.',
+      });
+      return;
+    }
+
+    if (order.status === 'DIBATALKAN') {
+      res.status(409).json({
+        error: 'Pesanan ini sudah dibatalkan sehingga pembayaran QRIS tidak dapat diproses.',
+      });
       return;
     }
 
@@ -1550,6 +1650,13 @@ async function startServer() {
       return;
     }
 
+    if (order.paymentStatus === 'LUNAS') {
+      res.status(409).json({
+        error: 'Pesanan yang sudah dibayar lunas (QRIS) tidak dapat dibatalkan mandiri. Ajukan komplain/retur atau hubungi toko.',
+      });
+      return;
+    }
+
     const now = new Date().toISOString();
     order.status = 'DIBATALKAN';
     order.updatedAt = now;
@@ -1563,17 +1670,17 @@ async function startServer() {
       const product = db.products.find((p) => p.id === item.productId);
       const variant = product?.variants.find((v) => v.id === item.variantId);
       if (product && variant) {
-        variant.stock += item.quantity;
+        applyOrderItemStockDelta(variant, item, 1);
         syncProductAvailability(product);
         db.stockMovements.unshift({
           id: `stk-${crypto.randomUUID().slice(0, 8)}`,
           productId: product.id,
           productName: product.name,
           variantId: variant.id,
-          variantLabel: variant.label,
+          variantLabel: item.variantLabel || variant.label,
           type: 'MASUK',
           quantityDelta: item.quantity,
-          note: `Pembatalan mandiri pelanggan #${order.orderNumber}`,
+          note: `Pembatalan mandiri pelanggan #${order.orderNumber}${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
           actorName: order.customerName,
           createdAt: now,
         });
@@ -1607,6 +1714,16 @@ async function startServer() {
     const category = req.body?.category as ComplaintCategory;
     const requestedResolution = req.body?.requestedResolution as ComplaintResolution;
     const description = String(req.body?.description || '').trim();
+    if (
+      req.body?.evidencePhoto !== undefined &&
+      String(req.body.evidencePhoto).trim() !== '' &&
+      !isValidUploadedPhoto(req.body.evidencePhoto)
+    ) {
+      res.status(400).json({
+        error: 'Format foto bukti tidak valid. Gunakan file gambar JPG, PNG, atau WebP.',
+      });
+      return;
+    }
     const evidencePhoto = isValidUploadedPhoto(req.body?.evidencePhoto)
       ? req.body.evidencePhoto.trim()
       : undefined;
@@ -1856,15 +1973,22 @@ async function startServer() {
       const province = String(req.body?.province ?? db.settings.province).trim();
       const fullAddress = String(req.body?.fullAddress ?? db.settings.fullAddress).trim();
       const rawMapsUrl = String(req.body?.mapsUrl ?? db.settings.mapsUrl).trim();
-      const safeMapsUrl =
-        /^https?:\/\//i.test(rawMapsUrl) ? rawMapsUrl : db.settings.mapsUrl;
+      if (req.body?.mapsUrl !== undefined && !isValidHttpOrHttpsUrl(rawMapsUrl)) {
+        res.status(400).json({error: 'Tautan Google Maps harus berupa URL http/https yang valid.'});
+        return;
+      }
+      const safeMapsUrl = isValidHttpOrHttpsUrl(rawMapsUrl) ? rawMapsUrl : db.settings.mapsUrl;
       const rawStoreUrl =
         req.body?.storeUrl !== undefined
           ? String(req.body.storeUrl).trim()
           : db.settings.storeUrl || '';
+      if (req.body?.storeUrl !== undefined && rawStoreUrl !== '' && !isValidHttpOrHttpsUrl(rawStoreUrl)) {
+        res.status(400).json({error: 'URL Toko harus berupa alamat http/https yang valid.'});
+        return;
+      }
       const safeStoreUrl = !rawStoreUrl
         ? ''
-        : /^https?:\/\//i.test(rawStoreUrl)
+        : isValidHttpOrHttpsUrl(rawStoreUrl)
           ? rawStoreUrl.replace(/\/+$/, '')
           : db.settings.storeUrl || '';
 
@@ -1895,9 +2019,9 @@ async function startServer() {
       const existingPromo = db.settings.promoBanner ?? {
         enabled: true,
         badge: 'Promo Hari Ini',
-        title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+        title: 'Gratis Ongkir Gang Makam & Hemat Sembako Harian',
         description:
-          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus harga spesial beras pulen & minyak goreng sawit.',
+          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus stok segar timbang 1 ons s.d. 1 ton setiap hari.',
         ctaLabel: 'Lihat Promo Sembako',
         targetCategory: 'Sembako' as const,
       };
@@ -1934,6 +2058,14 @@ async function startServer() {
             }
           : existingPromo;
 
+      if (
+        req.body?.heroImage !== undefined &&
+        String(req.body.heroImage).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.heroImage)
+      ) {
+        res.status(400).json({error: 'Foto banner etalase wajib berupa file gambar JPG, PNG, atau WebP.'});
+        return;
+      }
       const nextHeroImage = isValidUploadedPhoto(req.body?.heroImage)
         ? req.body.heroImage.trim()
         : db.settings.heroImage;
@@ -1949,6 +2081,14 @@ async function startServer() {
             caption?: unknown;
             image?: unknown;
           };
+          if (
+            candidate.image !== undefined &&
+            String(candidate.image).trim() !== '' &&
+            !isValidUploadedPhoto(candidate.image)
+          ) {
+            res.status(400).json({error: 'Setiap foto galeri wajib berupa gambar JPG, PNG, atau WebP.'});
+            return;
+          }
           if (!isValidUploadedPhoto(candidate.image)) continue;
           const title = String(candidate.title || '').trim().slice(0, 80);
           if (!title) continue;
@@ -2345,6 +2485,8 @@ async function startServer() {
 
       const db = loadDatabase();
       const verifiedItems: OrderItem[] = [];
+      const usedUnitQty = new Map<string, number>();
+      const usedWeighedGrams = new Map<string, number>();
 
       for (const raw of rawItems) {
         if (raw?.isWeighedItem) {
@@ -2398,14 +2540,31 @@ async function startServer() {
           const linkedProduct = linkedProductId
             ? db.products.find((p) => p.id === linkedProductId)
             : undefined;
+          const linkedVar = linkedProduct?.variants[0];
+
+          if (linkedProduct && linkedVar) {
+            const availableGrams = getVariantStockGrams(linkedVar);
+            const weightKey = `${linkedProduct.id}__${linkedVar.id}`;
+            const prevGrams = usedWeighedGrams.get(weightKey) || 0;
+            const neededGrams = prevGrams + calc.netGrams;
+            if (availableGrams < neededGrams) {
+              res.status(409).json({
+                error: `Stok ${linkedProduct.name} hanya tersisa ${formatGramsSummary(availableGrams).compactWeightLabel}.`,
+              });
+              return;
+            }
+            usedWeighedGrams.set(weightKey, neededGrams);
+          }
 
           verifiedItems.push({
             productId: linkedProduct ? linkedProduct.id : 'scale-manual',
             productName,
-            variantId: 'weighed',
+            variantId: linkedVar ? linkedVar.id : 'weighed',
             variantLabel: calc.weightDisplay,
             unitPrice: finalSubtotal,
-            costPrice: Math.round(finalSubtotal * 0.85),
+            costPrice: linkedVar?.costPrice
+              ? Math.round((linkedVar.costPrice * calc.netGrams) / 1000)
+              : Math.round(finalSubtotal * 0.85),
             quantity: 1,
             isWeighedItem: true,
             weightGrams: calc.netGrams,
@@ -2429,12 +2588,15 @@ async function startServer() {
           res.status(404).json({error: 'Produk tidak ditemukan.'});
           return;
         }
-        if (variant.stock < qty) {
+        const unitKey = `${product.id}__${variant.id}`;
+        const prevQty = usedUnitQty.get(unitKey) || 0;
+        if (variant.stock < prevQty + qty) {
           res.status(409).json({
             error: `Stok ${product.name} (${variant.label}) tinggal ${variant.stock}.`,
           });
           return;
         }
+        usedUnitQty.set(unitKey, prevQty + qty);
 
         verifiedItems.push({
           productId: product.id,
@@ -2457,7 +2619,30 @@ async function startServer() {
 
       const now = new Date().toISOString();
       for (const item of verifiedItems) {
-        if (item.isWeighedItem) continue;
+        if (item.isWeighedItem) {
+          const product =
+            item.productId !== 'scale-manual'
+              ? db.products.find((p) => p.id === item.productId)
+              : undefined;
+          const variant = product?.variants.find((v) => v.id === item.variantId) ?? product?.variants[0];
+          if (product && variant && item.weightGrams) {
+            applyOrderItemStockDelta(variant, item, -1);
+            syncProductAvailability(product);
+            db.stockMovements.unshift({
+              id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+              productId: product.id,
+              productName: product.name,
+              variantId: variant.id,
+              variantLabel: item.variantLabel,
+              type: 'KELUAR',
+              quantityDelta: -1,
+              note: `Penjualan timbang kasir (${customerName}) · ${item.weightDisplay || item.variantLabel}`,
+              actorName: req.user!.displayName,
+              createdAt: now,
+            });
+          }
+          continue;
+        }
         const product = db.products.find((p) => p.id === item.productId)!;
         const variant = product.variants.find((v) => v.id === item.variantId)!;
         variant.stock -= item.quantity;
@@ -2666,6 +2851,12 @@ async function startServer() {
         res.json({order});
         return;
       }
+      if (prevStatus === 'DIBATALKAN' || prevStatus === 'SELESAI') {
+        res.status(409).json({
+          error: `Pesanan berstatus ${prevStatus} sudah final dan tidak dapat diubah lagi.`,
+        });
+        return;
+      }
 
       if (role === 'GUDANG') {
         if (order.source !== 'ONLINE' || prevStatus !== 'MENUNGGU' || nextStatus !== 'DISIAPKAN') {
@@ -2677,8 +2868,7 @@ async function startServer() {
       } else if (role === 'KURIR') {
         if (
           order.deliveryMethod !== 'cod' ||
-          !['DIANTAR', 'SELESAI'].includes(nextStatus) ||
-          prevStatus === 'DIBATALKAN'
+          !['DIANTAR', 'SELESAI'].includes(nextStatus)
         ) {
           res.status(403).json({
             error: 'Divisi Kurir hanya dapat mengantar dan menyelesaikan pesanan COD.',
@@ -2743,14 +2933,24 @@ async function startServer() {
             courierCoords: order.tracking?.courierCoords ?? db.settings.storeCoords ?? null,
             updatedAt: now,
           };
-          await appendAndDispatchWhatsappNotification(
-            db,
-            order,
-            'DIANTAR',
-            req.user!.displayName,
-            storeUrl
-          );
+          if (hasCustomerPhone) {
+            await appendAndDispatchWhatsappNotification(
+              db,
+              order,
+              'DIANTAR',
+              req.user!.displayName,
+              storeUrl
+            );
+          }
         } else if (nextStatus === 'SELESAI') {
+          if (
+            req.body?.proofPhoto !== undefined &&
+            String(req.body.proofPhoto).trim() !== '' &&
+            !isValidUploadedPhoto(req.body.proofPhoto)
+          ) {
+            res.status(400).json({error: 'Format foto bukti serah wajib JPG, PNG, atau WebP.'});
+            return;
+          }
           const uploadedProofPhoto = isValidUploadedPhoto(req.body?.proofPhoto)
             ? req.body.proofPhoto.trim()
             : order.tracking?.proofPhoto;
@@ -2779,22 +2979,22 @@ async function startServer() {
         );
       }
 
-      if (nextStatus === 'DIBATALKAN' && prevStatus !== 'DIBATALKAN') {
+      if (nextStatus === 'DIBATALKAN') {
         for (const item of order.items) {
           const product = db.products.find((p) => p.id === item.productId);
           const variant = product?.variants.find((v) => v.id === item.variantId);
           if (product && variant) {
-            variant.stock += item.quantity;
+            applyOrderItemStockDelta(variant, item, 1);
             syncProductAvailability(product);
             db.stockMovements.unshift({
               id: `stk-${crypto.randomUUID().slice(0, 8)}`,
               productId: product.id,
               productName: product.name,
               variantId: variant.id,
-              variantLabel: variant.label,
+              variantLabel: item.variantLabel || variant.label,
               type: 'MASUK',
               quantityDelta: item.quantity,
-              note: `Pembatalan pesanan #${order.orderNumber}`,
+              note: `Pembatalan pesanan #${order.orderNumber}${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
               actorName: req.user!.displayName,
               createdAt: now,
             });
@@ -2802,7 +3002,8 @@ async function startServer() {
         }
       }
 
-      if (nextStatus === 'SELESAI' && prevStatus !== 'SELESAI') {
+      if (nextStatus === 'SELESAI') {
+        const wasPaidBeforeCompletion = order.paymentStatus === 'LUNAS';
         order.paymentStatus = 'LUNAS';
         if (order.qris && order.qris.gatewayStatus === 'PENDING') {
           order.qris.gatewayStatus = 'PAID';
@@ -2824,8 +3025,12 @@ async function startServer() {
           });
         }
         const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
-        if (activeShift && order.paymentMethod !== 'QRIS') {
-          activeShift.expectedCash += order.total;
+        if (activeShift && !wasPaidBeforeCompletion) {
+          if (order.paymentMethod === 'QRIS') {
+            activeShift.qrisSalesTotal += order.total;
+          } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+            activeShift.expectedCash += order.total;
+          }
         }
         if (order.source === 'ONLINE' && hasCustomerPhone) {
           await appendAndDispatchWhatsappNotification(
@@ -2857,6 +3062,10 @@ async function startServer() {
       }
       if (order.paymentMethod !== 'QRIS') {
         res.status(400).json({error: 'Pesanan ini tidak memakai QRIS.'});
+        return;
+      }
+      if (order.status === 'DIBATALKAN') {
+        res.status(409).json({error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi QRIS.'});
         return;
       }
       const now = new Date().toISOString();
@@ -2997,6 +3206,10 @@ async function startServer() {
         res.status(400).json({error: 'Pelacakan kurir hanya berlaku untuk pesanan COD.'});
         return;
       }
+      if (order.status === 'DIBATALKAN' || order.status === 'SELESAI') {
+        res.status(409).json({error: `Pesanan berstatus ${order.status} tidak dapat diperbarui lokasinya.`});
+        return;
+      }
 
       const validCheckpoints: DeliveryCheckpoint[] = [
         'PERSIAPAN_TOKO',
@@ -3044,6 +3257,14 @@ async function startServer() {
             order.tracking?.courierCoords ??
             null;
 
+      if (
+        req.body?.proofPhoto !== undefined &&
+        String(req.body.proofPhoto).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.proofPhoto)
+      ) {
+        res.status(400).json({error: 'Format foto bukti pengiriman wajib JPG, PNG, atau WebP.'});
+        return;
+      }
       const uploadedProofPhoto = isValidUploadedPhoto(req.body?.proofPhoto)
         ? req.body.proofPhoto.trim()
         : order.tracking?.proofPhoto;
@@ -3075,7 +3296,7 @@ async function startServer() {
         updatedAt: now,
       };
 
-      if (transitionedToDelivery) {
+      if (transitionedToDelivery && order.phone.replace(/\D/g, '').length >= 8) {
         await appendAndDispatchWhatsappNotification(
           db,
           order,
@@ -3099,13 +3320,24 @@ async function startServer() {
       const name = String(req.body?.name || '').trim();
       const category = req.body?.category;
       const description = String(req.body?.description || '').trim();
-      const variantLabel = String(req.body?.variantLabel || 'Satuan').trim();
+      const sellByWeight = Boolean(req.body?.sellByWeight);
+      const variantLabel = sellByWeight
+        ? 'Timbang (per kg)'
+        : String(req.body?.variantLabel || 'Satuan').trim();
       const price = Math.max(500, Math.round(Number(req.body?.price || 0)));
       const costPrice = Math.max(0, Math.round(Number(req.body?.costPrice || 0)));
       const stock = Math.max(0, Math.floor(Number(req.body?.stock || 0)));
       const minStock = Math.max(1, Math.floor(Number(req.body?.minStock || 5)));
       const expiryDate = String(req.body?.expiryDate || '').trim() || undefined;
       const sku = String(req.body?.sku || '').trim() || undefined;
+      if (
+        req.body?.image !== undefined &&
+        String(req.body.image).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.image)
+      ) {
+        res.status(400).json({error: 'Format foto produk wajib berupa gambar JPG, PNG, atau WebP.'});
+        return;
+      }
       const uploadedImage = isValidUploadedPhoto(req.body?.image)
         ? req.body.image.trim()
         : undefined;
@@ -3133,8 +3365,10 @@ async function startServer() {
         id: idSlug,
         name,
         category,
-        unitSummary: variantLabel,
+        unitSummary: sellByWeight ? 'Pilih timbangan: 1 ons – 1 ton' : variantLabel,
         availability: stock > 0 ? 'Stok Tersedia' : 'Stok Habis',
+        sellByWeight: sellByWeight || undefined,
+        pricePerKg: sellByWeight ? price : undefined,
         description:
           description || `${name} tersedia segar setiap hari di Toko Dimas Jaya.`,
         image: uploadedImage || imageByCategory[category] || imageByCategory.Sembako,
@@ -3147,6 +3381,7 @@ async function startServer() {
             price,
             costPrice: costPrice || Math.round(price * 0.85),
             stock,
+            stockGrams: sellByWeight ? stock * 1000 : undefined,
             minStock,
             expiryDate,
           },
@@ -3199,6 +3434,31 @@ async function startServer() {
       }
       if (typeof req.body?.description === 'string' && req.body.description.trim()) {
         product.description = req.body.description.trim();
+      }
+      if (typeof req.body?.sellByWeight === 'boolean') {
+        product.sellByWeight = req.body.sellByWeight;
+        if (product.sellByWeight && product.variants[0]) {
+          product.pricePerKg = product.pricePerKg || product.variants[0].price;
+          product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
+          product.unitSummary = 'Pilih timbangan: 1 ons – 1 ton';
+        }
+      }
+      if (req.body?.pricePerKg !== undefined) {
+        const nextKg = Math.round(Number(req.body.pricePerKg));
+        if (Number.isFinite(nextKg) && nextKg >= 500) {
+          product.pricePerKg = nextKg;
+          if (product.sellByWeight && product.variants[0]) {
+            product.variants[0].price = nextKg;
+          }
+        }
+      }
+      if (
+        req.body?.image !== undefined &&
+        String(req.body.image).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.image)
+      ) {
+        res.status(400).json({error: 'Format foto produk wajib berupa gambar JPG, PNG, atau WebP.'});
+        return;
       }
       if (isValidUploadedPhoto(req.body?.image)) {
         product.image = req.body.image.trim();
@@ -3279,6 +3539,9 @@ async function startServer() {
         const nextPrice = Math.round(Number(req.body.price));
         if (Number.isFinite(nextPrice) && nextPrice >= 500) {
           variant.price = nextPrice;
+          if (product.sellByWeight && product.variants[0]?.id === variant.id) {
+            product.pricePerKg = nextPrice;
+          }
         }
       }
       if (req.body?.costPrice !== undefined) {
@@ -3384,7 +3647,11 @@ async function startServer() {
           res.status(400).json({error: 'Jumlah stok masuk harus lebih dari 0.'});
           return;
         }
-        variant.stock += quantity;
+        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+          setVariantStockGrams(variant, getVariantStockGrams(variant) + quantity * 1000);
+        } else {
+          variant.stock += quantity;
+        }
         delta = quantity;
       } else if (type === 'RUSAK') {
         if (quantity <= 0 || quantity > variant.stock) {
@@ -3393,7 +3660,11 @@ async function startServer() {
           });
           return;
         }
-        variant.stock -= quantity;
+        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+          setVariantStockGrams(variant, Math.max(0, getVariantStockGrams(variant) - quantity * 1000));
+        } else {
+          variant.stock -= quantity;
+        }
         delta = -quantity;
       } else {
         if (quantity < 0) {
@@ -3401,7 +3672,11 @@ async function startServer() {
           return;
         }
         delta = quantity - variant.stock;
-        variant.stock = quantity;
+        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+          setVariantStockGrams(variant, quantity * 1000);
+        } else {
+          variant.stock = quantity;
+        }
       }
 
       syncProductAvailability(product);
@@ -3453,8 +3728,8 @@ async function startServer() {
     requireRoles(['PEMILIK', 'DIREKTUR', 'GUDANG', 'KASIR']),
     (req: AuthenticatedRequest, res) => {
       const productId = String(req.body?.productId || '');
-      const sourceVariantId = String(req.body?.sourceVariantId || '');
-      const targetVariantId = String(req.body?.targetVariantId || '');
+      const sourceVariantId = String(req.body?.sourceVariantId || req.body?.fromVariantId || '');
+      const targetVariantId = String(req.body?.targetVariantId || req.body?.toVariantId || '');
       const sourceQty = Math.floor(Number(req.body?.sourceQty || 1));
       const targetPerSource = Math.floor(Number(req.body?.targetPerSource || 0));
       const note = String(req.body?.note || '').trim();
@@ -3495,8 +3770,16 @@ async function startServer() {
 
       const addedQty = sourceQty * targetPerSource;
       const now = new Date().toISOString();
-      sourceVar.stock -= sourceQty;
-      targetVar.stock += addedQty;
+      if (product.sellByWeight || typeof sourceVar.stockGrams === 'number') {
+        setVariantStockGrams(sourceVar, Math.max(0, getVariantStockGrams(sourceVar) - sourceQty * 1000));
+      } else {
+        sourceVar.stock -= sourceQty;
+      }
+      if (product.sellByWeight || typeof targetVar.stockGrams === 'number') {
+        setVariantStockGrams(targetVar, getVariantStockGrams(targetVar) + addedQty * 1000);
+      } else {
+        targetVar.stock += addedQty;
+      }
       syncProductAvailability(product);
 
       const desc =
@@ -3561,6 +3844,14 @@ async function startServer() {
       const note = String(req.body?.note || '').trim();
       const paymentStatus = req.body?.paymentStatus === 'TEMPO' ? 'TEMPO' : 'TUNAI';
       const dueDate = String(req.body?.dueDate || '').trim() || undefined;
+      if (
+        req.body?.invoicePhoto !== undefined &&
+        String(req.body.invoicePhoto).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.invoicePhoto)
+      ) {
+        res.status(400).json({error: 'Format foto nota suplai wajib berupa gambar JPG, PNG, atau WebP.'});
+        return;
+      }
       const invoicePhoto = isValidUploadedPhoto(req.body?.invoicePhoto)
         ? req.body.invoicePhoto.trim()
         : undefined;
@@ -3665,6 +3956,14 @@ async function startServer() {
       if (req.body?.dueDate !== undefined) {
         delivery.dueDate = String(req.body.dueDate || '').trim() || undefined;
       }
+      if (
+        req.body?.invoicePhoto !== undefined &&
+        String(req.body.invoicePhoto).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.invoicePhoto)
+      ) {
+        res.status(400).json({error: 'Format foto nota suplai wajib berupa gambar JPG, PNG, atau WebP.'});
+        return;
+      }
       if (isValidUploadedPhoto(req.body?.invoicePhoto)) {
         delivery.invoicePhoto = req.body.invoicePhoto.trim();
       }
@@ -3731,7 +4030,11 @@ async function startServer() {
       delivery.receivedBy = req.user!.displayName;
       delivery.receivedAt = now;
 
-      variant.stock += delivery.quantity;
+      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+        setVariantStockGrams(variant, getVariantStockGrams(variant) + delivery.quantity * 1000);
+      } else {
+        variant.stock += delivery.quantity;
+      }
       syncProductAvailability(product);
 
       db.stockMovements.unshift({
@@ -3952,6 +4255,11 @@ async function startServer() {
         createdAt: now,
       });
 
+      const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+      if (activeShift) {
+        activeShift.expectedCash += paymentAmount;
+      }
+
       saveDatabase(db);
       res.json({kasbon: record});
     }
@@ -4073,7 +4381,11 @@ async function startServer() {
         const retVariant = retProduct?.variants.find((v) => v.id === req.body.returnVariantId);
         const retQty = Math.floor(Number(req.body.returnQty));
         if (retProduct && retVariant && retQty > 0) {
-          retVariant.stock += retQty;
+          if (retProduct.sellByWeight || typeof retVariant.stockGrams === 'number') {
+            setVariantStockGrams(retVariant, getVariantStockGrams(retVariant) + retQty * 1000);
+          } else {
+            retVariant.stock += retQty;
+          }
           syncProductAvailability(retProduct);
           db.stockMovements.unshift({
             id: `stk-${crypto.randomUUID().slice(0, 8)}`,

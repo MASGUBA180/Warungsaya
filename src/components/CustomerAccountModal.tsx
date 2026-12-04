@@ -1118,7 +1118,11 @@ export function CustomerAccountModal({
                                 {ord.items.map((item, idx) => (
                                   <div key={idx} className="flex justify-between gap-2">
                                     <span>
-                                      {item.productName} ({item.variantLabel}) x{item.quantity}
+                                      {item.productName} ({item.weightDisplay || item.variantLabel}
+                                      {item.isWeighedItem && item.pricePerKg
+                                        ? ` @ ${formatRupiah(item.pricePerKg)}/kg`
+                                        : ''}
+                                      ) x{item.quantity}
                                     </span>
                                     <span className="tabular-price font-medium text-zinc-900 dark:text-zinc-100">
                                       {formatRupiah(item.unitPrice * item.quantity)}
@@ -1219,6 +1223,7 @@ export function CustomerAccountModal({
                                 </button>
 
                                 {ord.status === 'MENUNGGU' &&
+                                  ord.paymentStatus !== 'LUNAS' &&
                                   (confirmCancelOrderNo === ord.orderNumber ? (
                                     <span className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1 text-[11px]">
                                       <span className="text-red-800 dark:text-red-300 font-medium">

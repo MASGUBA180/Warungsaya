@@ -21,7 +21,8 @@ export type ProductCategory =
   | 'Susu & Bayi'
   | 'Perawatan Diri'
   | 'Kebersihan'
-  | 'Obat & P3K';
+  | 'Obat & P3K'
+  | 'Rokok & Korek';
 
 export type OrderStatus =
   | 'MENUNGGU'
@@ -100,6 +101,7 @@ export interface ProductVariant {
   price: number;
   costPrice?: number;
   stock: number;
+  stockGrams?: number;
   minStock: number;
   expiryDate?: string;
 }
@@ -113,6 +115,8 @@ export interface Product {
   description: string;
   image: string;
   imageAlt: string;
+  sellByWeight?: boolean;
+  pricePerKg?: number;
   variants: ProductVariant[];
 }
 

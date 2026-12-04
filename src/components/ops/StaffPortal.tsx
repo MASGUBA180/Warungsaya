@@ -69,6 +69,9 @@ type OpsTab =
   | 'admin';
 
 interface StaffPortalProps {
+  staffToken: string | null;
+  staffUser: AuthUser | null;
+  onStaffAuthChange: (token: string | null, user: AuthUser | null) => void;
   onBackToStorefront: () => void;
   onStoreDataChanged: () => void;
 }
@@ -126,24 +129,21 @@ function getTabLabelForRole(tab: {id: OpsTab; label: string}, role: DivisionRole
   return tab.label;
 }
 
-const STAFF_TOKEN_KEY = 'tdj_staff_token_v1';
+const LEGACY_STAFF_TOKEN_KEY = 'tdj_staff_token_v1';
 
 export function StaffPortal({
+  staffToken,
+  staffUser,
+  onStaffAuthChange,
   onBackToStorefront,
   onStoreDataChanged,
 }: StaffPortalProps) {
   const {theme, toggleTheme} = useTheme();
   const isDark = theme === 'dark';
 
-  // Staff session token stored in sessionStorage (tab-scoped)
-  const [authToken, setAuthToken] = useState<string | null>(() => {
-    try {
-      return window.sessionStorage.getItem(STAFF_TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  });
-  const [user, setUser] = useState<AuthUser | null>(null);
+  // Staff session kept strictly in JS memory via lifted App state
+  const authToken = staffToken;
+  const user = staffUser;
   const [authStatus, setAuthStatus] = useState<{
     ownerClaimed: boolean;
     envPasscodeActive: boolean;
@@ -253,17 +253,16 @@ export function StaffPortal({
         if (!res.ok) {
           if (res.status === 401) {
             try {
-              window.sessionStorage.removeItem(STAFF_TOKEN_KEY);
+              window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
             } catch {
               // ignore storage errors
             }
-            setAuthToken(null);
-            setUser(null);
+            onStaffAuthChange(null, null);
           }
           return;
         }
         const data = res.data;
-        setUser(data.user);
+        onStaffAuthChange(token, data.user);
         setActiveTab((prev) => {
           const allowed = TAB_CONFIG.filter((t) => t.roles.includes(data.user.role));
           return allowed.some((t) => t.id === prev) ? prev : allowed[0]?.id || 'kasir';
@@ -288,14 +287,14 @@ export function StaffPortal({
         if (!silent) setOpsLoading(false);
       }
     },
-    [onStoreDataChanged]
+    [onStoreDataChanged, onStaffAuthChange]
   );
 
   useEffect(() => {
-    if (authToken && !user) {
+    if (authToken && !overview) {
       loadOperationalData(authToken);
     }
-  }, [authToken, user, loadOperationalData]);
+  }, [authToken, overview, loadOperationalData]);
 
   useEffect(() => {
     if (!authToken || !user) return;
@@ -347,13 +346,7 @@ export function StaffPortal({
         setAuthError(res.data.error || 'Gagal membuat akun pemilik.');
         return;
       }
-      try {
-        window.sessionStorage.setItem(STAFF_TOKEN_KEY, res.data.token);
-      } catch {
-        // ignore storage errors
-      }
-      setAuthToken(res.data.token);
-      setUser(res.data.user);
+      onStaffAuthChange(res.data.token, res.data.user);
       setActiveTab(pickDefaultTabForRole(res.data.user.role));
       await loadOperationalData(res.data.token);
     } catch {
@@ -383,13 +376,7 @@ export function StaffPortal({
         setAuthError(res.data.error || 'ID/username atau kata sandi salah.');
         return;
       }
-      try {
-        window.sessionStorage.setItem(STAFF_TOKEN_KEY, res.data.token);
-      } catch {
-        // ignore storage errors
-      }
-      setAuthToken(res.data.token);
-      setUser(res.data.user);
+      onStaffAuthChange(res.data.token, res.data.user);
       setLoginPasscode('');
       setActiveTab(pickDefaultTabForRole(res.data.user.role));
       await loadOperationalData(res.data.token);
@@ -402,12 +389,11 @@ export function StaffPortal({
 
   const handleLogout = () => {
     try {
-      window.sessionStorage.removeItem(STAFF_TOKEN_KEY);
+      window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
     } catch {
       // ignore storage errors
     }
-    setAuthToken(null);
-    setUser(null);
+    onStaffAuthChange(null, null);
     setOverview(null);
     setAuthTab(authStatus?.ownerClaimed ? 'login' : 'claim');
   };
@@ -686,11 +672,7 @@ export function StaffPortal({
                         </span>
                         . Pemilik juga dapat login darurat memakai username{' '}
                         <span className="font-mono text-zinc-700 dark:text-zinc-200">pemilik</span>{' '}
-                        dengan variabel{' '}
-                        <span className="font-mono text-zinc-700 dark:text-zinc-200">
-                          OWNER_PASSCODE
-                        </span>{' '}
-                        di panel Secrets.
+                        dengan kata sandi darurat yang dikonfigurasi di server.
                       </p>
                     )}
                   </form>

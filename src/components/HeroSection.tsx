@@ -1,8 +1,8 @@
 import {
   ArrowRight,
   Coffee,
+  Flame,
   GlassWater,
-  HeartPulse,
   MapPin,
   Milk,
   PackageCheck,
@@ -34,7 +34,7 @@ const HERO_QUICK_CATEGORIES: {
   {category: 'Kopi & Gula', subtitle: 'Robusta & gula pasir', icon: Coffee},
   {category: 'Galon & Minuman', subtitle: 'Air galon & gas LPG', icon: GlassWater},
   {category: 'Susu & Bayi', subtitle: 'UHT, susu & popok', icon: Milk},
-  {category: 'Obat & P3K', subtitle: 'Tolak angin & plester', icon: HeartPulse},
+  {category: 'Rokok & Korek', subtitle: 'Kretek, mild & korek', icon: Flame},
 ];
 
 interface HeroSectionProps {
@@ -166,7 +166,7 @@ export function HeroSection({
               onClick={() => onOpenCategoryCatalog('Semua', '')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>Semua 11 Kategori</span>
+              <span>Semua 12 Kategori</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>

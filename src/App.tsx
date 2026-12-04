@@ -27,13 +27,16 @@ import {
   upsertWatchedOrder,
 } from './lib/browserNotifications';
 import {normalizeWhatsappNumber} from './lib/qrisHelpers';
+import {calculatePriceFromGrams, DEFAULT_SCALE_SETTINGS} from './lib/scaleCalculator';
 import {
   DEFAULT_STORE_SETTINGS,
+  getVariantStockGrams,
   INITIAL_PUBLIC_PRODUCTS,
 } from './lib/storeData';
 import {ThemeProvider} from './lib/themeContext';
 import {apiFetch} from './lib/apiClient';
 import type {
+  AuthUser,
   CustomerProfile,
   Order,
   OrderStatus,
@@ -45,7 +48,8 @@ import type {
 } from './types/store';
 
 const CART_STORAGE_KEY = 'tdj_cart_v1';
-const CUSTOMER_SESSION_KEY = 'tdj_customer_session_v1';
+const LEGACY_CUSTOMER_SESSION_KEY = 'tdj_customer_session_v1';
+const LEGACY_STAFF_TOKEN_KEY = 'tdj_staff_token_v1';
 
 function readSectionFromHash(): StoreSection {
   try {
@@ -69,20 +73,6 @@ function readInitialCart(): CartItem[] {
   }
 }
 
-function readInitialCustomerSession(): {token: string | null; customer: CustomerProfile | null} {
-  try {
-    const raw = window.sessionStorage.getItem(CUSTOMER_SESSION_KEY);
-    if (!raw) return {token: null, customer: null};
-    const parsed = JSON.parse(raw) as {token?: string; customer?: CustomerProfile};
-    if (parsed.token && parsed.customer) {
-      return {token: parsed.token, customer: parsed.customer};
-    }
-  } catch {
-    // ignore
-  }
-  return {token: null, customer: null};
-}
-
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
@@ -94,7 +84,6 @@ export default function App() {
 }
 
 function AppContent() {
-  const initialCustomer = readInitialCustomerSession();
   const [viewMode, setViewMode] = useState<'storefront' | 'portal'>('storefront');
   const [activeSection, setActiveSection] = useState<StoreSection>(readSectionFromHash);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
@@ -110,9 +99,11 @@ function AppContent() {
   const [isTrackerOpen, setIsTrackerOpen] = useState(false);
   const [trackerInitialCode, setTrackerInitialCode] = useState('');
 
-  // Customer session persisted in sessionStorage
-  const [customerToken, setCustomerToken] = useState<string | null>(initialCustomer.token);
-  const [customer, setCustomer] = useState<CustomerProfile | null>(initialCustomer.customer);
+  // Customer & staff auth tokens kept strictly in JS memory
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<CustomerProfile | null>(null);
+  const [staffToken, setStaffToken] = useState<string | null>(null);
+  const [staffUser, setStaffUser] = useState<AuthUser | null>(null);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
 
   const [toast, setToast] = useState<{
@@ -195,6 +186,15 @@ function AppContent() {
   }, [cartItems]);
 
   useEffect(() => {
+    try {
+      window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
+      window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
     if (!customerToken) return;
     let active = true;
     apiFetch<{customer?: CustomerProfile}>('/api/customer/me', {
@@ -204,18 +204,9 @@ function AppContent() {
         if (!active) return;
         if (res.ok && res.data.customer) {
           setCustomer(res.data.customer);
-          try {
-            window.sessionStorage.setItem(
-              CUSTOMER_SESSION_KEY,
-              JSON.stringify({token: customerToken, customer: res.data.customer})
-            );
-          } catch {
-            // ignore
-          }
         } else if (res.status === 401) {
           setCustomerToken(null);
           setCustomer(null);
-          window.sessionStorage.removeItem(CUSTOMER_SESSION_KEY);
         }
       })
       .catch(() => {
@@ -428,10 +419,93 @@ function AppContent() {
     });
   };
 
+  const handleAddWeighedToCart = (
+    product: Product,
+    weightGrams: number,
+    weightDisplay: string,
+    unitPrice: number,
+    quantity: number
+  ) => {
+    const primaryVar = product.variants[0];
+    if (!primaryVar) return;
+    const availableGrams = getVariantStockGrams(primaryVar);
+    const alreadyInCartGrams = cartItems.reduce(
+      (sum, item) =>
+        item.product.id === product.id && item.isWeighedItem && item.weightGrams
+          ? sum + item.weightGrams * item.quantity
+          : sum,
+      0
+    );
+    const remainingGrams = Math.max(0, availableGrams - alreadyInCartGrams);
+    if (remainingGrams < weightGrams) {
+      setToast({
+        text: `Sisa stok ${product.name} tidak mencukupi untuk ditambah ke keranjang.`,
+        actionLabel: 'Buka',
+        onAction: () => setIsCartOpen(true),
+      });
+      return;
+    }
+    const maxAdditionalUnits = Math.min(50, Math.floor(remainingGrams / weightGrams));
+    const clampedAddQty = Math.min(maxAdditionalUnits, Math.max(1, quantity));
+    const itemKey = `${product.id}__${primaryVar.id}__w${weightGrams}`;
+    setCartItems((prev) => {
+      const existing = prev.find((item) => item.key === itemKey);
+      if (existing) {
+        const nextQty = Math.min(50, existing.quantity + clampedAddQty);
+        return prev.map((item) =>
+          item.key === itemKey ? {...item, quantity: nextQty} : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          key: itemKey,
+          product,
+          variant: {
+            ...primaryVar,
+            label: weightDisplay,
+            price: unitPrice,
+          },
+          quantity: clampedAddQty,
+          isWeighedItem: true,
+          weightGrams,
+          weightDisplay,
+          pricePerKg: product.pricePerKg ?? primaryVar.price,
+        },
+      ];
+    });
+    setToast({
+      text: `${product.name} (${weightDisplay}) ditambahkan ke keranjang`,
+      actionLabel: 'Buka',
+      onAction: () => setIsCartOpen(true),
+    });
+  };
+
   const handleReorderItems = (orderItems: Order['items']) => {
     let addedCount = 0;
     for (const item of orderItems) {
       const prod = products.find((p) => p.id === item.productId);
+      if (item.isWeighedItem && item.weightGrams && prod?.sellByWeight && prod.pricePerKg) {
+        const primaryVar = prod.variants[0];
+        if (primaryVar && getVariantStockGrams(primaryVar) >= item.weightGrams) {
+          const calc = calculatePriceFromGrams({
+            grossGrams: item.weightGrams,
+            pricePerKg: prod.pricePerKg,
+            settings: DEFAULT_SCALE_SETTINGS,
+          });
+          if (calc.ok) {
+            handleAddWeighedToCart(
+              prod,
+              calc.netGrams,
+              calc.weightDisplay,
+              calc.finalSubtotal,
+              item.quantity
+            );
+            addedCount += 1;
+            continue;
+          }
+        }
+      }
       const variant = prod?.variants.find((v) => v.id === item.variantId);
       if (prod && variant && variant.stock > 0) {
         handleAddToCart(prod, variant, Math.min(variant.stock, item.quantity));
@@ -446,15 +520,39 @@ function AppContent() {
   };
 
   const handleUpdateQuantity = (key: string, delta: number) => {
-    setCartItems((prev) =>
-      prev
+    setCartItems((prev) => {
+      const target = prev.find((item) => item.key === key);
+      if (!target) return prev;
+      return prev
         .map((item) => {
           if (item.key !== key) return item;
-          const next = Math.min(item.variant.stock, item.quantity + delta);
+          if (item.isWeighedItem && item.weightGrams) {
+            const otherUsedGrams = prev.reduce(
+              (sum, other) =>
+                other.key !== key &&
+                other.product.id === item.product.id &&
+                other.isWeighedItem &&
+                other.weightGrams
+                  ? sum + other.weightGrams * other.quantity
+                  : sum,
+              0
+            );
+            const liveProd = products.find((p) => p.id === item.product.id);
+            const liveVar = liveProd?.variants[0] ?? item.variant;
+            const remainingForThisItem = Math.max(
+              0,
+              getVariantStockGrams(liveVar) - otherUsedGrams
+            );
+            const maxCap = Math.min(50, Math.floor(remainingForThisItem / item.weightGrams));
+            const next = Math.min(maxCap, item.quantity + delta);
+            return {...item, quantity: next};
+          }
+          const maxCap = item.variant.stock;
+          const next = Math.min(maxCap, item.quantity + delta);
           return {...item, quantity: next};
         })
-        .filter((item) => item.quantity > 0)
-    );
+        .filter((item) => item.quantity > 0);
+    });
   };
 
   const handleRemoveItem = (key: string) => {
@@ -508,6 +606,12 @@ function AppContent() {
       <>
         {quotaBanner}
         <StaffPortal
+          staffToken={staffToken}
+          staffUser={staffUser}
+          onStaffAuthChange={(nextToken, nextUser) => {
+            setStaffToken(nextToken);
+            setStaffUser(nextUser);
+          }}
           onBackToStorefront={() => {
             setViewMode('storefront');
             fetchStoreCatalog();
@@ -571,6 +675,9 @@ function AppContent() {
             onSearchChange={setSearchQuery}
             onSelectProduct={(product) => setSelectedProduct(product)}
             onQuickAdd={(product, variant) => handleAddToCart(product, variant, 1)}
+            onQuickAddWeighed={(product, grams, display, price) =>
+              handleAddWeighedToCart(product, grams, display, price, 1)
+            }
             cartQuantities={cartQuantities}
             onUpdateCartQuantity={handleUpdateQuantity}
           />
@@ -605,6 +712,7 @@ function AppContent() {
         product={selectedProduct}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
+        onAddWeighedToCart={handleAddWeighedToCart}
         cartQuantities={cartQuantities}
       />
 
@@ -664,20 +772,12 @@ function AppContent() {
         onAuthenticated={(token, profile) => {
           setCustomerToken(token);
           setCustomer(profile);
-          try {
-            window.sessionStorage.setItem(
-              CUSTOMER_SESSION_KEY,
-              JSON.stringify({token, customer: profile})
-            );
-          } catch {
-            // ignore
-          }
         }}
         onLogout={() => {
           setCustomerToken(null);
           setCustomer(null);
           try {
-            window.sessionStorage.removeItem(CUSTOMER_SESSION_KEY);
+            window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
           } catch {
             // ignore
           }

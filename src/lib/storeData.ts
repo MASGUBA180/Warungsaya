@@ -17,7 +17,40 @@ function daysFromNowIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export const CATALOG_SEED_VERSION = 2;
+export function toSafeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const neutralized = /^(?:[=+@\t\r]|-(?!\d+(?:\.\d+)?$))/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export const CATALOG_SEED_VERSION = 6;
+
+export const DEPRECATED_BUNDLED_PRODUCT_IDS = [
+  'sayur-hijau-harian',
+  'cabai-tomat-wortel',
+  'buah-harian-segar',
+  'tepung-terigu-margarin',
+  'tahu-tempe-segar',
+  'frozen-sosis-nugget',
+  'bumbu-dapur-harian',
+  'saus-garam-kaldu',
+  'biskuit-wafer-keripik',
+  'deterjen-sabun-cuci',
+  'pel-pewangi-rumah',
+  'kayu-putih-herbal',
+  'plester-antiseptik-p3k',
+  'sosis-bakso-beku',
+  'mie-instan-paket',
+  'garam-kaldu-dapur',
+  'teh-celup-keluarga',
+  'roti-tawar-sobek',
+  'wafer-keripik-camilan',
+  'air-galon-minuman',
+  'susu-uht-kental',
+  'popok-bayi-tisu',
+  'sabun-mandi-shampo',
+  'pasta-sikat-gigi',
+];
 
 export const DEFAULT_STORE_HERO_IMAGE =
   '/src/assets/images/hero_toko_dimas_jaya_1795680105174.jpg';
@@ -73,11 +106,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',
-    title: 'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian',
+    title: 'Gratis Ongkir Gang Makam & Belanja Sayur Segar Bisa Timbang 1 Ons',
     description:
-      'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, tersedia sayur segar, sembako, susu bayi, hingga gas LPG.',
-    ctaLabel: 'Lihat Promo Sembako',
-    targetCategory: 'Sembako',
+      'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah. Sayur segar, buah, beras, telur, dan bumbu dapur bisa pilih berat mulai 1 ons.',
+    ctaLabel: 'Lihat Sayur & Sembako',
+    targetCategory: 'Sayur & Buah',
   },
 };
 
@@ -94,6 +127,7 @@ export const STORE_CATEGORIES: ProductCategory[] = [
   'Perawatan Diri',
   'Kebersihan',
   'Obat & P3K',
+  'Rokok & Korek',
 ];
 
 export const CATEGORY_FALLBACK_IMAGES: Record<
@@ -111,6 +145,7 @@ export const CATEGORY_FALLBACK_IMAGES: Record<
   'Perawatan Diri': '/src/assets/images/produk_perawatan_diri_1796096768897.jpg',
   Kebersihan: '/src/assets/images/produk_sabun_deterjen_rumah_1795680106836.jpg',
   'Obat & P3K': '/src/assets/images/produk_obat_p3k_1796096769171.jpg',
+  'Rokok & Korek': '/src/assets/images/rokok_kretek_asli_1796171351480.jpg',
 };
 
 export const STORE_HIGHLIGHTS = [
@@ -137,49 +172,53 @@ export const STORE_HIGHLIGHTS = [
 ];
 
 export const SEED_VARIANT_COSTS: Record<string, number> = {
-  'beras-5kg': 64000,
-  'beras-10kg': 127000,
-  'beras-25kg': 318000,
+  'beras-kg': 12500,
   'minyak-1l': 15200,
   'minyak-2l': 30000,
-  'telur-half': 12500,
-  'telur-1kg': 24500,
-  'telur-karpet': 46500,
-  'terigu-1kg': 11000,
+  'telur-kg': 24500,
+  'terigu-kg': 11000,
   'margarin-200g': 7500,
-  'bayam-kangkung-ikat': 5000,
-  'paket-sayur-sop': 9500,
-  'cabai-tomat-250': 11500,
-  'wortel-kentang-500': 10000,
+  'kangkung-kg': 8500,
+  'bayam-kg': 10000,
+  'cabai-merah-kg': 39000,
+  'tomat-kg': 12000,
+  'wortel-kg': 14000,
+  'kentang-kg': 16000,
+  'jeruk-manis-kg': 19000,
   'pisang-cavendish-sisir': 16000,
-  'jeruk-manis-1kg': 19000,
   'tahu-putih-isi10': 7000,
+  'tempe-papan-1pcs': 4000,
   'tempe-papan-2pcs': 7500,
   'nugget-ayam-500': 31000,
-  'sosis-bakso-pack': 21000,
-  'bumbu-paket': 21500,
-  'bawang-merah-half': 15000,
+  'sosis-sapi-360': 21000,
+  'bakso-sapi-360': 22000,
+  'bawang-merah-kg': 29000,
+  'bawang-putih-kg': 33000,
   'kecap-sedang': 11500,
-  'mie-5pcs': 13800,
-  'mie-1dus': 108000,
+  'mie-goreng-1pcs': 2800,
+  'mie-goreng-5pcs': 13800,
+  'mie-goreng-1dus': 108000,
+  'mie-kuah-1pcs': 2700,
+  'mie-kuah-5pcs': 13200,
+  'mie-kuah-1dus': 104000,
   'saus-sambal-btl': 10500,
-  'garam-kaldu-paket': 8500,
-  'kopi-250': 18000,
-  'kopi-500': 35000,
-  'gula-pasir-1kg': 15500,
-  'gula-aren-500g': 13000,
-  'paket-kopi-gula': 33000,
+  'garam-halus-500': 4500,
+  'kaldu-renceng': 4500,
+  'kopi-kg': 70000,
+  'gula-pasir-kg': 15500,
+  'gula-aren-kg': 26000,
   'teh-celup-kotak': 6500,
   'teh-tubruk-3pcs': 12000,
   'roti-tawar-kupas': 13500,
   'roti-sobek-cokelat': 15000,
   'biskuit-kaleng-keluarga': 27000,
-  'wafer-keripik-paket': 16500,
+  'wafer-cokelat': 8000,
+  'keripik-kentang': 9000,
   'galon-tukar': 16500,
   'air-dus-24': 18500,
   'teh-dingin-6': 19500,
   'lpg-3kg-tukar': 19500,
-  'lpg-3kg-paket-antar': 22000,
+  'lpg-3kg-pasang': 22000,
   'susu-uht-1l': 17500,
   'susu-uht-anak-4': 16000,
   'kental-manis-kaleng': 11000,
@@ -193,31 +232,291 @@ export const SEED_VARIANT_COSTS: Record<string, number> = {
   'sikat-gigi-isi2': 12500,
   'sabun-piring-750': 11000,
   'deterjen-1500': 24500,
-  'paket-bersih': 35000,
   'pel-lantai-780': 12500,
   'pewangi-pakaian-800': 14500,
   'kayu-putih-60ml': 21000,
   'tolak-angin-5sachet': 19000,
   'plester-luka-10pcs': 8000,
-  'antiseptik-masker-set': 18500,
+  'antiseptik-30ml': 10500,
+  'masker-medis-10': 8500,
+  'rokok-kretek-12-bks': 23500,
+  'rokok-kretek-12-slop': 232000,
+  'rokok-bold-16-bks': 31000,
+  'rokok-bold-16-slop': 307000,
+  'rokok-mild-16-bks': 29000,
+  'rokok-mild-16-slop': 287000,
+  'korek-gas-pcs': 1800,
+  'korek-kayu-pak': 4200,
+  'obat-nyamuk-bakar-kotak': 6800,
+  'tisu-wajah-200': 11500,
+  'baterai-aa-4pcs': 21000,
 };
 
 export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
+  // === SAYUR & BUAH SEGAR (SATUAN & BISA TIMBANG MULAI 1 ONS) ===
+  {
+    id: 'kangkung-segar',
+    name: 'Kangkung Segar',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 12000,
+    description:
+      'Kangkung petik pagi daun hijau segar, batang renyah. Bebas pilih berat timbangan mulai 1 ons (Rp 1.200) sesuai kebutuhan masak.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Kangkung segar siap timbang di Toko Dimas Jaya',
+    variants: [
+      {
+        id: 'kangkung-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992001',
+        price: 12000,
+        stock: 25,
+        stockGrams: 25000,
+        minStock: 5,
+        expiryDate: daysFromNowIso(3),
+      },
+    ],
+  },
+  {
+    id: 'bayam-hijau-segar',
+    name: 'Bayam Hijau Segar',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 14000,
+    description:
+      'Bayam hijau segar petik pagi dari kebun warga sekitar Gunung Batin. Tinggal pilih timbangan 1 ons, 2,5 ons, ½ kg, atau sesuai kebutuhan.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Bayam hijau segar pilihan',
+    variants: [
+      {
+        id: 'bayam-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992002',
+        price: 14000,
+        stock: 20,
+        stockGrams: 20000,
+        minStock: 5,
+        expiryDate: daysFromNowIso(3),
+      },
+    ],
+  },
+  {
+    id: 'cabai-merah-segar',
+    name: 'Cabai Merah Keriting',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 48000,
+    description:
+      'Cabai merah keriting segar pedas dan wangi. Bisa beli ecer mulai 1 ons (100 gram) sampai kiloan.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Cabai merah keriting segar',
+    variants: [
+      {
+        id: 'cabai-merah-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992003',
+        price: 48000,
+        stock: 15,
+        stockGrams: 15000,
+        minStock: 3,
+        expiryDate: daysFromNowIso(5),
+      },
+    ],
+  },
+  {
+    id: 'tomat-sayur-segar',
+    name: 'Tomat Sayur Segar',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 16000,
+    description:
+      'Tomat merah segar berdaging tebal untuk sambal, tumisan, dan sayur sop. Bebas pilih berat timbangan mulai 1 ons.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Tomat sayur merah segar',
+    variants: [
+      {
+        id: 'tomat-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992004',
+        price: 16000,
+        stock: 20,
+        stockGrams: 20000,
+        minStock: 4,
+        expiryDate: daysFromNowIso(5),
+      },
+    ],
+  },
+  {
+    id: 'wortel-segar',
+    name: 'Wortel Segar',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 18000,
+    description:
+      'Wortel oranye manis dan renyah untuk sayur sop, capcay, atau jus sehat keluarga.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Wortel segar pilihan',
+    variants: [
+      {
+        id: 'wortel-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992005',
+        price: 18000,
+        stock: 18,
+        stockGrams: 18000,
+        minStock: 4,
+        expiryDate: daysFromNowIso(7),
+      },
+    ],
+  },
+  {
+    id: 'kentang-kuning',
+    name: 'Kentang Kuning',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Segar Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 20000,
+    description:
+      'Kentang kuning pulen cocok untuk balado, perkedel, dan sayur sop harian.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Kentang kuning segar',
+    variants: [
+      {
+        id: 'kentang-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992006',
+        price: 20000,
+        stock: 22,
+        stockGrams: 22000,
+        minStock: 5,
+        expiryDate: daysFromNowIso(10),
+      },
+    ],
+  },
+  {
+    id: 'jeruk-manis-segar',
+    name: 'Jeruk Manis Segar',
+    category: 'Sayur & Buah',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Stok Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 24000,
+    description:
+      'Jeruk manis kaya vitamin C untuk konsumsi keluarga. Bisa beli mulai 1 ons, ½ kg, 1 kg, atau lebih.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Jeruk manis segar',
+    variants: [
+      {
+        id: 'jeruk-manis-kg',
+        label: 'Timbang (per kg)',
+        sku: '8992007',
+        price: 24000,
+        stock: 16,
+        stockGrams: 16000,
+        minStock: 4,
+        expiryDate: daysFromNowIso(9),
+      },
+    ],
+  },
+  {
+    id: 'pisang-cavendish-segar',
+    name: 'Pisang Cavendish Segar',
+    category: 'Sayur & Buah',
+    unitSummary: '1 Sisir',
+    availability: 'Stok Pagi Ini',
+    description:
+      'Pisang kuning matang manis pilihan untuk sajian meja makan keluarga dan bekal anak sekolah.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Pisang kuning segar',
+    variants: [
+      {id: 'pisang-cavendish-sisir', label: '1 Sisir', sku: '8992008', price: 20000, stock: 12, minStock: 3, expiryDate: daysFromNowIso(5)},
+    ],
+  },
+
   // === SEMBAKO ===
   {
     id: 'beras-pandan-wangi',
     name: 'Beras Pulen Pilihan',
     category: 'Sembako',
-    unitSummary: '5 kg · 10 kg · 25 kg',
+    unitSummary: 'Pilih timbangan: 1 ons – 25 kg',
     availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 14000,
     description:
-      'Beras putih bersih, pulen, tidak berbau apek, dan cocok untuk nasi harian keluarga maupun hajatan warga.',
+      'Beras putih bersih, pulen, tidak berbau apek. Bisa beli ecer mulai 1 ons, ¼ kg, ½ kg, 1 kg, 5 kg, sampai karungan.',
     image: CATEGORY_FALLBACK_IMAGES.Sembako,
-    imageAlt: 'Karung beras putih pilihan di Toko Dimas Jaya',
+    imageAlt: 'Beras putih pulen di Toko Dimas Jaya',
     variants: [
-      {id: 'beras-5kg', label: 'Karung 5 kg', sku: '8991001', price: 72000, stock: 24, minStock: 6},
-      {id: 'beras-10kg', label: 'Karung 10 kg', sku: '8991002', price: 142000, stock: 16, minStock: 4},
-      {id: 'beras-25kg', label: 'Karung 25 kg', sku: '8991003', price: 350000, stock: 8, minStock: 2},
+      {
+        id: 'beras-kg',
+        label: 'Timbang (per kg)',
+        sku: '8991001',
+        price: 14000,
+        stock: 250,
+        stockGrams: 250000,
+        minStock: 25,
+      },
+    ],
+  },
+  {
+    id: 'telur-ayam-negeri',
+    name: 'Telur Ayam Negeri Segar',
+    category: 'Sembako',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Stok Pagi Ini',
+    sellByWeight: true,
+    pricePerKg: 28000,
+    description:
+      'Telur ayam segar pilihan dengan cangkang tebal dan kuning telur pekat. Bisa timbang mulai 1 ons, ¼ kg, ½ kg, 1 kg, atau lebih.',
+    image: CATEGORY_FALLBACK_IMAGES.Sembako,
+    imageAlt: 'Telur ayam negeri segar dalam wadah kayu',
+    variants: [
+      {
+        id: 'telur-kg',
+        label: 'Timbang (per kg)',
+        sku: '8991006',
+        price: 28000,
+        stock: 45,
+        stockGrams: 45000,
+        minStock: 8,
+        expiryDate: daysFromNowIso(14),
+      },
+    ],
+  },
+  {
+    id: 'tepung-terigu',
+    name: 'Tepung Terigu Serbaguna',
+    category: 'Sembako',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 13500,
+    description:
+      'Tepung terigu protein sedang untuk gorengan, roti, dan kue rumahan. Bisa timbang sesuai kebutuhan.',
+    image: CATEGORY_FALLBACK_IMAGES.Sembako,
+    imageAlt: 'Tepung terigu serbaguna',
+    variants: [
+      {
+        id: 'terigu-kg',
+        label: 'Timbang (per kg)',
+        sku: '8991009',
+        price: 13500,
+        stock: 40,
+        stockGrams: 40000,
+        minStock: 8,
+        expiryDate: daysFromNowIso(180),
+      },
     ],
   },
   {
@@ -236,161 +535,228 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     ],
   },
   {
-    id: 'telur-ayam-negeri',
-    name: 'Telur Ayam Negeri Segar',
+    id: 'margarin-kemasan',
+    name: 'Margarin Serbaguna 200 gr',
     category: 'Sembako',
-    unitSummary: '½ kg · 1 kg · 1 Karpet',
-    availability: 'Stok Pagi Ini',
-    description:
-      'Telur ayam segar pilihan dengan cangkang tebal dan kuning telur pekat. Bisa beli ecer setengah kilo atau satu karpet.',
-    image: CATEGORY_FALLBACK_IMAGES.Sembako,
-    imageAlt: 'Telur ayam negeri segar dalam wadah kayu',
-    variants: [
-      {id: 'telur-half', label: '½ kg (± 8 butir)', sku: '8991006', price: 14500, stock: 20, minStock: 5, expiryDate: daysFromNowIso(14)},
-      {id: 'telur-1kg', label: '1 kg (± 16 butir)', sku: '8991007', price: 28000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(14)},
-      {id: 'telur-karpet', label: '1 Karpet (± 30 butir)', sku: '8991008', price: 52000, stock: 7, minStock: 3, expiryDate: daysFromNowIso(14)},
-    ],
-  },
-  {
-    id: 'tepung-terigu-margarin',
-    name: 'Tepung Terigu & Margarin Serbaguna',
-    category: 'Sembako',
-    unitSummary: '1 kg · 200 gr',
+    unitSummary: 'Sachet 200 gr',
     availability: 'Stok Tersedia',
     description:
-      'Tepung terigu protein sedang untuk gorengan, roti, dan kue rumahan beserta margarin gurih kemasan sachet.',
+      'Margarin gurih kemasan 200 gram untuk olesan roti, tumisan, dan adonan kue rumahan.',
     image: CATEGORY_FALLBACK_IMAGES.Sembako,
-    imageAlt: 'Tepung terigu dan margarin keperluan baking dan gorengan',
+    imageAlt: 'Margarin kemasan sachet 200 gram',
     variants: [
-      {id: 'terigu-1kg', label: 'Tepung Terigu 1 kg', sku: '8991009', price: 13500, stock: 25, minStock: 6, expiryDate: daysFromNowIso(180)},
-      {id: 'margarin-200g', label: 'Margarin Sachet 200 gr', sku: '8991010', price: 9500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(120)},
-    ],
-  },
-
-  // === SAYUR & BUAH SEGAR ===
-  {
-    id: 'sayur-hijau-harian',
-    name: 'Sayur Bayam, Kangkung & Paket Sop Segar',
-    category: 'Sayur & Buah',
-    unitSummary: '2 Ikat · Paket Sayur Sop',
-    availability: 'Segar Pagi Ini',
-    description:
-      'Sayuran hijau petik pagi dari kebun warga sekitar Gunung Batin: bayam hijau, kangkung segar, serta paket komplit sayur sop.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
-    imageAlt: 'Sayur bayam, kangkung, wortel, dan paket sayur sop segar',
-    variants: [
-      {id: 'bayam-kangkung-ikat', label: '2 Ikat (Bayam / Kangkung)', sku: '8992001', price: 7000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(3)},
-      {id: 'paket-sayur-sop', label: 'Paket Komplit Sayur Sop + Bawang', sku: '8992002', price: 12000, stock: 15, minStock: 4, expiryDate: daysFromNowIso(4)},
-    ],
-  },
-  {
-    id: 'cabai-tomat-wortel',
-    name: 'Cabai Merah, Tomat & Wortel Segar',
-    category: 'Sayur & Buah',
-    unitSummary: '250 gr · 500 gr',
-    availability: 'Segar Pagi Ini',
-    description:
-      'Cabai rawit/merah keriting, tomat sayur matang pohon, dan wortel kentang segar siap olah untuk masakan harian.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
-    imageAlt: 'Keranjang cabai merah, tomat segar, dan wortel',
-    variants: [
-      {id: 'cabai-tomat-250', label: 'Paket Cabai & Tomat 250 gr', sku: '8992003', price: 14500, stock: 16, minStock: 4, expiryDate: daysFromNowIso(5)},
-      {id: 'wortel-kentang-500', label: 'Wortel & Kentang ½ kg', sku: '8992004', price: 12500, stock: 20, minStock: 5, expiryDate: daysFromNowIso(7)},
-    ],
-  },
-  {
-    id: 'buah-harian-segar',
-    name: 'Pisang Cavendish & Jeruk Manis Segar',
-    category: 'Sayur & Buah',
-    unitSummary: '1 Sisir · 1 kg',
-    availability: 'Stok Pagi Ini',
-    description:
-      'Buah segar kaya vitamin untuk keluarga dan bekal anak sekolah: pisang matang kuning manis dan jeruk peras/makan.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
-    imageAlt: 'Pisang kuning segar dan buah-buahan harian',
-    variants: [
-      {id: 'pisang-cavendish-sisir', label: 'Pisang Segar 1 Sisir', sku: '8992005', price: 20000, stock: 12, minStock: 3, expiryDate: daysFromNowIso(5)},
-      {id: 'jeruk-manis-1kg', label: 'Jeruk Manis 1 kg', sku: '8992006', price: 24000, stock: 14, minStock: 4, expiryDate: daysFromNowIso(9)},
+      {id: 'margarin-200g', label: 'Sachet 200 gr', sku: '8991010', price: 9500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(120)},
     ],
   },
 
   // === LAUK & FROZEN ===
   {
-    id: 'tahu-tempe-segar',
-    name: 'Tahu Putih & Tempe Papan Segar',
+    id: 'tahu-putih-segar',
+    name: 'Tahu Putih Segar',
     category: 'Lauk & Frozen',
-    unitSummary: 'Isi 10 · 2 Papan',
+    unitSummary: '10 Potong',
     availability: 'Segar Harian',
     description:
-      'Lauk protein nabati segar produksi harian: tahu putih lembut tanpa pengawet dan tempe daun/plastik padat gurih.',
+      'Tahu putih lembut tanpa pengawet produksi segar setiap pagi.',
     image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
-    imageAlt: 'Tahu putih segar dan tempe papan kemasan higienis',
+    imageAlt: 'Tahu putih segar',
     variants: [
-      {id: 'tahu-putih-isi10', label: 'Tahu Putih Segar (10 Potong)', sku: '8993001', price: 9000, stock: 20, minStock: 5, expiryDate: daysFromNowIso(3)},
-      {id: 'tempe-papan-2pcs', label: 'Tempe Segar (2 Papan)', sku: '8993002', price: 10000, stock: 22, minStock: 6, expiryDate: daysFromNowIso(4)},
+      {id: 'tahu-putih-isi10', label: 'Isi 10 Potong', sku: '8993001', price: 9000, stock: 20, minStock: 5, expiryDate: daysFromNowIso(3)},
     ],
   },
   {
-    id: 'frozen-sosis-nugget',
-    name: 'Chicken Nugget, Sosis & Bakso Beku',
+    id: 'tempe-papan-segar',
+    name: 'Tempe Papan Segar',
     category: 'Lauk & Frozen',
-    unitSummary: '500 gr · Pack Praktis',
+    unitSummary: '1 Papan · 2 Papan',
+    availability: 'Segar Harian',
+    description:
+      'Tempe kedelai padat gurih produksi harian siap goreng atau bacem.',
+    image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
+    imageAlt: 'Tempe papan segar',
+    variants: [
+      {id: 'tempe-papan-1pcs', label: '1 Papan', sku: '8993005', price: 5000, stock: 26, minStock: 6, expiryDate: daysFromNowIso(4)},
+      {id: 'tempe-papan-2pcs', label: '2 Papan', sku: '8993002', price: 10000, stock: 22, minStock: 6, expiryDate: daysFromNowIso(4)},
+    ],
+  },
+  {
+    id: 'nugget-ayam-beku',
+    name: 'Chicken Nugget 500 gr',
+    category: 'Lauk & Frozen',
+    unitSummary: 'Pack 500 gr',
     availability: 'Chiller Ready',
     description:
-      'Lauk beku praktis ala minimarket modern yang tersimpan rapi di freezer toko: nugget renyah, sosis siap goreng, dan bakso sapi.',
+      'Nugget ayam renyah tersimpan rapi di freezer toko untuk lauk praktis sarapan dan bekal sekolah.',
     image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
-    imageAlt: 'Display chiller chicken nugget, sosis, dan bakso sapi beku',
+    imageAlt: 'Chicken nugget beku 500 gram',
     variants: [
-      {id: 'nugget-ayam-500', label: 'Chicken Nugget 500 gr', sku: '8993003', price: 37000, stock: 14, minStock: 4, expiryDate: daysFromNowIso(150)},
-      {id: 'sosis-bakso-pack', label: 'Sosis / Bakso Sapi Pack 360 gr', sku: '8993004', price: 25500, stock: 16, minStock: 4, expiryDate: daysFromNowIso(150)},
+      {id: 'nugget-ayam-500', label: 'Pack 500 gr', sku: '8993003', price: 37000, stock: 14, minStock: 4, expiryDate: daysFromNowIso(150)},
+    ],
+  },
+  {
+    id: 'sosis-sapi-beku',
+    name: 'Sosis Sapi Beku 360 gr',
+    category: 'Lauk & Frozen',
+    unitSummary: 'Pack 360 gr',
+    availability: 'Chiller Ready',
+    description:
+      'Sosis sapi pilihan siap goreng atau bakar dari lemari pendingin toko untuk bekal dan lauk praktis.',
+    image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
+    imageAlt: 'Sosis sapi beku 360 gram',
+    variants: [
+      {id: 'sosis-sapi-360', label: 'Pack 360 gr', sku: '8993004', price: 25500, stock: 16, minStock: 4, expiryDate: daysFromNowIso(150)},
+    ],
+  },
+  {
+    id: 'bakso-sapi-beku',
+    name: 'Bakso Sapi Beku 360 gr',
+    category: 'Lauk & Frozen',
+    unitSummary: 'Pack 360 gr',
+    availability: 'Chiller Ready',
+    description:
+      'Bakso daging sapi kenyal higienis siap kuah, tumis, atau campur mi instan.',
+    image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
+    imageAlt: 'Bakso sapi beku 360 gram',
+    variants: [
+      {id: 'bakso-sapi-360', label: 'Pack 360 gr', sku: '8993006', price: 26500, stock: 14, minStock: 4, expiryDate: daysFromNowIso(150)},
     ],
   },
 
   // === DAPUR & BUMBU ===
   {
-    id: 'bumbu-dapur-harian',
-    name: 'Bawang, Kecap & Bumbu Dapur',
+    id: 'bawang-merah',
+    name: 'Bawang Merah Segar',
     category: 'Dapur & Bumbu',
-    unitSummary: 'Ecer & Paket Masak',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
     availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 36000,
     description:
-      'Paket kebutuhan masak harian berisi bawang merah, bawang putih pilihan, dan kecap manis botol untuk keperluan dapur.',
+      'Bawang merah pilihan kering bersih dan wangi. Bebas pilih berat mulai 1 ons (100 gram) sampai kiloan.',
     image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
-    imageAlt: 'Bawang merah, bawang putih, dan kecap untuk bumbu dapur',
+    imageAlt: 'Bawang merah segar siap timbang',
     variants: [
-      {id: 'bumbu-paket', label: 'Paket Bawang ½ kg + Kecap', sku: '8994001', price: 26000, stock: 18, minStock: 5},
-      {id: 'bawang-merah-half', label: 'Bawang Merah ½ kg', sku: '8994002', price: 18000, stock: 22, minStock: 5},
-      {id: 'kecap-sedang', label: 'Kecap Manis Botol', sku: '8994003', price: 14000, stock: 26, minStock: 6},
+      {
+        id: 'bawang-merah-kg',
+        label: 'Timbang (per kg)',
+        sku: '8994002',
+        price: 36000,
+        stock: 25,
+        stockGrams: 25000,
+        minStock: 5,
+      },
     ],
   },
   {
-    id: 'mie-instan-paket',
-    name: 'Mi Instan Goreng & Kuah',
+    id: 'bawang-putih',
+    name: 'Bawang Putih Kating',
     category: 'Dapur & Bumbu',
-    unitSummary: '5 Bungkus · 1 Dus',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
     availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 40000,
     description:
-      'Stok mi instan goreng dan kuah favorit keluarga untuk persediaan di rumah, harga lebih hemat per paket maupun dus.',
+      'Bawang putih kating siung besar dan gurih untuk segala tumisan dan masakan. Bisa beli mulai 1 ons.',
     image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
-    imageAlt: 'Tumpukan kemasan mi instan goreng dan kuah',
+    imageAlt: 'Bawang putih kating siap timbang',
     variants: [
-      {id: 'mie-5pcs', label: 'Paket 5 Bungkus Campur', sku: '8994004', price: 16000, stock: 34, minStock: 8, expiryDate: daysFromNowIso(210)},
-      {id: 'mie-1dus', label: '1 Dus (40 Bungkus)', sku: '8994005', price: 118000, stock: 11, minStock: 3, expiryDate: daysFromNowIso(210)},
+      {
+        id: 'bawang-putih-kg',
+        label: 'Timbang (per kg)',
+        sku: '8994001',
+        price: 40000,
+        stock: 20,
+        stockGrams: 20000,
+        minStock: 4,
+      },
     ],
   },
   {
-    id: 'saus-garam-kaldu',
-    name: 'Saus Sambal, Garam Beryodium & Kaldu',
+    id: 'kecap-manis-botol',
+    name: 'Kecap Manis Botol',
     category: 'Dapur & Bumbu',
-    unitSummary: 'Botol · Paket Bumbu',
+    unitSummary: 'Botol Sedang',
     availability: 'Stok Tersedia',
     description:
-      'Pelengkap wajib dapur rumah tangga dan warung makan: saus sambal pedas nikmat, garam halus beryodium, dan kaldu bubuk.',
+      'Kecap manis kedelai hitam kental dan gurih untuk tumisan, semur, dan sambal kecap.',
     image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
-    imageAlt: 'Saus sambal botol dan bumbu penyedap dapur',
+    imageAlt: 'Kecap manis botol',
     variants: [
-      {id: 'saus-sambal-btl', label: 'Saus Sambal Botol 335 ml', sku: '8994006', price: 13500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(240)},
-      {id: 'garam-kaldu-paket', label: 'Paket Garam 500gr + 1 Renceng Kaldu', sku: '8994007', price: 11000, stock: 28, minStock: 8, expiryDate: daysFromNowIso(300)},
+      {id: 'kecap-sedang', label: 'Botol Sedang', sku: '8994003', price: 14000, stock: 26, minStock: 6},
+    ],
+  },
+  {
+    id: 'mi-instan-goreng',
+    name: 'Mi Instan Goreng Original',
+    category: 'Dapur & Bumbu',
+    unitSummary: '1 Bungkus · 5 Bungkus · 1 Dus',
+    availability: 'Stok Tersedia',
+    description:
+      'Mi instan goreng favorit keluarga lengkap dengan bumbu kecap dan bawang goreng.',
+    image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
+    imageAlt: 'Kemasan mi instan goreng original',
+    variants: [
+      {id: 'mie-goreng-1pcs', label: '1 Bungkus', sku: '8994008', price: 3500, stock: 80, minStock: 15, expiryDate: daysFromNowIso(210)},
+      {id: 'mie-goreng-5pcs', label: '5 Bungkus', sku: '8994004', price: 16000, stock: 34, minStock: 8, expiryDate: daysFromNowIso(210)},
+      {id: 'mie-goreng-1dus', label: '1 Dus (40 Bungkus)', sku: '8994005', price: 118000, stock: 11, minStock: 3, expiryDate: daysFromNowIso(210)},
+    ],
+  },
+  {
+    id: 'mi-instan-kuah',
+    name: 'Mi Instan Kuah Soto Ayam',
+    category: 'Dapur & Bumbu',
+    unitSummary: '1 Bungkus · 5 Bungkus · 1 Dus',
+    availability: 'Stok Tersedia',
+    description:
+      'Mi instan kuah rasa soto ayam hangat nikmat untuk stok camilan malam dan sarapan praktis.',
+    image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
+    imageAlt: 'Kemasan mi instan kuah soto ayam',
+    variants: [
+      {id: 'mie-kuah-1pcs', label: '1 Bungkus', sku: '8994010', price: 3300, stock: 64, minStock: 12, expiryDate: daysFromNowIso(210)},
+      {id: 'mie-kuah-5pcs', label: '5 Bungkus', sku: '8994011', price: 15500, stock: 26, minStock: 6, expiryDate: daysFromNowIso(210)},
+      {id: 'mie-kuah-1dus', label: '1 Dus (40 Bungkus)', sku: '8994012', price: 114000, stock: 9, minStock: 3, expiryDate: daysFromNowIso(210)},
+    ],
+  },
+  {
+    id: 'saus-sambal-botol',
+    name: 'Saus Sambal Botol 335 ml',
+    category: 'Dapur & Bumbu',
+    unitSummary: 'Botol 335 ml',
+    availability: 'Stok Tersedia',
+    description:
+      'Saus sambal pedas nikmat kemasan botol 335 ml untuk gorengan, bakso, dan lauk harian.',
+    image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
+    imageAlt: 'Saus sambal botol 335 ml',
+    variants: [
+      {id: 'saus-sambal-btl', label: 'Botol 335 ml', sku: '8994006', price: 13500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(240)},
+    ],
+  },
+  {
+    id: 'garam-halus-beryodium',
+    name: 'Garam Halus Beryodium 500 gr',
+    category: 'Dapur & Bumbu',
+    unitSummary: 'Bungkus 500 gr',
+    availability: 'Stok Tersedia',
+    description:
+      'Garam meja halus beryodium bersih dan higienis untuk kebutuhan masak sehari-hari.',
+    image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
+    imageAlt: 'Garam halus beryodium 500 gram',
+    variants: [
+      {id: 'garam-halus-500', label: 'Bungkus 500 gr', sku: '8994007', price: 6000, stock: 28, minStock: 8, expiryDate: daysFromNowIso(300)},
+    ],
+  },
+  {
+    id: 'kaldu-bubuk-masak',
+    name: 'Kaldu Bubuk Masak 1 Renceng',
+    category: 'Dapur & Bumbu',
+    unitSummary: '1 Renceng (12 Sachet)',
+    availability: 'Stok Tersedia',
+    description:
+      'Kaldu bubuk rasa ayam gurih kemasan 1 renceng praktis untuk sup, tumisan, dan gorengan.',
+    image: CATEGORY_FALLBACK_IMAGES['Dapur & Bumbu'],
+    imageAlt: 'Kaldu bubuk masak 1 renceng',
+    variants: [
+      {id: 'kaldu-renceng', label: '1 Renceng (12 Sachet)', sku: '8994009', price: 6000, stock: 30, minStock: 8, expiryDate: daysFromNowIso(300)},
     ],
   },
 
@@ -399,96 +765,216 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     id: 'kopi-bubuk-lampung',
     name: 'Kopi Robusta Asli Lampung',
     category: 'Kopi & Gula',
-    unitSummary: '250 gr · 500 gr',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
     availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 84000,
     description:
-      'Kopi bubuk robusta sangrai gelap khas Lampung Tengah dengan aroma kuat dan rasa mantap untuk seduhan pagi.',
+      'Kopi bubuk robusta sangrai gelap khas Lampung Tengah dengan aroma kuat. Bisa beli timbangan mulai 1 ons, 2,5 ons, ½ kg, atau 1 kg.',
     image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
-    imageAlt: 'Kemasan kopi bubuk robusta asli Lampung',
+    imageAlt: 'Kopi bubuk robusta asli Lampung',
     variants: [
-      {id: 'kopi-250', label: 'Kemasan 250 gr', sku: '8995001', price: 22000, stock: 28, minStock: 6},
-      {id: 'kopi-500', label: 'Kemasan 500 gr', sku: '8995002', price: 42000, stock: 14, minStock: 4},
+      {
+        id: 'kopi-kg',
+        label: 'Timbang (per kg)',
+        sku: '8995001',
+        price: 84000,
+        stock: 25,
+        stockGrams: 25000,
+        minStock: 5,
+      },
     ],
   },
   {
     id: 'gula-pasir-putih',
-    name: 'Gula Pasir & Gula Aren',
+    name: 'Gula Pasir Tebu',
     category: 'Kopi & Gula',
-    unitSummary: '1 kg · Paket Hemat',
+    unitSummary: 'Pilih timbangan: 1 ons – 25 kg',
     availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 17500,
     description:
-      'Gula pasir kristal tebu manis alami dan gula merah batok pilihan untuk campuran kopi, teh, atau bumbu masak.',
+      'Gula pasir kristal tebu manis alami. Tinggal pilih berat mulai 1 ons, ¼ kg, ½ kg, 1 kg, sampai karungan.',
     image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
-    imageAlt: 'Gula pasir tebu dan gula aren pilihan',
+    imageAlt: 'Gula pasir tebu pilihan',
     variants: [
-      {id: 'gula-pasir-1kg', label: 'Gula Pasir 1 kg', sku: '8995003', price: 17500, stock: 40, minStock: 10},
-      {id: 'gula-aren-500g', label: 'Gula Aren 500 gr', sku: '8995004', price: 16000, stock: 15, minStock: 5},
-      {id: 'paket-kopi-gula', label: 'Paket Kopi 250gr + Gula 1kg', sku: '8995005', price: 38000, stock: 12, minStock: 4},
+      {
+        id: 'gula-pasir-kg',
+        label: 'Timbang (per kg)',
+        sku: '8995003',
+        price: 17500,
+        stock: 60,
+        stockGrams: 60000,
+        minStock: 10,
+      },
     ],
   },
   {
-    id: 'teh-celup-keluarga',
-    name: 'Teh Celup & Teh Tubruk Wangi',
+    id: 'gula-aren-asli',
+    name: 'Gula Aren Batok',
     category: 'Kopi & Gula',
-    unitSummary: 'Kotak 25 Kantong · 3 Pak',
+    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    availability: 'Stok Tersedia',
+    sellByWeight: true,
+    pricePerKg: 32000,
+    description:
+      'Gula merah aren batok wangi dan pulen untuk bumbu masakan, kolak, dan minuman tradisional.',
+    image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
+    imageAlt: 'Gula aren batok asli',
+    variants: [
+      {
+        id: 'gula-aren-kg',
+        label: 'Timbang (per kg)',
+        sku: '8995004',
+        price: 32000,
+        stock: 18,
+        stockGrams: 18000,
+        minStock: 4,
+      },
+    ],
+  },
+  {
+    id: 'teh-celup-kotak',
+    name: 'Teh Celup Kotak (25 Kantong)',
+    category: 'Kopi & Gula',
+    unitSummary: 'Kotak 25 Kantong',
     availability: 'Stok Tersedia',
     description:
-      'Teh hitam dan teh melati harum untuk suguhan tamu dan santai sore keluarga di rumah.',
+      'Teh hitam celup harum praktis untuk suguhan tamu dan santai sore keluarga di rumah.',
     image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
-    imageAlt: 'Teh celup dan teh wangi pilihan',
+    imageAlt: 'Teh celup kotak isi 25 kantong',
     variants: [
-      {id: 'teh-celup-kotak', label: 'Teh Celup (Isi 25 Kantong)', sku: '8995006', price: 8500, stock: 30, minStock: 8, expiryDate: daysFromNowIso(260)},
-      {id: 'teh-tubruk-3pcs', label: 'Teh Tubruk Wangi (3 Pak)', sku: '8995007', price: 15000, stock: 20, minStock: 6, expiryDate: daysFromNowIso(260)},
+      {id: 'teh-celup-kotak', label: 'Kotak 25 Kantong', sku: '8995006', price: 8500, stock: 30, minStock: 8, expiryDate: daysFromNowIso(260)},
+    ],
+  },
+  {
+    id: 'teh-tubruk-wangi',
+    name: 'Teh Tubruk Melati Wangi (3 Pak)',
+    category: 'Kopi & Gula',
+    unitSummary: '3 Pak Teh Tubruk',
+    availability: 'Stok Tersedia',
+    description:
+      'Teh tubruk daun melati wangi sepet mantap untuk diseduh di teko keluarga.',
+    image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
+    imageAlt: 'Teh tubruk melati wangi 3 pak',
+    variants: [
+      {id: 'teh-tubruk-3pcs', label: '3 Pak Teh Tubruk', sku: '8995007', price: 15000, stock: 20, minStock: 6, expiryDate: daysFromNowIso(260)},
     ],
   },
 
   // === SNACK & ROTI ===
   {
-    id: 'roti-tawar-sobek',
-    name: 'Roti Tawar Kupas & Roti Sobek Manis',
+    id: 'roti-tawar-kupas',
+    name: 'Roti Tawar Kupas (1 Pak)',
     category: 'Snack & Roti',
-    unitSummary: 'Roti Tawar · Roti Sobek',
+    unitSummary: '1 Pak Roti Tawar',
     availability: 'Segar Mingguan',
     description:
-      'Roti tawar lembut dan roti sobek isi cokelat/keju untuk sarapan cepat sebelum berangkat kerja atau sekolah.',
+      'Roti tawar kupas lembut tanpa pinggiran untuk sarapan selai, meses, atau panggang pagi.',
     image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
-    imageAlt: 'Roti tawar kupas dan roti sobek harian',
+    imageAlt: 'Roti tawar kupas lembut',
     variants: [
-      {id: 'roti-tawar-kupas', label: 'Roti Tawar Kupas (1 Pak)', sku: '8996001', price: 16500, stock: 14, minStock: 4, expiryDate: daysFromNowIso(6)},
-      {id: 'roti-sobek-cokelat', label: 'Roti Sobek Cokelat Keju', sku: '8996002', price: 18500, stock: 10, minStock: 3, expiryDate: daysFromNowIso(6)},
+      {id: 'roti-tawar-kupas', label: '1 Pak Roti Tawar', sku: '8996001', price: 16500, stock: 14, minStock: 4, expiryDate: daysFromNowIso(6)},
     ],
   },
   {
-    id: 'biskuit-wafer-keripik',
-    name: 'Biskuit Kaleng, Wafer & Keripik Camilan',
+    id: 'roti-sobek-manis',
+    name: 'Roti Sobek Cokelat Keju',
     category: 'Snack & Roti',
-    unitSummary: 'Kaleng · Paket Camilan',
+    unitSummary: '1 Loyang Roti Sobek',
+    availability: 'Segar Mingguan',
+    description:
+      'Roti sobek empuk isi cokelat lumer dan keju gurih untuk bekal anak sekolah dan teman ngopi.',
+    image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
+    imageAlt: 'Roti sobek isi cokelat keju',
+    variants: [
+      {id: 'roti-sobek-cokelat', label: '1 Loyang Isi Cokelat Keju', sku: '8996002', price: 18500, stock: 10, minStock: 3, expiryDate: daysFromNowIso(6)},
+    ],
+  },
+  {
+    id: 'biskuit-kaleng-keluarga',
+    name: 'Biskuit Mentega Kaleng 300 gr',
+    category: 'Snack & Roti',
+    unitSummary: 'Kaleng 300 gr',
     availability: 'Stok Tersedia',
     description:
-      'Aneka camilan favorit anak dan suguhan ruang tamu ala minimarket: biskuit mentega kaleng, wafer renyah, cokelat, dan keripik kentang.',
+      'Biskuit mentega renyah dalam kemasan kaleng rapi untuk suguhan ruang tamu dan camilan keluarga.',
     image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
-    imageAlt: 'Biskuit kaleng, wafer, cokelat, dan keripik kemasan',
+    imageAlt: 'Biskuit mentega kaleng',
     variants: [
-      {id: 'biskuit-kaleng-keluarga', label: 'Biskuit Mentega Kaleng 300 gr', sku: '8996003', price: 33000, stock: 15, minStock: 4, expiryDate: daysFromNowIso(240)},
-      {id: 'wafer-keripik-paket', label: 'Paket Camilan (Wafer + Keripik + Cokelat)', sku: '8996004', price: 21000, stock: 24, minStock: 6, expiryDate: daysFromNowIso(180)},
+      {id: 'biskuit-kaleng-keluarga', label: 'Kaleng 300 gr', sku: '8996003', price: 33000, stock: 15, minStock: 4, expiryDate: daysFromNowIso(240)},
+    ],
+  },
+  {
+    id: 'wafer-cokelat-renyah',
+    name: 'Wafer Cokelat Renyah',
+    category: 'Snack & Roti',
+    unitSummary: '1 Bungkus Besar',
+    availability: 'Stok Tersedia',
+    description:
+      'Wafer cokelat krim tebal renyah favorit anak dan camilan keluarga di rumah.',
+    image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
+    imageAlt: 'Wafer cokelat renyah',
+    variants: [
+      {id: 'wafer-cokelat', label: '1 Bungkus Besar', sku: '8996004', price: 10000, stock: 26, minStock: 6, expiryDate: daysFromNowIso(180)},
+    ],
+  },
+  {
+    id: 'keripik-kentang-gurih',
+    name: 'Keripik Kentang Gurih',
+    category: 'Snack & Roti',
+    unitSummary: '1 Bungkus',
+    availability: 'Stok Tersedia',
+    description:
+      'Keripik kentang renyah gurih siap santap untuk teman santai di rumah.',
+    image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
+    imageAlt: 'Keripik kentang gurih',
+    variants: [
+      {id: 'keripik-kentang', label: '1 Bungkus', sku: '8996005', price: 11500, stock: 22, minStock: 6, expiryDate: daysFromNowIso(180)},
     ],
   },
 
   // === GALON, GAS LPG & MINUMAN ===
   {
-    id: 'air-galon-minuman',
-    name: 'Air Mineral Galon & Teh Botol',
+    id: 'air-mineral-galon',
+    name: 'Air Mineral Galon 19 Liter',
     category: 'Galon & Minuman',
-    unitSummary: 'Isi Ulang · Segel · Dus',
+    unitSummary: 'Tukar Galon 19 L',
     availability: 'Siap Antar',
     description:
-      'Air mineral galon higienis siap antar ke rumah sekitar Gang Makam, tersedia juga minuman teh dan air kemasan dingin.',
+      'Air mineral galon higienis segel pabrik siap antar ke rumah sekitar Gang Makam.',
     image: CATEGORY_FALLBACK_IMAGES['Galon & Minuman'],
-    imageAlt: 'Air mineral galon dan minuman kemasan dingin',
+    imageAlt: 'Air mineral galon 19 liter',
     variants: [
-      {id: 'galon-tukar', label: 'Galon Mineral Tukar Tabung (19 L)', sku: '8997001', price: 20000, stock: 20, minStock: 6},
-      {id: 'air-dus-24', label: 'Air Mineral Gelas (1 Dus / 48 cup)', sku: '8997002', price: 22000, stock: 15, minStock: 4},
-      {id: 'teh-dingin-6', label: 'Teh Kemasan Dingin (6 Botol)', sku: '8997003', price: 24000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(180)},
+      {id: 'galon-tukar', label: 'Tukar Galon (19 L)', sku: '8997001', price: 20000, stock: 20, minStock: 6},
+    ],
+  },
+  {
+    id: 'air-mineral-gelas-dus',
+    name: 'Air Mineral Gelas 1 Dus (48 Cup)',
+    category: 'Galon & Minuman',
+    unitSummary: '1 Dus (48 Cup)',
+    availability: 'Siap Antar',
+    description:
+      'Air mineral gelas kemasan dus isi 48 cup praktis untuk acara keluarga, pengajian, atau tamu.',
+    image: CATEGORY_FALLBACK_IMAGES['Galon & Minuman'],
+    imageAlt: 'Air mineral gelas 1 dus',
+    variants: [
+      {id: 'air-dus-24', label: '1 Dus (48 Cup)', sku: '8997002', price: 22000, stock: 15, minStock: 4},
+    ],
+  },
+  {
+    id: 'teh-botol-dingin',
+    name: 'Teh Kemasan Dingin (6 Botol)',
+    category: 'Galon & Minuman',
+    unitSummary: 'Pack 6 Botol',
+    availability: 'Siap Antar',
+    description:
+      'Minuman teh kemasan botol dingin segar dari kulkas toko.',
+    image: CATEGORY_FALLBACK_IMAGES['Galon & Minuman'],
+    imageAlt: 'Teh kemasan dingin 6 botol',
+    variants: [
+      {id: 'teh-dingin-6', label: 'Pack 6 Botol', sku: '8997003', price: 24000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(180)},
     ],
   },
   {
@@ -503,139 +989,399 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     imageAlt: 'Gas LPG 3 kg segel resmi siap antar ke rumah',
     variants: [
       {id: 'lpg-3kg-tukar', label: 'Isi Ulang Tukar Tabung 3 kg', sku: '8997004', price: 23000, stock: 16, minStock: 5},
-      {id: 'lpg-3kg-paket-antar', label: 'Gas LPG 3 kg + Pasang Regulator', sku: '8997005', price: 26000, stock: 10, minStock: 3},
+      {id: 'lpg-3kg-pasang', label: 'Gas LPG 3 kg + Pasang Regulator', sku: '8997005', price: 26000, stock: 10, minStock: 3},
     ],
   },
 
   // === SUSU & BAYI ===
   {
-    id: 'susu-uht-kental',
-    name: 'Susu UHT Kotak & Kental Manis',
+    id: 'susu-uht-full-cream',
+    name: 'Susu UHT Full Cream 1 Liter',
     category: 'Susu & Bayi',
-    unitSummary: '1 Liter · Pack 4 · Kaleng',
+    unitSummary: 'Kotak 1 Liter',
     availability: 'Stok Tersedia',
     description:
-      'Susu UHT Full Cream & Cokelat ukuran keluarga maupun anak serta susu kental manis kaleng untuk sarapan dan minuman.',
+      'Susu cair UHT Full Cream kemasan kotak keluarga 1 Liter untuk sarapan, kopi, atau kue.',
     image: CATEGORY_FALLBACK_IMAGES['Susu & Bayi'],
-    imageAlt: 'Rak susu kotak UHT dan susu kental manis kaleng',
+    imageAlt: 'Susu UHT Full Cream 1 liter',
     variants: [
-      {id: 'susu-uht-1l', label: 'Susu UHT Full Cream 1 Liter', sku: '8998001', price: 21500, stock: 22, minStock: 6, expiryDate: daysFromNowIso(90)},
-      {id: 'susu-uht-anak-4', label: 'Susu UHT Anak 200 ml (4 Kotak)', sku: '8998002', price: 20000, stock: 20, minStock: 6, expiryDate: daysFromNowIso(90)},
-      {id: 'kental-manis-kaleng', label: 'Kental Manis Kaleng 370 gr', sku: '8998003', price: 13500, stock: 26, minStock: 8, expiryDate: daysFromNowIso(210)},
+      {id: 'susu-uht-1l', label: 'Kotak 1 Liter', sku: '8998001', price: 21500, stock: 22, minStock: 6, expiryDate: daysFromNowIso(90)},
     ],
   },
   {
-    id: 'popok-bayi-tisu',
-    name: 'Popok Celana Bayi & Tisu Basah Lembut',
+    id: 'susu-uht-anak',
+    name: 'Susu UHT Anak 200 ml (4 Kotak)',
     category: 'Susu & Bayi',
-    unitSummary: 'Size M · Size L · Tisu Basah',
+    unitSummary: 'Pack 4 Kotak',
     availability: 'Stok Tersedia',
     description:
-      'Popok celana bayi daya serap tinggi anti bocor ukuran M dan L isi 20 pcs serta tisu basah bayi bebas alkohol.',
+      'Susu cair UHT rasa cokelat dan stroberi ukuran anak 200 ml isi 4 kotak untuk bekal sekolah.',
     image: CATEGORY_FALLBACK_IMAGES['Susu & Bayi'],
-    imageAlt: 'Popok bayi celana ukuran M/L dan tisu basah bayi',
+    imageAlt: 'Susu UHT anak 200 ml isi 4 kotak',
     variants: [
-      {id: 'popok-celana-m20', label: 'Popok Celana Size M (20 pcs)', sku: '8998004', price: 41000, stock: 14, minStock: 4},
-      {id: 'popok-celana-l20', label: 'Popok Celana Size L (20 pcs)', sku: '8998005', price: 43000, stock: 12, minStock: 4},
-      {id: 'tisu-basah-bayi-2', label: 'Tisu Basah Bayi (Beli 2 Pack 50s)', sku: '8998006', price: 18000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(240)},
+      {id: 'susu-uht-anak-4', label: 'Pack 4 Kotak (200 ml)', sku: '8998002', price: 20000, stock: 20, minStock: 6, expiryDate: daysFromNowIso(90)},
+    ],
+  },
+  {
+    id: 'susu-kental-manis',
+    name: 'Susu Kental Manis Kaleng 370 gr',
+    category: 'Susu & Bayi',
+    unitSummary: 'Kaleng 370 gr',
+    availability: 'Stok Tersedia',
+    description:
+      'Krimer kental manis kaleng 370 gr gurih manis untuk kopi susu, es campur, dan olesan roti.',
+    image: CATEGORY_FALLBACK_IMAGES['Susu & Bayi'],
+    imageAlt: 'Susu kental manis kaleng 370 gram',
+    variants: [
+      {id: 'kental-manis-kaleng', label: 'Kaleng 370 gr', sku: '8998003', price: 13500, stock: 26, minStock: 8, expiryDate: daysFromNowIso(210)},
+    ],
+  },
+  {
+    id: 'popok-celana-bayi',
+    name: 'Popok Celana Bayi (Isi 20 pcs)',
+    category: 'Susu & Bayi',
+    unitSummary: 'Size M · Size L',
+    availability: 'Stok Tersedia',
+    description:
+      'Popok celana bayi daya serap tinggi anti bocor dan lembut di kulit, tersedia ukuran M dan L isi 20 pcs.',
+    image: CATEGORY_FALLBACK_IMAGES['Susu & Bayi'],
+    imageAlt: 'Popok celana bayi isi 20 pcs',
+    variants: [
+      {id: 'popok-celana-m20', label: 'Size M (20 pcs)', sku: '8998004', price: 41000, stock: 14, minStock: 4},
+      {id: 'popok-celana-l20', label: 'Size L (20 pcs)', sku: '8998005', price: 43000, stock: 12, minStock: 4},
+    ],
+  },
+  {
+    id: 'tisu-basah-bayi',
+    name: 'Tisu Basah Bayi (2 Pack 50s)',
+    category: 'Susu & Bayi',
+    unitSummary: '2 Pack (100 Lembar)',
+    availability: 'Stok Tersedia',
+    description:
+      'Tisu basah lembut bebas alkohol untuk membersihkan kulit sensitif bayi dan tangan.',
+    image: CATEGORY_FALLBACK_IMAGES['Susu & Bayi'],
+    imageAlt: 'Tisu basah bayi bebas alkohol',
+    variants: [
+      {id: 'tisu-basah-bayi-2', label: '2 Pack (50s)', sku: '8998006', price: 18000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(240)},
     ],
   },
 
   // === PERAWATAN DIRI ===
   {
-    id: 'sabun-mandi-shampo',
-    name: 'Sabun Mandi & Shampo Keluarga',
+    id: 'sabun-mandi-cair',
+    name: 'Sabun Mandi Cair Refill 450 ml',
     category: 'Perawatan Diri',
-    unitSummary: 'Botol Pump · Refill · Batang',
+    unitSummary: 'Pouch 450 ml',
     availability: 'Stok Tersedia',
     description:
-      'Perlengkapan mandi harian lengkap sekeluarga: sabun mandi cair antibakteri, sabun batang paket isi 3, dan shampo anti ketombe.',
+      'Sabun mandi cair antibakteri wangi segar kemasan isi ulang 450 ml untuk kulit bersih lembut.',
     image: CATEGORY_FALLBACK_IMAGES['Perawatan Diri'],
-    imageAlt: 'Botol shampo, sabun mandi cair, dan sabun batang keluarga',
+    imageAlt: 'Sabun mandi cair refill 450 ml',
     variants: [
-      {id: 'sabun-cair-450', label: 'Sabun Mandi Cair Refill 450 ml', sku: '8999001', price: 24500, stock: 18, minStock: 5, expiryDate: daysFromNowIso(365)},
-      {id: 'shampo-pump-340', label: 'Shampo Botol Pump 340 ml', sku: '8999002', price: 32000, stock: 14, minStock: 4, expiryDate: daysFromNowIso(365)},
-      {id: 'sabun-batang-3pcs', label: 'Sabun Mandi Batang (Paket 3 pcs)', sku: '8999003', price: 13500, stock: 24, minStock: 6},
+      {id: 'sabun-cair-450', label: 'Pouch 450 ml', sku: '8999001', price: 24500, stock: 18, minStock: 5, expiryDate: daysFromNowIso(365)},
     ],
   },
   {
-    id: 'pasta-sikat-gigi',
-    name: 'Pasta Gigi Mint & Sikat Gigi Lembut',
+    id: 'shampo-botol-pump',
+    name: 'Shampo Botol Pump 340 ml',
     category: 'Perawatan Diri',
-    unitSummary: '190 gr · Paket Sikat',
+    unitSummary: 'Botol Pump 340 ml',
     availability: 'Stok Tersedia',
     description:
-      'Pasta gigi keluarga ukuran besar 190 gr untuk perlindungan gigi berlubang dan paket sikat gigi bulu halus isi 2.',
+      'Shampo perawatan rambut anti ketombe dan rontok kemasan botol pump keluarga 340 ml.',
     image: CATEGORY_FALLBACK_IMAGES['Perawatan Diri'],
-    imageAlt: 'Pasta gigi mint ukuran keluarga dan sikat gigi kemasan',
+    imageAlt: 'Shampo botol pump 340 ml',
     variants: [
-      {id: 'pasta-gigi-190', label: 'Pasta Gigi Besar 190 gr', sku: '8999004', price: 14500, stock: 25, minStock: 6, expiryDate: daysFromNowIso(300)},
-      {id: 'sikat-gigi-isi2', label: 'Sikat Gigi Lembut (Isi 2 pcs)', sku: '8999005', price: 16000, stock: 16, minStock: 5},
+      {id: 'shampo-pump-340', label: 'Botol Pump 340 ml', sku: '8999002', price: 32000, stock: 14, minStock: 4, expiryDate: daysFromNowIso(365)},
+    ],
+  },
+  {
+    id: 'sabun-mandi-batang',
+    name: 'Sabun Mandi Batang (Isi 3 pcs)',
+    category: 'Perawatan Diri',
+    unitSummary: 'Band 3 pcs',
+    availability: 'Stok Tersedia',
+    description:
+      'Sabun mandi batang keluarga busa lembut wangi menyegarkan isi 3 batang.',
+    image: CATEGORY_FALLBACK_IMAGES['Perawatan Diri'],
+    imageAlt: 'Sabun mandi batang isi 3 pcs',
+    variants: [
+      {id: 'sabun-batang-3pcs', label: 'Band 3 pcs', sku: '8999003', price: 13500, stock: 24, minStock: 6},
+    ],
+  },
+  {
+    id: 'pasta-gigi-mint',
+    name: 'Pasta Gigi Mint Besar 190 gr',
+    category: 'Perawatan Diri',
+    unitSummary: 'Tube 190 gr',
+    availability: 'Stok Tersedia',
+    description:
+      'Pasta gigi mint ukuran keluarga 190 gr untuk perlindungan gigi berlubang dan napas segar.',
+    image: CATEGORY_FALLBACK_IMAGES['Perawatan Diri'],
+    imageAlt: 'Pasta gigi mint 190 gram',
+    variants: [
+      {id: 'pasta-gigi-190', label: 'Tube 190 gr', sku: '8999004', price: 14500, stock: 25, minStock: 6, expiryDate: daysFromNowIso(300)},
+    ],
+  },
+  {
+    id: 'sikat-gigi-lembut',
+    name: 'Sikat Gigi Bulu Lembut (Isi 2 pcs)',
+    category: 'Perawatan Diri',
+    unitSummary: 'Pack 2 pcs',
+    availability: 'Stok Tersedia',
+    description:
+      'Sikat gigi dewasa bulu halus nyaman di gusi dalam kemasan hemat isi 2 buah.',
+    image: CATEGORY_FALLBACK_IMAGES['Perawatan Diri'],
+    imageAlt: 'Sikat gigi bulu lembut isi 2 pcs',
+    variants: [
+      {id: 'sikat-gigi-isi2', label: 'Pack 2 pcs', sku: '8999005', price: 16000, stock: 16, minStock: 5},
     ],
   },
 
   // === KEBERSIHAN RUMAH ===
   {
-    id: 'deterjen-sabun-cuci',
-    name: 'Deterjen & Sabun Cuci Piring',
+    id: 'sabun-cuci-piring',
+    name: 'Sabun Cuci Piring Ekstrak Jeruk 750 ml',
     category: 'Kebersihan',
-    unitSummary: '750 ml · 1,5 Liter',
+    unitSummary: 'Pouch 750 ml',
     availability: 'Stok Tersedia',
     description:
-      'Perlengkapan kebersihan rumah tangga: deterjen cair wangi bersih dan cairan pencuci piring ekstrak jeruk nipis.',
+      'Cairan pencuci piring ekstrak jeruk nipis ampuh hilangkan lemak membandel.',
     image: CATEGORY_FALLBACK_IMAGES.Kebersihan,
-    imageAlt: 'Deterjen cair dan sabun cuci piring keperluan rumah tangga',
+    imageAlt: 'Sabun cuci piring 750 ml',
     variants: [
-      {id: 'sabun-piring-750', label: 'Sabun Cuci Piring 750 ml', sku: '8999101', price: 13500, stock: 25, minStock: 6},
-      {id: 'deterjen-1500', label: 'Deterjen Cair 1,5 Liter', sku: '8999102', price: 29000, stock: 14, minStock: 4},
-      {id: 'paket-bersih', label: 'Paket Deterjen + Sabun Piring', sku: '8999103', price: 40000, stock: 9, minStock: 3},
+      {id: 'sabun-piring-750', label: 'Pouch 750 ml', sku: '8999101', price: 13500, stock: 25, minStock: 6},
     ],
   },
   {
-    id: 'pel-pewangi-rumah',
-    name: 'Pembersih Lantai Karbol & Pewangi Pakaian',
+    id: 'deterjen-cair-rumah',
+    name: 'Deterjen Cair Pakaian 1,5 Liter',
     category: 'Kebersihan',
-    unitSummary: '780 ml · 800 ml',
+    unitSummary: 'Pouch 1,5 Liter',
     availability: 'Stok Tersedia',
     description:
-      'Cairan pembersih lantai anti kuman wangi sereh/pinus dan pewangi pelembut pakaian konsentrat sekali bilas.',
+      'Deterjen cair wangi bersih untuk cuci manual maupun mesin cuci.',
     image: CATEGORY_FALLBACK_IMAGES.Kebersihan,
-    imageAlt: 'Cairan pembersih lantai dan pelembut pewangi pakaian',
+    imageAlt: 'Deterjen cair 1,5 Liter',
     variants: [
-      {id: 'pel-lantai-780', label: 'Pembersih Lantai Pouch 780 ml', sku: '8999104', price: 15500, stock: 18, minStock: 5},
-      {id: 'pewangi-pakaian-800', label: 'Pewangi & Pelembut Pakaian 800 ml', sku: '8999105', price: 18500, stock: 16, minStock: 5},
+      {id: 'deterjen-1500', label: 'Pouch 1,5 Liter', sku: '8999102', price: 29000, stock: 14, minStock: 4},
+    ],
+  },
+  {
+    id: 'pembersih-lantai-karbol',
+    name: 'Pembersih Lantai Karbol 780 ml',
+    category: 'Kebersihan',
+    unitSummary: 'Pouch 780 ml',
+    availability: 'Stok Tersedia',
+    description:
+      'Cairan pembersih lantai anti kuman wangi sereh/pinus agar lantai rumah bersih higienis.',
+    image: CATEGORY_FALLBACK_IMAGES.Kebersihan,
+    imageAlt: 'Cairan pembersih lantai karbol 780 ml',
+    variants: [
+      {id: 'pel-lantai-780', label: 'Pouch 780 ml', sku: '8999104', price: 15500, stock: 18, minStock: 5},
+    ],
+  },
+  {
+    id: 'pewangi-pakaian-konsentrat',
+    name: 'Pewangi Pelembut Pakaian 800 ml',
+    category: 'Kebersihan',
+    unitSummary: 'Pouch 800 ml',
+    availability: 'Stok Tersedia',
+    description:
+      'Pewangi pelembut pakaian konsentrat sekali bilas tahan harum seharian.',
+    image: CATEGORY_FALLBACK_IMAGES.Kebersihan,
+    imageAlt: 'Pewangi pelembut pakaian 800 ml',
+    variants: [
+      {id: 'pewangi-pakaian-800', label: 'Pouch 800 ml', sku: '8999105', price: 18500, stock: 16, minStock: 5},
     ],
   },
 
   // === OBAT RINGAN & P3K ===
   {
-    id: 'kayu-putih-herbal',
-    name: 'Minyak Kayu Putih & Jamu Masuk Angin',
+    id: 'minyak-kayu-putih-60',
+    name: 'Minyak Kayu Putih 60 ml',
     category: 'Obat & P3K',
-    unitSummary: 'Botol 60 ml · Box 5 Sachet',
+    unitSummary: 'Botol 60 ml',
     availability: 'Stok Tersedia',
     description:
-      'Sediaan kesehatan rumahan wajib ada: minyak kayu putih hangat ukuran keluarga dan jamu herbal pereda masuk angin.',
+      'Minyak kayu putih hangat alami untuk masuk angin, perut kembung, dan gigitan serangga.',
     image: CATEGORY_FALLBACK_IMAGES['Obat & P3K'],
-    imageAlt: 'Minyak kayu putih dan sachet jamu herbal masuk angin',
+    imageAlt: 'Minyak kayu putih 60 ml',
     variants: [
-      {id: 'kayu-putih-60ml', label: 'Minyak Kayu Putih 60 ml', sku: '8999201', price: 26000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(365)},
-      {id: 'tolak-angin-5sachet', label: 'Jamu Masuk Angin (Box 5 Sachet)', sku: '8999202', price: 23000, stock: 22, minStock: 6, expiryDate: daysFromNowIso(240)},
+      {id: 'kayu-putih-60ml', label: 'Botol 60 ml', sku: '8999201', price: 26000, stock: 18, minStock: 5, expiryDate: daysFromNowIso(365)},
     ],
   },
   {
-    id: 'plester-antiseptik-p3k',
-    name: 'Plester Luka, Antiseptik & Masker Medis',
+    id: 'jamu-masuk-angin',
+    name: 'Jamu Herbal Masuk Angin',
     category: 'Obat & P3K',
-    unitSummary: 'Kotak 10 · Set P3K',
+    unitSummary: 'Box 5 Sachet',
     availability: 'Stok Tersedia',
     description:
-      'Perlengkapan pertolongan pertama di rumah: plester luka elastis tahan air, cairan antiseptik luka, dan masker medis 3 ply.',
+      'Jamu herbal hangat pereda masuk angin, pegal, dan meriang untuk persediaan di rumah.',
     image: CATEGORY_FALLBACK_IMAGES['Obat & P3K'],
-    imageAlt: 'Plester luka, botol antiseptik, dan masker kesehatan',
+    imageAlt: 'Jamu herbal masuk angin',
     variants: [
-      {id: 'plester-luka-10pcs', label: 'Plester Luka Elastis (10 Lembar)', sku: '8999203', price: 10500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(365)},
-      {id: 'antiseptik-masker-set', label: 'Set Antiseptik 30ml + Masker 10pcs', sku: '8999204', price: 23500, stock: 14, minStock: 4, expiryDate: daysFromNowIso(300)},
+      {id: 'tolak-angin-5sachet', label: 'Box 5 Sachet', sku: '8999202', price: 23000, stock: 22, minStock: 6, expiryDate: daysFromNowIso(240)},
+    ],
+  },
+  {
+    id: 'plester-luka-elastis',
+    name: 'Plester Luka Elastis (10 Lembar)',
+    category: 'Obat & P3K',
+    unitSummary: '10 Lembar',
+    availability: 'Stok Tersedia',
+    description:
+      'Plester luka elastis tahan air dengan bantalan antiseptik nyaman dipakai.',
+    image: CATEGORY_FALLBACK_IMAGES['Obat & P3K'],
+    imageAlt: 'Plester luka elastis 10 lembar',
+    variants: [
+      {id: 'plester-luka-10pcs', label: 'Pack 10 Lembar', sku: '8999203', price: 10500, stock: 24, minStock: 6, expiryDate: daysFromNowIso(365)},
+    ],
+  },
+  {
+    id: 'cairan-antiseptik-luka',
+    name: 'Cairan Antiseptik Luka 30 ml',
+    category: 'Obat & P3K',
+    unitSummary: 'Botol 30 ml',
+    availability: 'Stok Tersedia',
+    description:
+      'Larutan antiseptik pembersih luka ringan, lecet, dan goresan untuk P3K rumah.',
+    image: CATEGORY_FALLBACK_IMAGES['Obat & P3K'],
+    imageAlt: 'Cairan antiseptik luka 30 ml',
+    variants: [
+      {id: 'antiseptik-30ml', label: 'Botol 30 ml', sku: '8999204', price: 13500, stock: 16, minStock: 4, expiryDate: daysFromNowIso(300)},
+    ],
+  },
+  {
+    id: 'masker-medis-3ply',
+    name: 'Masker Medis 3 Ply (10 pcs)',
+    category: 'Obat & P3K',
+    unitSummary: 'Pack 10 pcs',
+    availability: 'Stok Tersedia',
+    description:
+      'Masker medis 3 lapis dengan tali telinga elastis yang nyaman untuk perlindungan harian.',
+    image: CATEGORY_FALLBACK_IMAGES['Obat & P3K'],
+    imageAlt: 'Masker medis 3 ply isi 10',
+    variants: [
+      {id: 'masker-medis-10', label: 'Pack 10 pcs', sku: '8999205', price: 11000, stock: 20, minStock: 5, expiryDate: daysFromNowIso(365)},
+    ],
+  },
+
+  // === ROKOK, KOREK & PERLENGKAPAN KASIR HARIAN ===
+  {
+    id: 'rokok-kretek-filter-12',
+    name: 'Rokok Kretek Filter 12 Batang',
+    category: 'Rokok & Korek',
+    unitSummary: '1 Bungkus / 1 Slop',
+    availability: 'Stok Tersedia',
+    description:
+      'Rokok kretek filter isi 12 batang berpita cukai resmi asli. Tersedia pembelian eceran per bungkus maupun 1 slop isi 10 bungkus.',
+    image: '/src/assets/images/rokok_kretek_asli_1796171351480.jpg',
+    imageAlt: 'Rokok kretek filter 12 batang berpita cukai resmi di rak Toko Dimas Jaya',
+    variants: [
+      {id: 'rokok-kretek-12-bks', label: '1 Bungkus (12 Batang)', sku: '8999301', price: 26000, stock: 45, minStock: 10},
+      {id: 'rokok-kretek-12-slop', label: '1 Slop (10 Bungkus)', sku: '8999302', price: 255000, stock: 6, minStock: 2},
+    ],
+  },
+  {
+    id: 'rokok-filter-bold-16',
+    name: 'Rokok Kretek Bold 16 Batang',
+    category: 'Rokok & Korek',
+    unitSummary: '1 Bungkus / 1 Slop',
+    availability: 'Stok Tersedia',
+    description:
+      'Rokok kretek filter bold isi 16 batang bersegel cukai resmi. Rasa mantap khas kretek Indonesia, bisa beli per bungkus atau 1 slop.',
+    image: '/src/assets/images/rokok_kretek_hitam_1796171352294.jpg',
+    imageAlt: 'Rokok kretek bold 16 batang kemasan hitam gold berpita cukai asli',
+    variants: [
+      {id: 'rokok-bold-16-bks', label: '1 Bungkus (16 Batang)', sku: '8999303', price: 34000, stock: 36, minStock: 10},
+      {id: 'rokok-bold-16-slop', label: '1 Slop (10 Bungkus)', sku: '8999304', price: 335000, stock: 5, minStock: 2},
+    ],
+  },
+  {
+    id: 'rokok-mild-slim-16',
+    name: 'Rokok Filter Mild 16 Batang',
+    category: 'Rokok & Korek',
+    unitSummary: '1 Bungkus / 1 Slop',
+    availability: 'Stok Tersedia',
+    description:
+      'Rokok filter mild slim isi 16 batang tarikan ringan berpita cukai resmi. Tersedia kemasan 1 bungkus dan 1 slop hemat.',
+    image: '/src/assets/images/rokok_filter_mild_1796171352235.jpg',
+    imageAlt: 'Rokok filter mild 16 batang kemasan putih silver asli di rak kasir',
+    variants: [
+      {id: 'rokok-mild-16-bks', label: '1 Bungkus (16 Batang)', sku: '8999305', price: 32000, stock: 40, minStock: 10},
+      {id: 'rokok-mild-16-slop', label: '1 Slop (10 Bungkus)', sku: '8999306', price: 315000, stock: 5, minStock: 2},
+    ],
+  },
+  {
+    id: 'korek-api-gas-roda',
+    name: 'Korek Api Gas Roda',
+    category: 'Rokok & Korek',
+    unitSummary: '1 Pcs Korek Gas',
+    availability: 'Stok Tersedia',
+    description:
+      'Korek api gas saku model roda nyala stabil dan tahan lama, praktis untuk menyalakan rokok, kompor, atau lilin.',
+    image: '/src/assets/images/korek_api_gas_1796171352741.jpg',
+    imageAlt: 'Korek api gas warna-warni siap pakai di meja kasir warung',
+    variants: [
+      {id: 'korek-gas-pcs', label: '1 Pcs Korek Gas', sku: '8999307', price: 3000, stock: 60, minStock: 15},
+    ],
+  },
+  {
+    id: 'korek-api-kayu-pak',
+    name: 'Korek Api Kayu Kotak (1 Pak)',
+    category: 'Rokok & Korek',
+    unitSummary: '1 Pak (10 Kotak)',
+    availability: 'Stok Tersedia',
+    description:
+      'Korek api kayu klasik kemasan 1 pak isi 10 kotak kecil untuk kebutuhan dapur, tungku, dan obat nyamuk bakar.',
+    image: '/src/assets/images/korek_api_gas_1796171352741.jpg',
+    imageAlt: 'Korek api kayu kotak kemasan pak di rak kasir',
+    variants: [
+      {id: 'korek-kayu-pak', label: '1 Pak (10 Kotak)', sku: '8999308', price: 6000, stock: 30, minStock: 8},
+    ],
+  },
+  {
+    id: 'obat-nyamuk-bakar-jumbo',
+    name: 'Obat Nyamuk Bakar Jumbo',
+    category: 'Kebersihan',
+    unitSummary: '1 Kotak (10 Lingkar)',
+    availability: 'Stok Tersedia',
+    description:
+      'Obat nyamuk bakar ukuran jumbo tahan lama hingga semalaman penuh, efektif mengusir nyamuk di teras dan ruangan rumah.',
+    image: '/src/assets/images/perlengkapan_kasir_harian_1796171353181.jpg',
+    imageAlt: 'Obat nyamuk bakar jumbo kemasan kotak di rak Toko Dimas Jaya',
+    variants: [
+      {id: 'obat-nyamuk-bakar-kotak', label: '1 Kotak (10 Lingkar)', sku: '8999106', price: 9000, stock: 28, minStock: 6, expiryDate: daysFromNowIso(365)},
+    ],
+  },
+  {
+    id: 'tisu-wajah-lembut-200',
+    name: 'Tisu Wajah Lembut 200 Sheets',
+    category: 'Perawatan Diri',
+    unitSummary: 'Soft Pack 200 Sheets',
+    availability: 'Stok Tersedia',
+    description:
+      'Tisu wajah 2 ply lembut dan higienis isi 200 lembar untuk meja makan, kamar tidur, maupun perjalanan.',
+    image: '/src/assets/images/perlengkapan_kasir_harian_1796171353181.jpg',
+    imageAlt: 'Tisu wajah lembut 200 sheets di rak perlengkapan harian',
+    variants: [
+      {id: 'tisu-wajah-200', label: 'Soft Pack 200 Sheets', sku: '8999006', price: 15000, stock: 24, minStock: 6},
+    ],
+  },
+  {
+    id: 'baterai-alkaline-aa-4pcs',
+    name: 'Baterai Alkaline AA (Isi 4 pcs)',
+    category: 'Kebersihan',
+    unitSummary: '1 Pack (4 pcs)',
+    availability: 'Stok Tersedia',
+    description:
+      'Baterai alkaline ukuran AA isi 4 pcs daya tahan lama untuk remote TV, jam dinding, senter, dan mainan anak.',
+    image: '/src/assets/images/perlengkapan_kasir_harian_1796171353181.jpg',
+    imageAlt: 'Baterai alkaline AA isi 4 pcs untuk kebutuhan harian rumah tangga',
+    variants: [
+      {id: 'baterai-aa-4pcs', label: '1 Pack (4 pcs)', sku: '8999107', price: 26500, stock: 18, minStock: 5},
     ],
   },
 ];
@@ -745,3 +1491,99 @@ export function formatShortDate(iso: string): string {
     return iso;
   }
 }
+
+export function getVariantStockGrams(variant: {stock: number; stockGrams?: number}): number {
+  if (typeof variant.stockGrams === 'number' && Number.isFinite(variant.stockGrams)) {
+    return Math.max(0, Math.round(variant.stockGrams));
+  }
+  return Math.max(0, Math.round((variant.stock || 0) * 1000));
+}
+
+export function setVariantStockGrams(
+  variant: {stock: number; stockGrams?: number},
+  nextGrams: number
+): void {
+  const clamped = Math.max(0, Math.round(nextGrams));
+  variant.stockGrams = clamped;
+  variant.stock = clamped > 0 ? Math.max(1, Math.floor(clamped / 1000)) : 0;
+}
+
+export function migrateCatalogProductsToSeed(
+  existingProducts: Product[],
+  seededProducts: Product[]
+): Product[] {
+  const deprecatedSet = new Set(DEPRECATED_BUNDLED_PRODUCT_IDS);
+  const seededIds = new Set(seededProducts.map((p) => p.id));
+  const cleanExisting = existingProducts.filter((p) => !deprecatedSet.has(p.id));
+  const existingMap = new Map(cleanExisting.map((p) => [p.id, p]));
+
+  const customProducts = cleanExisting.filter((p) => !seededIds.has(p.id));
+  const migratedSeeded: Product[] = [];
+
+  for (const seedProduct of seededProducts) {
+    const existing = existingMap.get(seedProduct.id);
+    if (!existing) {
+      migratedSeeded.push({
+        ...seedProduct,
+        variants: seedProduct.variants.map((v) => ({...v})),
+      });
+      continue;
+    }
+
+    if (seedProduct.sellByWeight && seedProduct.pricePerKg) {
+      const seedVar = seedProduct.variants[0];
+      const existingFirst = existing.variants[0];
+      const effectivePricePerKg =
+        existing.sellByWeight && existing.pricePerKg && existing.pricePerKg >= 500
+          ? existing.pricePerKg
+          : seedProduct.pricePerKg;
+      const effectiveStockGrams =
+        existing.sellByWeight && existingFirst && typeof existingFirst.stockGrams === 'number'
+          ? Math.max(0, Math.round(existingFirst.stockGrams))
+          : getVariantStockGrams(seedVar);
+      const nextVar = {
+        ...seedVar,
+        price: effectivePricePerKg,
+        costPrice: existingFirst?.costPrice ?? seedVar.costPrice,
+        stockGrams: effectiveStockGrams,
+        stock: effectiveStockGrams > 0 ? Math.max(1, Math.floor(effectiveStockGrams / 1000)) : 0,
+      };
+      const updatedName =
+        existing.name === 'Gula Pasir & Gula Aren' ? seedProduct.name : existing.name;
+      migratedSeeded.push({
+        ...existing,
+        name: updatedName,
+        unitSummary: seedProduct.unitSummary,
+        description: seedProduct.description,
+        sellByWeight: true,
+        pricePerKg: effectivePricePerKg,
+        image: existing.image || seedProduct.image,
+        variants: [nextVar],
+      });
+      continue;
+    }
+
+    const updatedVariants = existing.variants.map((ev) => {
+      const seedVar = seedProduct.variants.find((sv) => sv.id === ev.id);
+      if (!seedVar) return ev;
+      return {
+        ...ev,
+        sku: ev.sku || seedVar.sku,
+        expiryDate: ev.expiryDate || seedVar.expiryDate,
+        costPrice: ev.costPrice === undefined ? seedVar.costPrice : ev.costPrice,
+      };
+    });
+    const updatedName =
+      existing.name.includes(' & ') || /paket/i.test(existing.name)
+        ? seedProduct.name
+        : existing.name;
+    migratedSeeded.push({
+      ...existing,
+      name: updatedName,
+      variants: updatedVariants,
+    });
+  }
+
+  return [...customProducts, ...migratedSeeded];
+}
+

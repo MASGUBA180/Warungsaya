@@ -8,6 +8,7 @@ import {
   applyPriceRounding,
   calculatePriceFromGrams,
   DEFAULT_SCALE_SETTINGS,
+  formatGramsSummary,
   type RoundingDirection,
   type RoundingStep,
 } from './scaleCalculator';
@@ -15,8 +16,11 @@ import {
   CATALOG_SEED_VERSION,
   CATEGORY_FALLBACK_IMAGES,
   DEFAULT_STORE_SETTINGS,
+  getVariantStockGrams,
   INITIAL_PUBLIC_PRODUCTS,
+  migrateCatalogProductsToSeed,
   SEED_VARIANT_COSTS,
+  setVariantStockGrams,
   STORE_CATEGORIES,
 } from './storeData';
 import type {
@@ -39,6 +43,7 @@ import type {
   PaymentMethod,
   Product,
   ProductCategory,
+  ProductVariant,
   StockMovement,
   StoreGalleryItem,
   StoreSettings,
@@ -228,25 +233,35 @@ function seedLocalDatabase(): LocalStoreDb {
           {
             productId: 'beras-pandan-wangi',
             productName: 'Beras Pulen Pilihan',
-            variantId: 'beras-10kg',
-            variantLabel: 'Karung 10 kg',
-            unitPrice: 142000,
-            costPrice: 127000,
+            variantId: 'beras-kg',
+            variantLabel: '10 kg (100 ons)',
+            unitPrice: 140000,
+            costPrice: 125000,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 10000,
+            weightDisplay: '10 kg (100 ons)',
+            pricePerKg: 14000,
+            rawSubtotalBeforeRounding: 140000,
           },
           {
             productId: 'telur-ayam-negeri',
             productName: 'Telur Ayam Negeri Segar',
-            variantId: 'telur-1kg',
-            variantLabel: '1 kg (± 16 butir)',
+            variantId: 'telur-kg',
+            variantLabel: '1 kg (10 ons)',
             unitPrice: 28000,
             costPrice: 24500,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 1000,
+            weightDisplay: '1 kg (10 ons)',
+            pricePerKg: 28000,
+            rawSubtotalBeforeRounding: 28000,
           },
         ],
-        subtotal: 170000,
+        subtotal: 168000,
         deliveryFee: 0,
-        total: 170000,
+        total: 168000,
         handledBy: 'Kasir Toko',
         courierName: 'Kurir Gang Makam',
         tracking: {
@@ -277,20 +292,30 @@ function seedLocalDatabase(): LocalStoreDb {
           {
             productId: 'kopi-bubuk-lampung',
             productName: 'Kopi Robusta Asli Lampung',
-            variantId: 'kopi-500',
-            variantLabel: 'Kemasan 500 gr',
+            variantId: 'kopi-kg',
+            variantLabel: '5 ons (½ kg)',
             unitPrice: 42000,
             costPrice: 35000,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 500,
+            weightDisplay: '5 ons (½ kg)',
+            pricePerKg: 84000,
+            rawSubtotalBeforeRounding: 42000,
           },
           {
             productId: 'gula-pasir-putih',
-            productName: 'Gula Pasir & Gula Aren',
-            variantId: 'gula-pasir-1kg',
-            variantLabel: 'Gula Pasir 1 kg',
+            productName: 'Gula Pasir Tebu',
+            variantId: 'gula-pasir-kg',
+            variantLabel: '1 kg (10 ons)',
             unitPrice: 17500,
             costPrice: 15500,
             quantity: 2,
+            isWeighedItem: true,
+            weightGrams: 1000,
+            weightDisplay: '1 kg (10 ons)',
+            pricePerKg: 17500,
+            rawSubtotalBeforeRounding: 17500,
           },
         ],
         subtotal: 77000,
@@ -307,10 +332,10 @@ function seedLocalDatabase(): LocalStoreDb {
         id: 'stk-seed-1',
         productId: 'beras-pandan-wangi',
         productName: 'Beras Pulen Pilihan',
-        variantId: 'beras-5kg',
-        variantLabel: 'Karung 5 kg',
+        variantId: 'beras-kg',
+        variantLabel: 'Timbang (per kg)',
         type: 'MASUK',
-        quantityDelta: 24,
+        quantityDelta: 250,
         note: 'Stok awal kiriman penggilingan Gunung Batin',
         actorName: 'Divisi Gudang',
         createdAt: now,
@@ -357,10 +382,10 @@ function seedLocalDatabase(): LocalStoreDb {
         supplierName: 'Penggilingan Padi Gunung Batin',
         productId: 'beras-pandan-wangi',
         productName: 'Beras Pulen Pilihan',
-        variantId: 'beras-5kg',
-        variantLabel: 'Karung 5 kg',
-        quantity: 10,
-        unitCost: 64000,
+        variantId: 'beras-kg',
+        variantLabel: 'Timbang (per kg)',
+        quantity: 50,
+        unitCost: 12500,
         note: 'Surat Jalan SJ-014 (sudah masuk gudang)',
         status: 'DITERIMA',
         paymentStatus: 'LUNAS',
@@ -398,28 +423,16 @@ function readLocalDb(): LocalStoreDb {
       }
       if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
         const seededProducts = buildSeededLocalProducts();
-        const existingMap = new Map(parsed.products.map((p) => [p.id, p]));
-        for (const seedProduct of seededProducts) {
-          const existing = existingMap.get(seedProduct.id);
-          if (!existing) {
-            parsed.products.push(seedProduct);
-          } else {
-            for (const seedVar of seedProduct.variants) {
-              const matchVar = existing.variants.find((v) => v.id === seedVar.id);
-              if (matchVar) {
-                if (!matchVar.sku && seedVar.sku) matchVar.sku = seedVar.sku;
-                if (!matchVar.expiryDate && seedVar.expiryDate) {
-                  matchVar.expiryDate = seedVar.expiryDate;
-                }
-                if (matchVar.costPrice === undefined) {
-                  matchVar.costPrice = seedVar.costPrice;
-                }
-              }
-            }
-          }
-        }
+        parsed.products = migrateCatalogProductsToSeed(parsed.products, seededProducts);
         if (parsed.settings.tagline === 'Sembako & Kebutuhan Harian Lengkap') {
           parsed.settings.tagline = DEFAULT_STORE_SETTINGS.tagline;
+        }
+        if (
+          parsed.settings.promoBanner?.title ===
+            'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian' &&
+          DEFAULT_STORE_SETTINGS.promoBanner
+        ) {
+          parsed.settings.promoBanner = {...DEFAULT_STORE_SETTINGS.promoBanner};
         }
         parsed.catalogVersion = CATALOG_SEED_VERSION;
         writeLocalDb(parsed);
@@ -573,6 +586,20 @@ function appendLocalWhatsappNotification(
   return notif;
 }
 
+function applyLocalOrderItemStockDelta(
+  variant: ProductVariant,
+  item: OrderItem,
+  direction: -1 | 1
+): void {
+  if (item.isWeighedItem && item.weightGrams && item.weightGrams > 0) {
+    const currentGrams = getVariantStockGrams(variant);
+    const deltaGrams = item.weightGrams * item.quantity * direction;
+    setVariantStockGrams(variant, currentGrams + deltaGrams);
+    return;
+  }
+  variant.stock = Math.max(0, variant.stock + item.quantity * direction);
+}
+
 function releaseExpiredLocalQrisLocks(db: LocalStoreDb): boolean {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -593,7 +620,7 @@ function releaseExpiredLocalQrisLocks(db: LocalStoreDb): boolean {
         const product = db.products.find((p) => p.id === item.productId);
         const variant = product?.variants.find((v) => v.id === item.variantId);
         if (product && variant) {
-          variant.stock += item.quantity;
+          applyLocalOrderItemStockDelta(variant, item, 1);
           syncProductAvailability(product);
         }
       }
@@ -661,11 +688,21 @@ function getLocalCustomer(headers: HeadersInit | undefined, db: LocalStoreDb): L
   return db.customers.find((c) => c.id === custId) || null;
 }
 
+function isValidLocalHttpOrHttpsUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 function doesCustomerOwnLocalOrder(customer: {id: string; phone: string}, order: Order): boolean {
-  if (order.customerId && order.customerId === customer.id) return true;
-  const cp = normalizePhoneDigits(customer.phone);
-  const op = normalizePhoneDigits(order.phone);
-  return Boolean(cp && op && cp === op);
+  return Boolean(order.customerId && order.customerId === customer.id);
 }
 
 async function handleStaticFallback(
@@ -815,9 +852,6 @@ async function handleStaticFallback(
       createdAt: new Date().toISOString(),
     };
     db.customers.push(rec);
-    for (const o of db.orders) {
-      if (!o.customerId && normalizePhoneDigits(o.phone) === phone) o.customerId = rec.id;
-    }
     writeLocalDb(db);
     const customerToken = randomId('ctok');
     memoryCustomerSessions.set(customerToken, rec.id);
@@ -874,15 +908,10 @@ async function handleStaticFallback(
     const orders = db.orders
       .filter((o) => doesCustomerOwnLocalOrder(cust, o))
       .map(sanitizeOrderForLocalPublic);
-    const complaints = db.complaints.filter(
-      (c) =>
-        c.customerId === cust.id ||
-        normalizePhoneDigits(c.phone) === custPhoneDigits
-    );
+    const complaints = db.complaints.filter((c) => c.customerId === cust.id);
     const kasbon = db.kasbon.filter((k) => {
       const kp = normalizePhoneDigits(k.phone);
-      if (custPhoneDigits && kp) return kp === custPhoneDigits;
-      return k.customerName.trim().toLowerCase() === cust.name.trim().toLowerCase();
+      return Boolean(custPhoneDigits.length >= 8 && kp && kp === custPhoneDigits);
     });
     return {ok: true, status: 200, storageMode: 'browser', data: {customer: profile, orders, complaints, kasbon}};
   }
@@ -940,6 +969,9 @@ async function handleStaticFallback(
 
   // --- PUBLIC ---
   if (path === '/api/public/store' && method === 'GET') {
+    if (releaseExpiredLocalQrisLocks(db)) {
+      writeLocalDb(db);
+    }
     return {
       ok: true,
       status: 200,
@@ -969,13 +1001,40 @@ async function handleStaticFallback(
     const paymentMethod: PaymentMethod =
       body.paymentMethod === 'QRIS' ? 'QRIS' : deliveryMethod === 'cod' ? 'COD' : 'TUNAI';
     const rawItems = Array.isArray(body.items) ? body.items : [];
+
+    if (customerName.length < 2 || phone.length < 6) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Nama pemesan dan nomor HP/WhatsApp wajib diisi dengan benar.'},
+      };
+    }
+    if (deliveryMethod === 'cod' && addressNote.length < 4) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Alamat atau patokan pengantaran wajib diisi untuk pesanan COD.'},
+      };
+    }
+    if (rawItems.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Keranjang belanja masih kosong.'},
+      };
+    }
+
     const verifiedItems: OrderItem[] = [];
+    const usedUnitQty = new Map<string, number>();
+    const usedWeighedGrams = new Map<string, number>();
 
     for (const raw of rawItems) {
       const product = db.products.find((p) => p.id === raw.productId);
-      const variant = product?.variants.find((v) => v.id === raw.variantId);
       const qty = Math.floor(Number(raw.quantity || 0));
-      if (!product || !variant || qty <= 0) {
+      if (!product || qty <= 0 || qty > 100) {
         return {
           ok: false,
           status: 400,
@@ -983,7 +1042,79 @@ async function handleStaticFallback(
           data: {error: 'Item pesanan tidak valid.'},
         };
       }
-      if (variant.stock < qty) {
+
+      if (raw?.isWeighedItem || (product.sellByWeight && raw?.weightGrams !== undefined)) {
+        const primaryVar =
+          (raw.variantId ? product.variants.find((v) => v.id === raw.variantId) : undefined) ??
+          product.variants[0];
+        const pricePerKg = product.pricePerKg ?? primaryVar?.price ?? 0;
+        const weightGrams = Math.round(Number(raw?.weightGrams || 0));
+        if (!product.sellByWeight || !primaryVar || pricePerKg < 500 || qty > 50) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'browser',
+            data: {error: `Produk ${product.name} tidak valid untuk pesanan timbang.`},
+          };
+        }
+        const calc = calculatePriceFromGrams({
+          grossGrams: weightGrams,
+          pricePerKg,
+          settings: DEFAULT_SCALE_SETTINGS,
+        });
+        if (!calc.ok) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'browser',
+            data: {error: calc.error || `Berat timbangan ${product.name} tidak valid.`},
+          };
+        }
+        const availableGrams = getVariantStockGrams(primaryVar);
+        const weightKey = `${product.id}__${primaryVar.id}`;
+        const prevGrams = usedWeighedGrams.get(weightKey) || 0;
+        const neededGrams = prevGrams + calc.netGrams * qty;
+        if (availableGrams < neededGrams) {
+          return {
+            ok: false,
+            status: 409,
+            storageMode: 'browser',
+            data: {
+              error: `Stok ${product.name} hanya tersisa ${formatGramsSummary(availableGrams).compactWeightLabel}.`,
+            },
+          };
+        }
+        usedWeighedGrams.set(weightKey, neededGrams);
+        const perKgCost = primaryVar.costPrice ?? Math.round(pricePerKg * 0.85);
+        verifiedItems.push({
+          productId: product.id,
+          productName: product.name,
+          variantId: primaryVar.id,
+          variantLabel: calc.weightDisplay,
+          unitPrice: calc.finalSubtotal,
+          costPrice: Math.round((perKgCost * calc.netGrams) / 1000),
+          quantity: qty,
+          isWeighedItem: true,
+          weightGrams: calc.netGrams,
+          weightDisplay: calc.weightDisplay,
+          pricePerKg,
+          rawSubtotalBeforeRounding: calc.rawSubtotal,
+        });
+        continue;
+      }
+
+      const variant = product.variants.find((v) => v.id === raw.variantId);
+      if (!variant) {
+        return {
+          ok: false,
+          status: 400,
+          storageMode: 'browser',
+          data: {error: 'Item pesanan tidak valid.'},
+        };
+      }
+      const unitKey = `${product.id}__${variant.id}`;
+      const prevQty = usedUnitQty.get(unitKey) || 0;
+      if (variant.stock < prevQty + qty) {
         return {
           ok: false,
           status: 409,
@@ -991,6 +1122,7 @@ async function handleStaticFallback(
           data: {error: `Stok ${product.name} (${variant.label}) tinggal ${variant.stock}.`},
         };
       }
+      usedUnitQty.set(unitKey, prevQty + qty);
       verifiedItems.push({
         productId: product.id,
         productName: product.name,
@@ -1006,17 +1138,17 @@ async function handleStaticFallback(
     for (const item of verifiedItems) {
       const product = db.products.find((p) => p.id === item.productId)!;
       const variant = product.variants.find((v) => v.id === item.variantId)!;
-      variant.stock -= item.quantity;
+      applyLocalOrderItemStockDelta(variant, item, -1);
       syncProductAvailability(product);
       db.stockMovements.unshift({
         id: randomId('stk'),
         productId: product.id,
         productName: product.name,
         variantId: variant.id,
-        variantLabel: variant.label,
+        variantLabel: item.variantLabel,
         type: 'KELUAR',
         quantityDelta: -item.quantity,
-        note: `Pesanan online pelanggan (${customerName})`,
+        note: `Pesanan online pelanggan (${customerName})${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
         actorName: 'Etalase Online',
         createdAt: now,
       });
@@ -1113,7 +1245,32 @@ async function handleStaticFallback(
     if (order.paymentMethod !== 'QRIS' || !order.qris) {
       return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Bukan pesanan QRIS.'}};
     }
+    if (order.qris.gatewayStatus === 'PAID' || order.paymentStatus === 'LUNAS') {
+      return {ok: true, status: 200, storageMode: 'browser', data: {order: sanitizeOrderForLocalPublic(order)}};
+    }
     const now = new Date().toISOString();
+    if (
+      order.qris.gatewayStatus === 'EXPIRED' ||
+      Date.now() > new Date(order.qris.expiresAt).getTime()
+    ) {
+      releaseExpiredLocalQrisLocks(db);
+      order.qris.gatewayStatus = 'EXPIRED';
+      writeLocalDb(db);
+      return {
+        ok: false,
+        status: 410,
+        storageMode: 'browser',
+        data: {error: 'QRIS telah kedaluwarsa dan kunci stok sudah dilepas. Silakan buat pesanan baru.'},
+      };
+    }
+    if (order.status === 'DIBATALKAN') {
+      return {
+        ok: false,
+        status: 409,
+        storageMode: 'browser',
+        data: {error: 'Pesanan ini sudah dibatalkan sehingga pembayaran QRIS tidak dapat diproses.'},
+      };
+    }
     order.qris.gatewayStatus = 'PAID';
     order.qris.paidAt = now;
     order.paymentStatus = 'LUNAS';
@@ -1192,6 +1349,14 @@ async function handleStaticFallback(
         data: {error: 'Pesanan yang sudah disiapkan atau diantar tidak dapat dibatalkan mandiri.'},
       };
     }
+    if (order.paymentStatus === 'LUNAS') {
+      return {
+        ok: false,
+        status: 409,
+        storageMode: 'browser',
+        data: {error: 'Pesanan yang sudah dibayar lunas (QRIS) tidak dapat dibatalkan mandiri.'},
+      };
+    }
     const now = new Date().toISOString();
     order.status = 'DIBATALKAN';
     order.updatedAt = now;
@@ -1202,17 +1367,17 @@ async function handleStaticFallback(
       const product = db.products.find((p) => p.id === item.productId);
       const variant = product?.variants.find((v) => v.id === item.variantId);
       if (product && variant) {
-        variant.stock += item.quantity;
+        applyLocalOrderItemStockDelta(variant, item, 1);
         syncProductAvailability(product);
         db.stockMovements.unshift({
           id: randomId('stk'),
           productId: product.id,
           productName: product.name,
           variantId: variant.id,
-          variantLabel: variant.label,
+          variantLabel: item.variantLabel || variant.label,
           type: 'MASUK',
           quantityDelta: item.quantity,
-          note: `Pembatalan mandiri pelanggan #${order.orderNumber}`,
+          note: `Pembatalan mandiri pelanggan #${order.orderNumber}${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
           actorName: order.customerName,
           createdAt: now,
         });
@@ -1229,6 +1394,13 @@ async function handleStaticFallback(
     const category = body.category as ComplaintCategory;
     const requestedResolution = body.requestedResolution as ComplaintResolution;
     const description = String(body.description || '').trim();
+    if (
+      body.evidencePhoto !== undefined &&
+      String(body.evidencePhoto).trim() !== '' &&
+      !isValidUploadedPhoto(body.evidencePhoto)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto bukti wajib JPG, PNG, atau WebP.'}};
+    }
     const evidencePhoto = isValidUploadedPhoto(body.evidencePhoto)
       ? body.evidencePhoto.trim()
       : undefined;
@@ -1435,12 +1607,18 @@ async function handleStaticFallback(
     const isOwner = user.role === 'PEMILIK';
     const nextName = String(body.name ?? db.settings.name).trim();
     const rawMapsUrl = String(body.mapsUrl ?? db.settings.mapsUrl).trim();
-    const safeMapsUrl = /^https?:\/\//i.test(rawMapsUrl) ? rawMapsUrl : db.settings.mapsUrl;
+    if (body.mapsUrl !== undefined && !isValidLocalHttpOrHttpsUrl(rawMapsUrl)) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Tautan Google Maps harus berupa URL http/https yang valid.'}};
+    }
+    const safeMapsUrl = isValidLocalHttpOrHttpsUrl(rawMapsUrl) ? rawMapsUrl : db.settings.mapsUrl;
     const rawStoreUrl =
       body.storeUrl !== undefined ? String(body.storeUrl).trim() : db.settings.storeUrl || '';
+    if (body.storeUrl !== undefined && rawStoreUrl !== '' && !isValidLocalHttpOrHttpsUrl(rawStoreUrl)) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'URL Toko harus berupa alamat http/https yang valid.'}};
+    }
     const safeStoreUrl = !rawStoreUrl
       ? ''
-      : /^https?:\/\//i.test(rawStoreUrl)
+      : isValidLocalHttpOrHttpsUrl(rawStoreUrl)
         ? rawStoreUrl.replace(/\/+$/, '')
         : db.settings.storeUrl || '';
     const deliveryFee = Math.max(0, Number(body.deliveryFee ?? db.settings.deliveryFee));
@@ -1467,6 +1645,13 @@ async function handleStaticFallback(
           }
         : existingPromo;
 
+    if (
+      body.heroImage !== undefined &&
+      String(body.heroImage).trim() !== '' &&
+      !isValidUploadedPhoto(body.heroImage)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Foto banner etalase wajib berupa gambar JPG, PNG, atau WebP.'}};
+    }
     const nextHeroImage = isValidUploadedPhoto(body.heroImage)
       ? body.heroImage.trim()
       : db.settings.heroImage;
@@ -1482,6 +1667,13 @@ async function handleStaticFallback(
           caption?: unknown;
           image?: unknown;
         };
+        if (
+          candidate.image !== undefined &&
+          String(candidate.image).trim() !== '' &&
+          !isValidUploadedPhoto(candidate.image)
+        ) {
+          return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Setiap foto galeri wajib berupa gambar JPG, PNG, atau WebP.'}};
+        }
         if (!isValidUploadedPhoto(candidate.image)) continue;
         const title = String(candidate.title || '').trim().slice(0, 80);
         if (!title) continue;
@@ -1698,7 +1890,20 @@ async function handleStaticFallback(
     const paymentMethod = (body.paymentMethod || 'TUNAI') as PaymentMethod;
     const notes = String(body.notes || '').trim();
     const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Belum ada barang di daftar kasir.'}};
+    }
+    if (paymentMethod === 'KASBON' && customerName === 'Pembeli Toko') {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Nama pelanggan wajib diisi jika menggunakan metode Bon / Kasbon.'},
+      };
+    }
     const verifiedItems: OrderItem[] = [];
+    const usedUnitQty = new Map<string, number>();
+    const usedWeighedGrams = new Map<string, number>();
 
     for (const raw of rawItems) {
       if (raw?.isWeighedItem) {
@@ -1760,14 +1965,35 @@ async function handleStaticFallback(
         const linkedProduct = linkedProductId
           ? db.products.find((p) => p.id === linkedProductId)
           : undefined;
+        const linkedVar = linkedProduct?.variants[0];
+
+        if (linkedProduct && linkedVar) {
+          const availableGrams = getVariantStockGrams(linkedVar);
+          const weightKey = `${linkedProduct.id}__${linkedVar.id}`;
+          const prevGrams = usedWeighedGrams.get(weightKey) || 0;
+          const neededGrams = prevGrams + calc.netGrams;
+          if (availableGrams < neededGrams) {
+            return {
+              ok: false,
+              status: 409,
+              storageMode: 'browser',
+              data: {
+                error: `Stok ${linkedProduct.name} hanya tersisa ${formatGramsSummary(availableGrams).compactWeightLabel}.`,
+              },
+            };
+          }
+          usedWeighedGrams.set(weightKey, neededGrams);
+        }
 
         verifiedItems.push({
           productId: linkedProduct ? linkedProduct.id : 'scale-manual',
           productName,
-          variantId: 'weighed',
+          variantId: linkedVar ? linkedVar.id : 'weighed',
           variantLabel: calc.weightDisplay,
           unitPrice: finalSubtotal,
-          costPrice: Math.round(finalSubtotal * 0.85),
+          costPrice: linkedVar?.costPrice
+            ? Math.round((linkedVar.costPrice * calc.netGrams) / 1000)
+            : Math.round(finalSubtotal * 0.85),
           quantity: 1,
           isWeighedItem: true,
           weightGrams: calc.netGrams,
@@ -1781,14 +2007,25 @@ async function handleStaticFallback(
       const product = db.products.find((p) => p.id === raw.productId);
       const variant = product?.variants.find((v) => v.id === raw.variantId);
       const qty = Math.floor(Number(raw.quantity || 0));
-      if (!product || !variant || qty <= 0 || variant.stock < qty) {
+      if (!product || !variant || qty <= 0) {
         return {
           ok: false,
           status: 400,
           storageMode: 'browser',
-          data: {error: 'Stok barang kasir tidak mencukupi.'},
+          data: {error: 'Item kasir tidak valid.'},
         };
       }
+      const unitKey = `${product.id}__${variant.id}`;
+      const prevQty = usedUnitQty.get(unitKey) || 0;
+      if (variant.stock < prevQty + qty) {
+        return {
+          ok: false,
+          status: 409,
+          storageMode: 'browser',
+          data: {error: `Stok ${product.name} (${variant.label}) tinggal ${variant.stock}.`},
+        };
+      }
+      usedUnitQty.set(unitKey, prevQty + qty);
       verifiedItems.push({
         productId: product.id,
         productName: product.name,
@@ -1806,7 +2043,30 @@ async function handleStaticFallback(
 
     const now = new Date().toISOString();
     for (const item of verifiedItems) {
-      if (item.isWeighedItem) continue;
+      if (item.isWeighedItem) {
+        const product =
+          item.productId !== 'scale-manual'
+            ? db.products.find((p) => p.id === item.productId)
+            : undefined;
+        const variant = product?.variants.find((v) => v.id === item.variantId) ?? product?.variants[0];
+        if (product && variant && item.weightGrams) {
+          applyLocalOrderItemStockDelta(variant, item, -1);
+          syncProductAvailability(product);
+          db.stockMovements.unshift({
+            id: randomId('stk'),
+            productId: product.id,
+            productName: product.name,
+            variantId: variant.id,
+            variantLabel: item.variantLabel,
+            type: 'KELUAR',
+            quantityDelta: -1,
+            note: `Penjualan timbang kasir (${customerName}) · ${item.weightDisplay || item.variantLabel}`,
+            actorName: user.displayName,
+            createdAt: now,
+          });
+        }
+        continue;
+      }
       const product = db.products.find((p) => p.id === item.productId)!;
       const variant = product.variants.find((v) => v.id === item.variantId)!;
       variant.stock -= item.quantity;
@@ -1947,15 +2207,39 @@ async function handleStaticFallback(
     }
     const orderId = path.split('/')[4];
     const nextStatus = body.status as OrderStatus;
+    const validStatuses: OrderStatus[] = [
+      'MENUNGGU',
+      'DISIAPKAN',
+      'DIANTAR',
+      'SELESAI',
+      'DIBATALKAN',
+    ];
+    if (!validStatuses.includes(nextStatus)) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Status pesanan tidak valid.'}};
+    }
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) {
       return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Pesanan tidak ditemukan.'}};
     }
     const prevStatus = order.status;
+    if (prevStatus === nextStatus) {
+      return {ok: true, status: 200, storageMode: 'browser', data: {order}};
+    }
+    if (prevStatus === 'DIBATALKAN' || prevStatus === 'SELESAI') {
+      return {
+        ok: false,
+        status: 409,
+        storageMode: 'browser',
+        data: {error: `Pesanan berstatus ${prevStatus} sudah final dan tidak dapat diubah lagi.`},
+      };
+    }
     if (user.role === 'GUDANG' && (order.source !== 'ONLINE' || prevStatus !== 'MENUNGGU' || nextStatus !== 'DISIAPKAN')) {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Gudang hanya menyiapkan pesanan online.'}};
     }
-    if (user.role === 'KURIR' && (order.deliveryMethod !== 'cod' || !['DIANTAR', 'SELESAI'].includes(nextStatus))) {
+    if (
+      user.role === 'KURIR' &&
+      (order.deliveryMethod !== 'cod' || !['DIANTAR', 'SELESAI'].includes(nextStatus))
+    ) {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Kurir hanya menangani pesanan COD.'}};
     }
     if (user.role === 'KASIR' && (nextStatus === 'DIANTAR' || (nextStatus === 'SELESAI' && order.deliveryMethod === 'cod'))) {
@@ -1970,6 +2254,7 @@ async function handleStaticFallback(
     if (nextStatus === 'DIANTAR' || (nextStatus === 'SELESAI' && order.deliveryMethod === 'cod')) {
       order.courierName = order.courierName || user.displayName;
     }
+    const hasCustomerPhone = order.phone.replace(/\D/g, '').length >= 8;
     if (order.deliveryMethod === 'cod') {
       if (nextStatus === 'DISIAPKAN') {
         order.tracking = {
@@ -1980,6 +2265,9 @@ async function handleStaticFallback(
           courierCoords: order.tracking?.courierCoords ?? db.settings.storeCoords ?? null,
           updatedAt: now,
         };
+        if (hasCustomerPhone) {
+          appendLocalWhatsappNotification(db, order, 'DISIAPKAN', user.displayName, db.settings.storeUrl);
+        }
       } else if (nextStatus === 'DIANTAR') {
         order.tracking = {
           checkpoint: 'MENUJU_LOKASI',
@@ -1990,8 +2278,17 @@ async function handleStaticFallback(
           courierCoords: order.tracking?.courierCoords ?? db.settings.storeCoords ?? null,
           updatedAt: now,
         };
-        appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+        if (hasCustomerPhone) {
+          appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+        }
       } else if (nextStatus === 'SELESAI') {
+        if (
+          body.proofPhoto !== undefined &&
+          String(body.proofPhoto).trim() !== '' &&
+          !isValidUploadedPhoto(body.proofPhoto)
+        ) {
+          return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto bukti serah wajib JPG, PNG, atau WebP.'}};
+        }
         const uploadedProofPhoto = isValidUploadedPhoto(body.proofPhoto)
           ? body.proofPhoto.trim()
           : order.tracking?.proofPhoto;
@@ -2007,30 +2304,33 @@ async function handleStaticFallback(
           updatedAt: now,
         };
       }
+    } else if (nextStatus === 'DISIAPKAN' && hasCustomerPhone) {
+      appendLocalWhatsappNotification(db, order, 'DISIAPKAN', user.displayName, db.settings.storeUrl);
     }
-    if (nextStatus === 'DIBATALKAN' && prevStatus !== 'DIBATALKAN') {
+    if (nextStatus === 'DIBATALKAN') {
       for (const item of order.items) {
         const product = db.products.find((p) => p.id === item.productId);
         const variant = product?.variants.find((v) => v.id === item.variantId);
         if (product && variant) {
-          variant.stock += item.quantity;
+          applyLocalOrderItemStockDelta(variant, item, 1);
           syncProductAvailability(product);
           db.stockMovements.unshift({
             id: randomId('stk'),
             productId: product.id,
             productName: product.name,
             variantId: variant.id,
-            variantLabel: variant.label,
+            variantLabel: item.variantLabel || variant.label,
             type: 'MASUK',
             quantityDelta: item.quantity,
-            note: `Pembatalan pesanan #${order.orderNumber}`,
+            note: `Pembatalan pesanan #${order.orderNumber}${item.isWeighedItem && item.weightDisplay ? ` · ${item.weightDisplay}` : ''}`,
             actorName: user.displayName,
             createdAt: now,
           });
         }
       }
     }
-    if (nextStatus === 'SELESAI' && prevStatus !== 'SELESAI') {
+    if (nextStatus === 'SELESAI') {
+      const wasPaidBeforeCompletion = order.paymentStatus === 'LUNAS';
       order.paymentStatus = 'LUNAS';
       if (order.qris && order.qris.gatewayStatus === 'PENDING') {
         order.qris.gatewayStatus = 'PAID';
@@ -2049,8 +2349,15 @@ async function handleStaticFallback(
         });
       }
       const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
-      if (activeShift && order.paymentMethod !== 'QRIS') {
-        activeShift.expectedCash += order.total;
+      if (activeShift && !wasPaidBeforeCompletion) {
+        if (order.paymentMethod === 'QRIS') {
+          activeShift.qrisSalesTotal += order.total;
+        } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+          activeShift.expectedCash += order.total;
+        }
+      }
+      if (order.source === 'ONLINE' && hasCustomerPhone) {
+        appendLocalWhatsappNotification(db, order, 'SELESAI', user.displayName, db.settings.storeUrl);
       }
     }
     writeLocalDb(db);
@@ -2064,6 +2371,12 @@ async function handleStaticFallback(
     const orderId = path.split('/')[4];
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Pesanan tidak ditemukan.'}};
+    if (order.paymentMethod !== 'QRIS') {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Pesanan ini tidak memakai QRIS.'}};
+    }
+    if (order.status === 'DIBATALKAN') {
+      return {ok: false, status: 409, storageMode: 'browser', data: {error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi QRIS.'}};
+    }
     const now = new Date().toISOString();
     order.paymentStatus = 'LUNAS';
     if (order.qris) {
@@ -2138,6 +2451,14 @@ async function handleStaticFallback(
     if (!order || order.deliveryMethod !== 'cod') {
       return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Pesanan COD tidak ditemukan.'}};
     }
+    if (order.status === 'DIBATALKAN' || order.status === 'SELESAI') {
+      return {
+        ok: false,
+        status: 409,
+        storageMode: 'browser',
+        data: {error: `Pesanan berstatus ${order.status} tidak dapat diperbarui lokasinya.`},
+      };
+    }
     const checkpoint = (body.checkpoint || 'MENUJU_LOKASI') as DeliveryCheckpoint;
     const defaultProgress: Record<DeliveryCheckpoint, number> = {
       PERSIAPAN_TOKO: 20,
@@ -2147,6 +2468,13 @@ async function handleStaticFallback(
     };
     const now = new Date().toISOString();
     const parsedCoords = parseLocalGeoPoint(body.courierCoords);
+    if (
+      body.proofPhoto !== undefined &&
+      String(body.proofPhoto).trim() !== '' &&
+      !isValidUploadedPhoto(body.proofPhoto)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto bukti pengiriman wajib JPG, PNG, atau WebP.'}};
+    }
     const uploadedProofPhoto = isValidUploadedPhoto(body.proofPhoto)
       ? body.proofPhoto.trim()
       : order.tracking?.proofPhoto;
@@ -2177,20 +2505,35 @@ async function handleStaticFallback(
         body.courierCoords === null ? null : parsedCoords ?? order.tracking?.courierCoords ?? null,
       updatedAt: now,
     };
-    if (transitioned) appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+    if (transitioned && order.phone.replace(/\D/g, '').length >= 8) {
+      appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
+    }
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
   }
 
   if (path === '/api/ops/products' && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const name = String(body.name || '').trim();
     const category = body.category as Exclude<ProductCategory, 'Semua'>;
-    const variantLabel = String(body.variantLabel || 'Satuan').trim();
+    const sellByWeight = Boolean(body.sellByWeight);
+    const variantLabel = sellByWeight
+      ? 'Timbang (per kg)'
+      : String(body.variantLabel || 'Satuan').trim();
     const sku = String(body.sku || '').trim() || undefined;
     const price = Math.max(500, Math.round(Number(body.price || 0)));
     const costPrice = Math.max(0, Math.round(Number(body.costPrice || 0)));
     const stock = Math.max(0, Math.floor(Number(body.stock || 0)));
     const expiryDate = String(body.expiryDate || '').trim() || undefined;
+    if (
+      body.image !== undefined &&
+      String(body.image).trim() !== '' &&
+      !isValidUploadedPhoto(body.image)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto produk wajib JPG, PNG, atau WebP.'}};
+    }
     const uploadedImage = isValidUploadedPhoto(body.image) ? body.image.trim() : undefined;
     const validProductCats = STORE_CATEGORIES.filter((c) => c !== 'Semua');
     if (name.length < 2 || !validProductCats.includes(category) || !Number.isFinite(price)) {
@@ -2202,8 +2545,10 @@ async function handleStaticFallback(
       id: randomId('prd'),
       name,
       category,
-      unitSummary: variantLabel,
+      unitSummary: sellByWeight ? 'Pilih timbangan: 1 ons – 1 ton' : variantLabel,
       availability: stock > 0 ? 'Stok Tersedia' : 'Stok Habis',
+      sellByWeight: sellByWeight || undefined,
+      pricePerKg: sellByWeight ? price : undefined,
       description: String(body.description || '').trim() || `${name} tersedia segar di Toko Dimas Jaya.`,
       image: uploadedImage || imageByCategory[category] || imageByCategory.Sembako,
       imageAlt: name,
@@ -2215,6 +2560,7 @@ async function handleStaticFallback(
           price,
           costPrice: costPrice || Math.round(price * 0.85),
           stock,
+          stockGrams: sellByWeight ? stock * 1000 : undefined,
           minStock: 5,
           expiryDate,
         },
@@ -2227,6 +2573,9 @@ async function handleStaticFallback(
   }
 
   if (path.startsWith('/api/ops/products/') && path.endsWith('/variants') && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const productId = path.split('/')[4];
     const product = db.products.find((p) => p.id === productId);
     if (!product) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Produk tidak ditemukan.'}};
@@ -2253,6 +2602,9 @@ async function handleStaticFallback(
   }
 
   if (path.startsWith('/api/ops/products/') && path.includes('/variant/') && method === 'PATCH') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const segments = path.split('/');
     const productId = segments[4];
     const variantId = segments[6];
@@ -2264,7 +2616,13 @@ async function handleStaticFallback(
       product.unitSummary = product.variants.map((v) => v.label).join(' · ');
     }
     if (body.sku !== undefined) variant.sku = String(body.sku || '').trim() || undefined;
-    if (body.price !== undefined) variant.price = Math.max(500, Math.round(Number(body.price)));
+    if (body.price !== undefined) {
+      const nextPrice = Math.max(500, Math.round(Number(body.price)));
+      variant.price = nextPrice;
+      if (product.sellByWeight && product.variants[0]?.id === variant.id) {
+        product.pricePerKg = nextPrice;
+      }
+    }
     if (body.costPrice !== undefined) variant.costPrice = Math.max(0, Math.round(Number(body.costPrice)));
     if (body.minStock !== undefined) variant.minStock = Math.max(0, Math.floor(Number(body.minStock)));
     if (body.expiryDate !== undefined) variant.expiryDate = String(body.expiryDate || '').trim() || undefined;
@@ -2274,6 +2632,9 @@ async function handleStaticFallback(
   }
 
   if (path.startsWith('/api/ops/products/') && path.includes('/variant/') && method === 'DELETE') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const segments = path.split('/');
     const productId = segments[4];
     const variantId = segments[6];
@@ -2292,6 +2653,9 @@ async function handleStaticFallback(
   }
 
   if (path.startsWith('/api/ops/products/') && path.split('/').length === 5 && method === 'PATCH') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const productId = path.split('/')[4];
     const product = db.products.find((p) => p.id === productId);
     if (!product) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Produk tidak ditemukan.'}};
@@ -2309,12 +2673,37 @@ async function handleStaticFallback(
       product.category = body.category as Exclude<ProductCategory, 'Semua'>;
     }
     if (String(body.description || '').trim()) product.description = String(body.description).trim();
+    if (typeof body.sellByWeight === 'boolean') {
+      product.sellByWeight = body.sellByWeight;
+      if (product.sellByWeight && product.variants[0]) {
+        product.pricePerKg = product.pricePerKg || product.variants[0].price;
+        product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
+        product.unitSummary = 'Pilih timbangan: 1 ons – 1 ton';
+      }
+    }
+    if (body.pricePerKg !== undefined) {
+      const nextKg = Math.round(Number(body.pricePerKg));
+      if (Number.isFinite(nextKg) && nextKg >= 500) {
+        product.pricePerKg = nextKg;
+        if (product.sellByWeight && product.variants[0]) product.variants[0].price = nextKg;
+      }
+    }
+    if (
+      body.image !== undefined &&
+      String(body.image).trim() !== '' &&
+      !isValidUploadedPhoto(body.image)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto produk wajib JPG, PNG, atau WebP.'}};
+    }
     if (isValidUploadedPhoto(body.image)) product.image = body.image.trim();
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {product}};
   }
 
   if (path.startsWith('/api/ops/products/') && path.split('/').length === 5 && method === 'DELETE') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const productId = path.split('/')[4];
     const idx = db.products.findIndex((p) => p.id === productId);
     if (idx === -1) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Produk tidak ditemukan.'}};
@@ -2324,6 +2713,9 @@ async function handleStaticFallback(
   }
 
   if (path === '/api/ops/stock' && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
     const product = db.products.find((p) => p.id === body.productId);
     const variant = product?.variants.find((v) => v.id === body.variantId);
     if (!product || !variant) {
@@ -2337,17 +2729,29 @@ async function handleStaticFallback(
       if (quantity <= 0) {
         return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah stok masuk harus lebih dari 0.'}};
       }
-      variant.stock += quantity;
+      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+        setVariantStockGrams(variant, getVariantStockGrams(variant) + quantity * 1000);
+      } else {
+        variant.stock += quantity;
+      }
       delta = quantity;
     } else if (type === 'RUSAK') {
       if (quantity <= 0 || quantity > variant.stock) {
         return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah barang rusak melebihi stok.'}};
       }
-      variant.stock -= quantity;
+      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+        setVariantStockGrams(variant, Math.max(0, getVariantStockGrams(variant) - quantity * 1000));
+      } else {
+        variant.stock -= quantity;
+      }
       delta = -quantity;
     } else {
       delta = quantity - variant.stock;
-      variant.stock = Math.max(0, quantity);
+      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+        setVariantStockGrams(variant, Math.max(0, quantity) * 1000);
+      } else {
+        variant.stock = Math.max(0, quantity);
+      }
     }
     syncProductAvailability(product);
     const now = new Date().toISOString();
@@ -2390,9 +2794,11 @@ async function handleStaticFallback(
     if (!['PEMILIK', 'DIREKTUR', 'GUDANG', 'KASIR'].includes(user.role)) {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Akses ditolak.'}};
     }
+    const sourceVariantId = String(body.sourceVariantId || body.fromVariantId || '');
+    const targetVariantId = String(body.targetVariantId || body.toVariantId || '');
     const product = db.products.find((p) => p.id === body.productId);
-    const sourceVar = product?.variants.find((v) => v.id === body.sourceVariantId);
-    const targetVar = product?.variants.find((v) => v.id === body.targetVariantId);
+    const sourceVar = product?.variants.find((v) => v.id === sourceVariantId);
+    const targetVar = product?.variants.find((v) => v.id === targetVariantId);
     const sourceQty = Math.floor(Number(body.sourceQty || 1));
     const targetPerSource = Math.floor(Number(body.targetPerSource || 0));
     if (!product || !sourceVar || !targetVar || sourceVar.id === targetVar.id || sourceQty < 1 || targetPerSource < 1) {
@@ -2403,8 +2809,16 @@ async function handleStaticFallback(
     }
     const addedQty = sourceQty * targetPerSource;
     const now = new Date().toISOString();
-    sourceVar.stock -= sourceQty;
-    targetVar.stock += addedQty;
+    if (product.sellByWeight || typeof sourceVar.stockGrams === 'number') {
+      setVariantStockGrams(sourceVar, Math.max(0, getVariantStockGrams(sourceVar) - sourceQty * 1000));
+    } else {
+      sourceVar.stock -= sourceQty;
+    }
+    if (product.sellByWeight || typeof targetVar.stockGrams === 'number') {
+      setVariantStockGrams(targetVar, getVariantStockGrams(targetVar) + addedQty * 1000);
+    } else {
+      targetVar.stock += addedQty;
+    }
     syncProductAvailability(product);
     const desc = String(body.note || '').trim() || `Pecah ${sourceQty} ${sourceVar.label} menjadi ${addedQty} ${targetVar.label}`;
     db.stockMovements.unshift(
@@ -2444,6 +2858,13 @@ async function handleStaticFallback(
     const rawItems = Array.isArray(body.items) && body.items.length > 0
       ? body.items
       : [{productId: body.productId, variantId: body.variantId, quantity: body.quantity, unitCost: body.unitCost}];
+    if (
+      body.invoicePhoto !== undefined &&
+      String(body.invoicePhoto).trim() !== '' &&
+      !isValidUploadedPhoto(body.invoicePhoto)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto nota suplai wajib JPG, PNG, atau WebP.'}};
+    }
     const invoicePhoto = isValidUploadedPhoto(body.invoicePhoto) ? body.invoicePhoto.trim() : undefined;
     const batchCode =
       String(body.batchCode || '').trim() ||
@@ -2502,6 +2923,13 @@ async function handleStaticFallback(
     if (typeof body.note === 'string') delivery.note = body.note.trim() || delivery.note;
     if (body.paymentStatus === 'TEMPO' || body.paymentStatus === 'TUNAI') delivery.paymentStatus = body.paymentStatus;
     if (body.dueDate !== undefined) delivery.dueDate = String(body.dueDate || '').trim() || undefined;
+    if (
+      body.invoicePhoto !== undefined &&
+      String(body.invoicePhoto).trim() !== '' &&
+      !isValidUploadedPhoto(body.invoicePhoto)
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto nota suplai wajib JPG, PNG, atau WebP.'}};
+    }
     if (isValidUploadedPhoto(body.invoicePhoto)) delivery.invoicePhoto = body.invoicePhoto.trim();
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {delivery}};
@@ -2551,7 +2979,11 @@ async function handleStaticFallback(
     delivery.status = 'DITERIMA';
     delivery.receivedBy = user.displayName;
     delivery.receivedAt = now;
-    variant.stock += delivery.quantity;
+    if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+      setVariantStockGrams(variant, getVariantStockGrams(variant) + delivery.quantity * 1000);
+    } else {
+      variant.stock += delivery.quantity;
+    }
     syncProductAvailability(product);
     db.stockMovements.unshift({
       id: randomId('stk'),
@@ -2615,13 +3047,18 @@ async function handleStaticFallback(
     if (!['PEMILIK', 'DIREKTUR', 'KEUANGAN'].includes(user.role)) {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Keuangan / Pimpinan.'}};
     }
+    const description = String(body.description || '').trim();
+    const amount = Math.round(Number(body.amount || 0));
+    if (description.length < 3 || !Number.isFinite(amount) || amount <= 0) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Keterangan dan nominal kas wajib diisi dengan benar.'}};
+    }
     const entry: LedgerEntry = {
       id: randomId('ldg'),
       type: body.type === 'MASUK' ? 'MASUK' : 'KELUAR',
-      category: String(body.category || 'Operasional Toko'),
-      description: String(body.description || ''),
-      amount: Math.round(Number(body.amount || 0)),
-      paymentMethod: String(body.paymentMethod || 'TUNAI'),
+      category: String(body.category || 'Operasional Toko').trim(),
+      description,
+      amount,
+      paymentMethod: String(body.paymentMethod || 'TUNAI').trim(),
       actorName: user.displayName,
       createdAt: new Date().toISOString(),
     };
@@ -2677,12 +3114,24 @@ async function handleStaticFallback(
   }
 
   if (path.startsWith('/api/ops/kasbon/') && path.endsWith('/pay') && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'KEUANGAN', 'KASIR'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Akses ditolak.'}};
+    }
     const id = path.split('/')[4];
     const record = db.kasbon.find((k) => k.id === id);
     if (!record) {
       return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Kasbon tidak ditemukan.'}};
     }
+    const remaining = Math.max(0, record.amountDue - record.totalPaid);
     const payAmount = Math.round(Number(body.amount || 0));
+    if (!Number.isFinite(payAmount) || payAmount <= 0 || payAmount > remaining) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: `Nominal cicilan harus antara Rp 1 dan Rp ${remaining.toLocaleString('id-ID')}.`},
+      };
+    }
     record.totalPaid += payAmount;
     record.updatedAt = new Date().toISOString();
     db.ledger.unshift({
@@ -2695,6 +3144,10 @@ async function handleStaticFallback(
       actorName: user.displayName,
       createdAt: record.updatedAt,
     });
+    const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+    if (activeShift) {
+      activeShift.expectedCash += payAmount;
+    }
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {kasbon: record}};
   }
@@ -2770,6 +3223,31 @@ async function handleStaticFallback(
           description: `Potong tagihan ${complaint.complaintNumber} (${complaint.orderNumber})`,
           amount: appliedCut,
           paymentMethod: 'KASBON',
+          actorName: user.displayName,
+          createdAt: now,
+        });
+      }
+    }
+    if (body.returnProductId && body.returnVariantId && Number(body.returnQty) > 0) {
+      const retProduct = db.products.find((p) => p.id === body.returnProductId);
+      const retVariant = retProduct?.variants.find((v) => v.id === body.returnVariantId);
+      const retQty = Math.floor(Number(body.returnQty));
+      if (retProduct && retVariant && retQty > 0) {
+        if (retProduct.sellByWeight || typeof retVariant.stockGrams === 'number') {
+          setVariantStockGrams(retVariant, getVariantStockGrams(retVariant) + retQty * 1000);
+        } else {
+          retVariant.stock += retQty;
+        }
+        syncProductAvailability(retProduct);
+        db.stockMovements.unshift({
+          id: randomId('stk'),
+          productId: retProduct.id,
+          productName: retProduct.name,
+          variantId: retVariant.id,
+          variantLabel: retVariant.label,
+          type: 'RETUR',
+          quantityDelta: retQty,
+          note: `Retur masuk ${complaint.complaintNumber} (#${complaint.orderNumber})`,
           actorName: user.displayName,
           createdAt: now,
         });

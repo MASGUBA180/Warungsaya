@@ -24,7 +24,7 @@ import {
   buildOrderConfirmationWhatsappMessage,
   formatDeliveryMethodLabel,
 } from '../lib/qrisHelpers';
-import {formatRupiah} from '../lib/storeData';
+import {formatRupiah, getVariantStockGrams} from '../lib/storeData';
 import type {
   CustomerProfile,
   GeoPoint,
@@ -43,6 +43,10 @@ export interface CartItem {
   product: Product;
   variant: ProductVariant;
   quantity: number;
+  isWeighedItem?: boolean;
+  weightGrams?: number;
+  weightDisplay?: string;
+  pricePerKg?: number;
 }
 
 interface OrderReceipt {
@@ -59,6 +63,9 @@ interface OrderReceipt {
     variantLabel: string;
     unitPrice: number;
     quantity: number;
+    isWeighedItem?: boolean;
+    weightDisplay?: string;
+    pricePerKg?: number;
   }[];
   subtotal: number;
   deliveryFee: number;
@@ -112,6 +119,7 @@ export function CartDrawer({
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmingQris, setConfirmingQris] = useState(false);
+  const [qrisError, setQrisError] = useState('');
   const [confirmClearCart, setConfirmClearCart] = useState(false);
   const [formError, setFormError] = useState('');
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
@@ -237,11 +245,21 @@ export function CartDrawer({
                 : settings.streetAddress || 'Ambil langsung di Toko Dimas Jaya',
             notes: notes.trim(),
             customerCoords: deliveryMethod === 'cod' ? customerCoords : null,
-            items: items.map((item) => ({
-              productId: item.product.id,
-              variantId: item.variant.id,
-              quantity: item.quantity,
-            })),
+            items: items.map((item) =>
+              item.isWeighedItem && item.weightGrams
+                ? {
+                    productId: item.product.id,
+                    variantId: item.variant.id,
+                    isWeighedItem: true,
+                    weightGrams: item.weightGrams,
+                    quantity: item.quantity,
+                  }
+                : {
+                    productId: item.product.id,
+                    variantId: item.variant.id,
+                    quantity: item.quantity,
+                  }
+            ),
           }),
         }
       );
@@ -266,6 +284,7 @@ export function CartDrawer({
   const handleConfirmQrisPayment = async () => {
     if (!receipt) return;
     setConfirmingQris(true);
+    setQrisError('');
     try {
       const headers: Record<string, string> = {'Content-Type': 'application/json'};
       if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
@@ -281,7 +300,11 @@ export function CartDrawer({
       );
       if (res.ok && res.data.order) {
         setReceipt(res.data.order);
+      } else {
+        setQrisError(res.data?.error || 'Gagal memverifikasi pembayaran QRIS.');
       }
+    } catch {
+      setQrisError('Tidak dapat terhubung ke server saat konfirmasi QRIS.');
     } finally {
       setConfirmingQris(false);
     }
@@ -305,9 +328,9 @@ export function CartDrawer({
       '',
       ...receipt.items.map(
         (i) =>
-          `- ${i.productName} (${i.variantLabel}) x${i.quantity} = ${formatRupiah(
-            i.unitPrice * i.quantity
-          )}`
+          `- ${i.productName} (${i.weightDisplay || i.variantLabel}${
+            i.isWeighedItem && i.pricePerKg ? ` @ ${formatRupiah(i.pricePerKg)}/kg` : ''
+          }) x${i.quantity} = ${formatRupiah(i.unitPrice * i.quantity)}`
       ),
       '',
       `Ongkos Kirim: ${receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}`,
@@ -346,12 +369,13 @@ export function CartDrawer({
 
   const handleNewOrder = () => {
     setReceipt(null);
+    setQrisError('');
     if (!customer) {
       setCustomerName('');
       setPhone('');
     }
     setNotes('');
-    setCustomerCoords(null);
+    setCustomerCoords(customer?.savedCoords ?? null);
     setGpsStatus('');
     onClose();
   };
@@ -417,6 +441,15 @@ export function CartDrawer({
               />
             )}
 
+            {qrisError && (
+              <p
+                role="alert"
+                className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2"
+              >
+                {qrisError}
+              </p>
+            )}
+
             {receipt.qris && (
               <QrisCard
                 qris={receipt.qris}
@@ -474,7 +507,11 @@ export function CartDrawer({
                         {item.productName}
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        {item.variantLabel} · {item.quantity}x
+                        {item.weightDisplay || item.variantLabel}
+                        {item.isWeighedItem && item.pricePerKg
+                          ? ` · @ ${formatRupiah(item.pricePerKg)}/kg`
+                          : ''}{' '}
+                        · {item.quantity}x
                       </p>
                     </div>
                     <span className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price shrink-0">
@@ -621,55 +658,85 @@ export function CartDrawer({
               )}
 
               <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900">
-                {items.map((item) => (
-                  <div key={item.key} className="p-4 flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                        {item.product.name}
-                      </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {item.variant.label}
-                      </p>
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-price mt-1.5">
-                        {formatRupiah(item.variant.price * item.quantity)}
-                      </p>
-                    </div>
+                {items.map((item) => {
+                  const otherUsedGrams =
+                    item.isWeighedItem && item.weightGrams
+                      ? items.reduce(
+                          (sum, other) =>
+                            other.key !== item.key &&
+                            other.product.id === item.product.id &&
+                            other.isWeighedItem &&
+                            other.weightGrams
+                              ? sum + other.weightGrams * other.quantity
+                              : sum,
+                          0
+                        )
+                      : 0;
+                  const maxQty =
+                    item.isWeighedItem && item.weightGrams
+                      ? Math.min(
+                          50,
+                          Math.max(
+                            0,
+                            Math.floor(
+                              (getVariantStockGrams(item.variant) - otherUsedGrams) / item.weightGrams
+                            )
+                          )
+                        )
+                      : item.variant.stock;
+                  return (
+                    <div key={item.key} className="p-4 flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                          {item.product.name}
+                        </p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
+                          {item.weightDisplay || item.variant.label}
+                          {item.isWeighedItem && item.pricePerKg
+                            ? ` · @ ${formatRupiah(item.pricePerKg)}/kg`
+                            : ''}
+                        </p>
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-price mt-1.5">
+                          {formatRupiah(item.variant.price * item.quantity)}
+                        </p>
+                      </div>
 
-                    <div className="flex flex-col items-end gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.key)}
-                        aria-label={`Hapus ${item.product.name}`}
-                        className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-
-                      <div className="flex items-center border border-zinc-300 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800">
+                      <div className="flex flex-col items-end gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onUpdateQuantity(item.key, -1)}
-                          aria-label="Kurangi jumlah"
-                          className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-l-lg cursor-pointer"
+                          onClick={() => onRemoveItem(item.key)}
+                          aria-label={`Hapus ${item.product.name}`}
+                          className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                         >
-                          <Minus className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                        <span className="px-2.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
-                          {item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={item.quantity >= item.variant.stock}
-                          onClick={() => onUpdateQuantity(item.key, 1)}
-                          aria-label="Tambah jumlah"
-                          className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-40 rounded-r-lg cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+
+                        <div className="flex items-center border border-zinc-300 dark:border-zinc-700 rounded-lg bg-white dark:bg-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQuantity(item.key, -1)}
+                            aria-label="Kurangi jumlah"
+                            className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-l-lg cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={item.quantity >= maxQty}
+                            onClick={() => onUpdateQuantity(item.key, 1)}
+                            aria-label="Tambah jumlah"
+                            className="p-1.5 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 disabled:opacity-40 rounded-r-lg cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="space-y-2.5">

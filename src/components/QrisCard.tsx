@@ -1,6 +1,6 @@
 import {Check, CheckCircle2, Copy, QrCode} from 'lucide-react';
 import {useEffect, useState} from 'react';
-import {renderQrSvg} from '../lib/qris';
+import {renderQrDataUrl} from '../lib/qris';
 import {formatRupiah, formatShortDate} from '../lib/storeData';
 import type {QrisPaymentInfo} from '../types/store';
 
@@ -19,17 +19,17 @@ export function QrisCard({
   confirming = false,
   confirmLabel = 'Simulasi / Konfirmasi Sudah Bayar QRIS',
 }: QrisCardProps) {
-  const [svgMarkup, setSvgMarkup] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedPayload, setCopiedPayload] = useState(false);
 
   useEffect(() => {
     let active = true;
-    renderQrSvg(qris.payload)
-      .then((svg) => {
-        if (active) setSvgMarkup(svg);
+    renderQrDataUrl(qris.payload)
+      .then((url) => {
+        if (active) setQrDataUrl(url);
       })
       .catch(() => {
-        if (active) setSvgMarkup('');
+        if (active) setQrDataUrl('');
       });
     return () => {
       active = false;
@@ -89,10 +89,11 @@ export function QrisCard({
       ) : (
         <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
           <div className="p-2.5 bg-white border border-zinc-200 dark:border-zinc-700 rounded-lg shrink-0">
-            {svgMarkup ? (
-              <div
-                className="w-40 h-40 [&>svg]:w-full [&>svg]:h-full"
-                dangerouslySetInnerHTML={{__html: svgMarkup}}
+            {qrDataUrl ? (
+              <img
+                src={qrDataUrl}
+                alt={`Kode QRIS ${orderNumber}`}
+                className="w-40 h-40 object-contain"
               />
             ) : (
               <div className="w-40 h-40 flex items-center justify-center bg-zinc-50 text-xs text-zinc-400">

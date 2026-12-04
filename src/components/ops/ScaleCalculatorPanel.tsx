@@ -22,6 +22,7 @@ import {
   type WeightPart,
   sumMixedWeightParts,
 } from '../../lib/scaleCalculator';
+import {getVariantStockGrams} from '../../lib/storeData';
 import type {Product} from '../../types/store';
 
 export interface WeighedBasketPayload {
@@ -43,6 +44,12 @@ export interface WeighedBasketPayload {
 interface ScaleCalculatorPanelProps {
   products: Product[];
   editingItem?: WeighedBasketPayload | null;
+  preselectedItem?: {
+    productId: string;
+    productName: string;
+    pricePerKg: number;
+    key: number;
+  } | null;
   onCancelEdit?: () => void;
   onAddWeighedItem: (item: WeighedBasketPayload) => void;
 }
@@ -63,6 +70,9 @@ const QUICK_BULK_ITEMS: {name: string; defaultPricePerKg: number}[] = [
 ];
 
 function inferCatalogKgPrice(product: Product): number | null {
+  if (product.sellByWeight && product.pricePerKg && product.pricePerKg >= 500) {
+    return product.pricePerKg;
+  }
   for (const v of product.variants) {
     const label = v.label.toLowerCase().trim();
     if (/(^|\s)1\s*kg\b|^kg$|^per\s*kg$/i.test(label)) {
@@ -90,6 +100,7 @@ function inferCatalogKgPrice(product: Product): number | null {
 export function ScaleCalculatorPanel({
   products,
   editingItem = null,
+  preselectedItem = null,
   onCancelEdit,
   onAddWeighedItem,
 }: ScaleCalculatorPanelProps) {
@@ -212,6 +223,19 @@ export function ScaleCalculatorPanel({
     }
     setSubTab('WEIGHT');
   }, [editingItem]);
+
+  useEffect(() => {
+    if (!preselectedItem || editingItem) return;
+    setProductName(preselectedItem.productName);
+    setLinkedProductId(preselectedItem.productId);
+    setPriceUnitMode('kg');
+    setPriceInput(String(preselectedItem.pricePerKg));
+    setShowTare(false);
+    setTareValue('');
+    setWeightUnit('ons');
+    setWeightValue('1');
+    setSubTab('WEIGHT');
+  }, [preselectedItem, editingItem]);
 
   const numericPriceInput = Math.max(0, Math.round(Number(String(priceInput).replace(/[^\d]/g, '') || 0)));
   const effectivePricePerKg = priceUnitMode === 'ons' ? numericPriceInput * 10 : numericPriceInput;
@@ -403,6 +427,28 @@ export function ScaleCalculatorPanel({
       : subTab === 'MIXED'
         ? mixedCalc.weightDisplay
         : singleCalc.weightDisplay;
+  const activeNetGrams =
+    subTab === 'MONEY'
+      ? moneyCalc.netGrams
+      : subTab === 'MIXED'
+        ? mixedCalc.netGrams
+        : singleCalc.netGrams;
+
+  const linkedCatalogProduct = useMemo(
+    () => (linkedProductId ? products.find((p) => p.id === linkedProductId) ?? null : null),
+    [linkedProductId, products]
+  );
+  const linkedCatalogPrimaryVar = linkedCatalogProduct?.variants[0];
+  const linkedCatalogAvailableGrams = useMemo(() => {
+    if (!linkedCatalogProduct || !linkedCatalogProduct.sellByWeight || !linkedCatalogPrimaryVar) {
+      return null;
+    }
+    return getVariantStockGrams(linkedCatalogPrimaryVar);
+  }, [linkedCatalogProduct, linkedCatalogPrimaryVar]);
+  const exceedsLinkedCatalogStock =
+    linkedCatalogAvailableGrams !== null &&
+    activeReady &&
+    activeNetGrams > linkedCatalogAvailableGrams;
 
   return (
     <div className="space-y-4">
@@ -535,6 +581,17 @@ export function ScaleCalculatorPanel({
                   </option>
                 ))}
               </select>
+              {linkedCatalogAvailableGrams !== null && (
+                <p
+                  className={`text-[10px] mt-1 tabular-price ${
+                    exceedsLinkedCatalogStock
+                      ? 'text-red-700 dark:text-red-400 font-semibold'
+                      : 'text-zinc-500 dark:text-zinc-400'
+                  }`}
+                >
+                  Stok gudang: {formatGramsSummary(linkedCatalogAvailableGrams, settings.ponGrams).compactWeightLabel}
+                </p>
+              )}
             </div>
 
             <div className="sm:col-span-4">
@@ -1252,9 +1309,17 @@ export function ScaleCalculatorPanel({
             </div>
           )}
 
+          {exceedsLinkedCatalogStock && linkedCatalogAvailableGrams !== null && (
+            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+              Berat timbang ({activeWeightDisplay}) melebihi sisa stok gudang untuk{' '}
+              <strong>{linkedCatalogProduct?.name}</strong> (tersisa{' '}
+              {formatGramsSummary(linkedCatalogAvailableGrams, settings.ponGrams).compactWeightLabel}).
+            </p>
+          )}
+
           <button
             type="button"
-            disabled={!activeReady || productName.trim().length < 2}
+            disabled={!activeReady || exceedsLinkedCatalogStock || productName.trim().length < 2}
             onClick={handleCommitToReceipt}
             className="w-full py-2.5 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-40 transition-colors cursor-pointer"
           >

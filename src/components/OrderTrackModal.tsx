@@ -59,6 +59,9 @@ interface TrackedOrder {
     variantLabel: string;
     quantity: number;
     unitPrice: number;
+    isWeighedItem?: boolean;
+    weightDisplay?: string;
+    pricePerKg?: number;
   }[];
   subtotal: number;
   deliveryFee: number;
@@ -125,6 +128,7 @@ export function OrderTrackModal({
   const [phoneLast4, setPhoneLast4] = useState('');
   const [loading, setLoading] = useState(false);
   const [confirmingQris, setConfirmingQris] = useState(false);
+  const [qrisError, setQrisError] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<TrackedOrder | null>(null);
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
@@ -206,6 +210,11 @@ export function OrderTrackModal({
   useEffect(() => {
     if (initialCode) {
       setCode(initialCode);
+      if (!customerToken) {
+        setResult(null);
+        setComplaints([]);
+        setError('');
+      }
       if (isOpen && customerToken) {
         fetchTrackedOrder(initialCode);
       }
@@ -236,6 +245,7 @@ export function OrderTrackModal({
   const handleTrack = async (e: FormEvent) => {
     e.preventDefault();
     setCopied(false);
+    setQrisError('');
     setShowComplaintForm(false);
     await fetchTrackedOrder();
   };
@@ -243,6 +253,7 @@ export function OrderTrackModal({
   const handleConfirmQris = async () => {
     if (!result) return;
     setConfirmingQris(true);
+    setQrisError('');
     try {
       const headers: Record<string, string> = {'Content-Type': 'application/json'};
       if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
@@ -256,7 +267,11 @@ export function OrderTrackModal({
       );
       if (res.ok && res.data.order) {
         setResult(res.data.order);
+      } else {
+        setQrisError(res.data?.error || 'Gagal memverifikasi pembayaran QRIS.');
       }
+    } catch {
+      setQrisError('Tidak dapat terhubung ke server saat konfirmasi QRIS.');
     } finally {
       setConfirmingQris(false);
     }
@@ -557,7 +572,15 @@ export function OrderTrackModal({
 
               {/* Dynamic QRIS Section if applicable */}
               {result.qris && result.status !== 'DIBATALKAN' && (
-                <div className="p-4 sm:px-5 bg-zinc-50 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800">
+                <div className="p-4 sm:px-5 bg-zinc-50 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                  {qrisError && (
+                    <p
+                      role="alert"
+                      className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2"
+                    >
+                      {qrisError}
+                    </p>
+                  )}
                   <QrisCard
                     qris={result.qris}
                     orderNumber={result.orderNumber}
@@ -710,7 +733,11 @@ export function OrderTrackModal({
                         {item.productName}
                       </p>
                       <p className="text-zinc-500 dark:text-zinc-400">
-                        {item.variantLabel} · {item.quantity}x @ {formatRupiah(item.unitPrice)}
+                        {item.weightDisplay || item.variantLabel}
+                        {item.isWeighedItem && item.pricePerKg
+                          ? ` (@ ${formatRupiah(item.pricePerKg)}/kg)`
+                          : ''}{' '}
+                        · {item.quantity}x @ {formatRupiah(item.unitPrice)}
                       </p>
                     </div>
                     <span className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price shrink-0">
@@ -889,6 +916,7 @@ export function OrderTrackModal({
                   </button>
 
                   {result.status === 'MENUNGGU' &&
+                    result.paymentStatus !== 'LUNAS' &&
                     (confirmCancel ? (
                       <span className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1 text-xs">
                         <span className="text-red-800 dark:text-red-300 font-medium">

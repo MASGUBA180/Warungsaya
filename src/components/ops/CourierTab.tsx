@@ -120,7 +120,7 @@ export function CourierTab({
   const [checkpoint, setCheckpoint] = useState<DeliveryCheckpoint>('MENUJU_LOKASI');
   const [locationNote, setLocationNote] = useState('');
   const [etaMinutes, setEtaMinutes] = useState('10');
-  const [actionError, setActionError] = useState('');
+  const [actionError, setActionError] = useState<{orderId: string; text: string} | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [proofNote, setProofNote] = useState('');
   const [proofPhoto, setProofPhoto] = useState<string | undefined>(undefined);
@@ -134,6 +134,8 @@ export function CourierTab({
   const [waFeedbackMap, setWaFeedbackMap] = useState<Record<string, {ok: boolean; text: string}>>({});
 
   const lastAutoPushRef = useRef<number>(0);
+  const trackingDraftRef = useRef({checkpoint, locationNote, etaMinutes});
+  trackingDraftRef.current = {checkpoint, locationNote, etaMinutes};
 
   const selectedOrder =
     activeDeliveries.find((o) => o.id === selectedOrderId) ||
@@ -168,9 +170,6 @@ export function CourierTab({
     }
 
     const orderId = selectedOrder.id;
-    const activeCheckpoint = checkpoint;
-    const activeNote = locationNote;
-    const activeEta = Number(etaMinutes || 0);
 
     setGpsMessage('GPS Otomatis Aktif: mengirim pembaruan posisi kurir tiap ~15 detik.');
 
@@ -185,6 +184,12 @@ export function CourierTab({
         const now = Date.now();
         if (now - lastAutoPushRef.current >= 15000) {
           lastAutoPushRef.current = now;
+          const {
+            checkpoint: activeCheckpoint,
+            locationNote: activeNote,
+            etaMinutes: activeEtaRaw,
+          } = trackingDraftRef.current;
+          const activeEta = Number(activeEtaRaw || 0);
           apiFetch(`/api/ops/orders/${orderId}/tracking`, {
             method: 'PATCH',
             headers: {
@@ -222,7 +227,7 @@ export function CourierTab({
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [autoGpsActive, selectedOrder?.id, authToken, checkpoint, locationNote, etaMinutes]);
+  }, [autoGpsActive, selectedOrder?.id, authToken]);
 
   const handleProofPhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -242,7 +247,7 @@ export function CourierTab({
   };
 
   const updateDeliveryStatus = async (orderId: string, status: OrderStatus) => {
-    setActionError('');
+    setActionError(null);
     setUpdatingOrderId(orderId);
     try {
       const useSelectedProof = selectedOrder?.id === orderId;
@@ -267,10 +272,16 @@ export function CourierTab({
         }
         await onRefresh();
       } else {
-        setActionError(res.data.error || 'Gagal memperbarui status pengantaran.');
+        setActionError({
+          orderId,
+          text: res.data.error || 'Gagal memperbarui status pengantaran.',
+        });
       }
     } catch {
-      setActionError('Tidak dapat terhubung ke server saat memperbarui status antaran.');
+      setActionError({
+        orderId,
+        text: 'Tidak dapat terhubung ke server saat memperbarui status antaran.',
+      });
     } finally {
       setUpdatingOrderId(null);
     }
@@ -356,7 +367,7 @@ export function CourierTab({
     setSavingTrack(true);
     setGpsMessage('');
     try {
-      const res = await apiFetch(`/api/ops/orders/${selectedOrder.id}/tracking`, {
+      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${selectedOrder.id}/tracking`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -376,8 +387,10 @@ export function CourierTab({
         setGpsMessage('Posisi, foto bukti, dan status kurir diperbarui untuk dilihat pelanggan.');
         await onRefresh();
       } else {
-        setGpsMessage('Gagal memperbarui posisi kurir.');
+        setGpsMessage(res.data?.error || 'Gagal memperbarui posisi kurir.');
       }
+    } catch {
+      setGpsMessage('Tidak dapat terhubung ke server saat memperbarui posisi kurir.');
     } finally {
       setSavingTrack(false);
     }
@@ -812,7 +825,10 @@ export function CourierTab({
                       {ord.items.map((item, idx) => (
                         <div key={idx} className="flex justify-between gap-2">
                           <span>
-                            {item.productName} ({item.variantLabel})
+                            {item.productName} ({item.weightDisplay || item.variantLabel})
+                            {item.isWeighedItem && item.pricePerKg
+                              ? ` · @ Rp${item.pricePerKg.toLocaleString('id-ID')}/kg`
+                              : ''}
                           </span>
                           <span className="font-mono tabular-price">x{item.quantity}</span>
                         </div>
@@ -928,12 +944,12 @@ export function CourierTab({
                       </button>
                     )}
                   </div>
-                  {actionError && updatingOrderId === null && (
+                  {actionError && actionError.orderId === ord.id && updatingOrderId === null && (
                     <p
                       role="alert"
                       className="text-[11px] text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1.5"
                     >
-                      {actionError}
+                      {actionError.text}
                     </p>
                   )}
                 </div>

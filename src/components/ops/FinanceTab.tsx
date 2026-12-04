@@ -1,7 +1,7 @@
 import {Download, MessageCircle, Plus, Trash2} from 'lucide-react';
 import {FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
-import {formatRupiah, formatShortDate} from '../../lib/storeData';
+import {formatRupiah, formatShortDate, toSafeCsvCell} from '../../lib/storeData';
 import type {
   DivisionRole,
   KasbonRecord,
@@ -183,18 +183,18 @@ export function FinanceTab({
   const handleExportKasbonCsv = () => {
     const header = ['Pelanggan', 'HP', 'Alamat', 'Total Bon', 'Terbayar', 'Sisa', 'Jatuh Tempo', 'Catatan'];
     const rows = filteredKasbon.map((k) => [
-      k.customerName.replace(/"/g, '""'),
-      (k.phone || '').replace(/"/g, '""'),
-      k.address.replace(/"/g, '""'),
-      String(k.amountDue),
-      String(k.totalPaid),
-      String(Math.max(0, k.amountDue - k.totalPaid)),
+      k.customerName,
+      k.phone || '',
+      k.address,
+      k.amountDue,
+      k.totalPaid,
+      Math.max(0, k.amountDue - k.totalPaid),
       k.dueDate || '',
-      k.note.replace(/"/g, '""'),
+      k.note,
     ]);
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
@@ -213,14 +213,14 @@ export function FinanceTab({
       e.createdAt,
       e.type,
       e.category,
-      e.description.replace(/"/g, '""'),
+      e.description,
       e.paymentMethod,
-      String(e.amount),
-      e.actorName.replace(/"/g, '""'),
+      e.amount,
+      e.actorName,
     ]);
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);

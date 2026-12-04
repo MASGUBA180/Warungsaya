@@ -29,6 +29,7 @@ import {
   ROLE_HIERARCHY_LEVEL,
   ROLE_LABELS,
   STORE_CATEGORIES,
+  toSafeCsvCell,
 } from '../../lib/storeData';
 import type {
   AuditLogEntry,
@@ -688,15 +689,15 @@ export function OwnerOverviewTab({
     const header = ['Waktu', 'Petugas', 'Peran', 'Aksi', 'Target', 'Detail'];
     const rows = filteredAuditLogs.map((l) => [
       l.createdAt,
-      l.actorName.replace(/"/g, '""'),
+      l.actorName,
       l.actorRole,
       l.action,
-      l.target.replace(/"/g, '""'),
-      l.detail.replace(/"/g, '""'),
+      l.target,
+      l.detail,
     ]);
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
@@ -734,18 +735,18 @@ export function OwnerOverviewTab({
         o.orderNumber,
         o.createdAt,
         o.source,
-        o.customerName.replace(/"/g, '""'),
-        (o.handledBy || '-').replace(/"/g, '""'),
+        o.customerName,
+        o.handledBy || '-',
         ORDER_STATUS_LABELS[o.status],
         o.paymentMethod,
-        String(o.total),
-        String(o.status === 'DIBATALKAN' ? 0 : hpp),
-        String(grossProfit),
+        o.total,
+        o.status === 'DIBATALKAN' ? 0 : hpp,
+        grossProfit,
       ];
     });
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);

@@ -14,12 +14,15 @@ import {
 import {ChangeEvent, FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
+import {formatGramsSummary} from '../../lib/scaleCalculator';
 import {
   CATEGORY_FALLBACK_IMAGES,
   formatRupiah,
   formatShortDate,
+  getVariantStockGrams,
   ORDER_STATUS_LABELS,
   STORE_CATEGORIES,
+  toSafeCsvCell,
 } from '../../lib/storeData';
 import type {
   Order,
@@ -74,6 +77,7 @@ export function WarehouseTab({
   const [newExpiry, setNewExpiry] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newImage, setNewImage] = useState('');
+  const [newSellByWeight, setNewSellByWeight] = useState(false);
   const [prodError, setProdError] = useState('');
   const [savingProd, setSavingProd] = useState(false);
 
@@ -84,6 +88,8 @@ export function WarehouseTab({
     useState<Exclude<ProductCategory, 'Semua'>>('Sembako');
   const [editProdDesc, setEditProdDesc] = useState('');
   const [editProdImage, setEditProdImage] = useState('');
+  const [editProdSellByWeight, setEditProdSellByWeight] = useState(false);
+  const [editProdPricePerKg, setEditProdPricePerKg] = useState('');
 
   const [editVariantTarget, setEditVariantTarget] = useState<{
     product: Product;
@@ -116,6 +122,8 @@ export function WarehouseTab({
     variantId: string;
     variantLabel: string;
     currentStock: number;
+    sellByWeight?: boolean;
+    stockGrams?: number;
   } | null>(null);
   const [stockType, setStockType] = useState<'MASUK' | 'OPNAME' | 'RUSAK'>('MASUK');
   const [stockQty, setStockQty] = useState('');
@@ -211,21 +219,21 @@ export function WarehouseTab({
     const rows = visibleRows.map(({product, variant}) => {
       const cost = variant.costPrice ?? Math.round(variant.price * 0.85);
       return [
-        product.category.replace(/"/g, '""'),
-        product.name.replace(/"/g, '""'),
-        variant.label.replace(/"/g, '""'),
+        product.category,
+        product.name,
+        variant.label,
         variant.sku || '',
-        String(cost),
-        String(variant.price),
-        String(variant.price - cost),
-        String(variant.stock),
-        String(variant.minStock),
+        cost,
+        variant.price,
+        variant.price - cost,
+        variant.stock,
+        variant.minStock,
         variant.expiryDate || '',
       ];
     });
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
@@ -243,15 +251,15 @@ export function WarehouseTab({
     const rows = filteredMovements.map((m) => [
       m.createdAt,
       m.type,
-      m.productName.replace(/"/g, '""'),
-      m.variantLabel.replace(/"/g, '""'),
-      String(m.quantityDelta),
-      m.note.replace(/"/g, '""'),
-      m.actorName.replace(/"/g, '""'),
+      m.productName,
+      m.variantLabel,
+      m.quantityDelta,
+      m.note,
+      m.actorName,
     ]);
     const csvContent = [
-      header.join(','),
-      ...rows.map((r) => r.map((cell) => `"${cell}"`).join(',')),
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
     ].join('\n');
     const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
@@ -298,7 +306,7 @@ export function WarehouseTab({
         body: JSON.stringify({
           name: newName.trim(),
           category: newCategory,
-          variantLabel: newVariantLabel.trim() || 'Satuan',
+          variantLabel: newSellByWeight ? newVariantLabel.trim() || 'Curah / kg' : newVariantLabel.trim() || 'Satuan',
           sku: newSku.trim() || undefined,
           costPrice: Number(newCostPrice || 0),
           price: Number(newPrice || 0),
@@ -306,6 +314,8 @@ export function WarehouseTab({
           expiryDate: newExpiry.trim() || undefined,
           description: newDesc.trim(),
           image: newImage || undefined,
+          sellByWeight: newSellByWeight,
+          pricePerKg: newSellByWeight ? Number(newPrice || 0) : undefined,
         }),
       });
       if (!res.ok) {
@@ -321,6 +331,7 @@ export function WarehouseTab({
       setNewExpiry('');
       setNewDesc('');
       setNewImage('');
+      setNewSellByWeight(false);
       setShowAddProduct(false);
       await onRefresh();
     } catch {
@@ -334,6 +345,7 @@ export function WarehouseTab({
     e.preventDefault();
     if (!editProductTarget) return;
     setActionError('');
+    const parsedPricePerKg = Number(editProdPricePerKg || 0);
     const res = await apiFetch<{error?: string}>(`/api/ops/products/${editProductTarget.id}`, {
       method: 'PATCH',
       headers: {
@@ -345,6 +357,9 @@ export function WarehouseTab({
         category: editProdCategory,
         description: editProdDesc.trim(),
         image: editProdImage || undefined,
+        sellByWeight: editProdSellByWeight,
+        pricePerKg:
+          editProdSellByWeight && parsedPricePerKg >= 500 ? Math.round(parsedPricePerKg) : undefined,
       }),
     });
     if (!res.ok) {
@@ -520,8 +535,8 @@ export function WarehouseTab({
         },
         body: JSON.stringify({
           productId: convertTarget.id,
-          fromVariantId: convertFromVarId,
-          toVariantId: convertToVarId,
+          sourceVariantId: convertFromVarId,
+          targetVariantId: convertToVarId,
           sourceQty: Number(convertSourceQty),
           targetPerSource: Number(convertRatio),
           note: convertNote.trim() || undefined,
@@ -973,38 +988,58 @@ export function WarehouseTab({
               />
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-3">
-              <span className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Foto Produk (Opsional, otomatis pakai foto kategori bila kosong)
-              </span>
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer">
-                  <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>{newImage ? 'Ganti Foto Produk' : 'Unggah Foto Produk'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleImageUpload(e, 'NEW')}
-                    className="sr-only"
-                  />
-                </label>
-                {newImage && (
-                  <div className="flex items-center gap-2">
-                    <img
-                      src={newImage}
-                      alt="Pratinjau foto produk baru"
-                      className="w-11 h-11 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700"
+            <div className="sm:col-span-2 lg:col-span-3 flex flex-col gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newSellByWeight}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNewSellByWeight(checked);
+                    if (checked && !newVariantLabel.trim()) {
+                      setNewVariantLabel('Curah / kg');
+                    }
+                  }}
+                  className="rounded border-zinc-300 dark:border-zinc-600"
+                />
+                <span>
+                  Aktifkan Sistem Timbang (pembeli/kasir bisa pilih 1 ons, 2,5 ons, 5 ons, 1 kg, dll — Harga Jual di atas otomatis menjadi harga per 1 kg)
+                </span>
+              </label>
+
+              <div>
+                <span className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Foto Produk (Opsional, otomatis pakai foto kategori bila kosong)
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer">
+                    <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                    <span>{newImage ? 'Ganti Foto Produk' : 'Unggah Foto Produk'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleImageUpload(e, 'NEW')}
+                      className="sr-only"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setNewImage('')}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                      <span>Hapus Foto</span>
-                    </button>
-                  </div>
-                )}
+                  </label>
+                  {newImage && (
+                    <div className="flex items-center gap-2">
+                      <img
+                        src={newImage}
+                        alt="Pratinjau foto produk baru"
+                        className="w-11 h-11 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewImage('')}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Hapus Foto</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1102,6 +1137,33 @@ export function WarehouseTab({
                 className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editProdSellByWeight}
+                onChange={(e) => setEditProdSellByWeight(e.target.checked)}
+                className="rounded border-zinc-300 dark:border-zinc-600"
+              />
+              <span>Jual Sistem Timbang (mulai 1 ons – 1 ton)</span>
+            </label>
+            {editProdSellByWeight && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="ep-pkg" className="text-xs text-zinc-600 dark:text-zinc-400">
+                  Harga / kg (Rp):
+                </label>
+                <input
+                  id="ep-pkg"
+                  type="number"
+                  min={500}
+                  required
+                  value={editProdPricePerKg}
+                  onChange={(e) => setEditProdPricePerKg(e.target.value)}
+                  className="w-32 px-2.5 py-1.5 text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -1418,7 +1480,10 @@ export function WarehouseTab({
                 Atur Stok: {stockTarget.productName} ({stockTarget.variantLabel})
               </h3>
               <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
-                Stok saat ini: {stockTarget.currentStock} unit
+                Stok saat ini:{' '}
+                {stockTarget.sellByWeight
+                  ? `${formatGramsSummary(stockTarget.stockGrams ?? stockTarget.currentStock * 1000).compactWeightLabel} (${stockTarget.currentStock} kg bulat)`
+                  : `${stockTarget.currentStock} unit`}
               </p>
             </div>
             <button
@@ -1450,10 +1515,16 @@ export function WarehouseTab({
             <div>
               <label htmlFor="stk-qty" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 {stockType === 'MASUK'
-                  ? 'Jumlah Tambah'
+                  ? stockTarget.sellByWeight
+                    ? 'Jumlah Tambah (kg)'
+                    : 'Jumlah Tambah'
                   : stockType === 'RUSAK'
-                    ? `Jumlah Rusak / Susut (Maks ${stockTarget.currentStock})`
-                    : 'Jumlah Stok Fisik'}
+                    ? stockTarget.sellByWeight
+                      ? `Jumlah Rusak / Susut (kg, Maks ${stockTarget.currentStock})`
+                      : `Jumlah Rusak / Susut (Maks ${stockTarget.currentStock})`
+                    : stockTarget.sellByWeight
+                      ? 'Jumlah Stok Fisik (kg)'
+                      : 'Jumlah Stok Fisik'}
               </label>
               <input
                 id="stk-qty"
@@ -1705,6 +1776,10 @@ export function WarehouseTab({
                                 setEditProdCategory(product.category);
                                 setEditProdDesc(product.description);
                                 setEditProdImage('');
+                                setEditProdSellByWeight(Boolean(product.sellByWeight));
+                                setEditProdPricePerKg(
+                                  String(product.pricePerKg ?? product.variants[0]?.price ?? '')
+                                );
                               }}
                               title="Edit info produk"
                               className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
@@ -1752,7 +1827,9 @@ export function WarehouseTab({
                               : 'text-zinc-900 dark:text-zinc-100'
                         }
                       >
-                        {variant.stock}
+                        {product.sellByWeight
+                          ? formatGramsSummary(getVariantStockGrams(variant)).compactWeightLabel
+                          : variant.stock}
                       </span>
                       <span className="text-zinc-400 dark:text-zinc-500"> / min {variant.minStock}</span>
                       {variant.stock < 5 && (
@@ -1772,6 +1849,8 @@ export function WarehouseTab({
                               variantId: variant.id,
                               variantLabel: variant.label,
                               currentStock: variant.stock,
+                              sellByWeight: Boolean(product.sellByWeight),
+                              stockGrams: getVariantStockGrams(variant),
                             })
                           }
                           className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"

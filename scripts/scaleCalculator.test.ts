@@ -12,6 +12,15 @@ import {
   PRD_REFERENCE_ROWS,
   sumMixedWeightParts,
 } from '../src/lib/scaleCalculator.ts';
+import {
+  CATALOG_SEED_VERSION,
+  DEFAULT_STORE_SETTINGS,
+  DEPRECATED_BUNDLED_PRODUCT_IDS,
+  getVariantStockGrams,
+  INITIAL_PUBLIC_PRODUCTS,
+  migrateCatalogProductsToSeed,
+  setVariantStockGrams,
+} from '../src/lib/storeData.ts';
 
 function runAllTests() {
   // PRD §11 Case 1: 1 ons beras @ Rp14.000/kg -> Rp1.400
@@ -233,7 +242,128 @@ function runAllTests() {
   });
   assert.equal(desc, 'Beras  2,5 ons (250 g)  @ Rp14.000/kg');
 
-  console.log('ALL SCALE CALCULATOR TESTS PASSED (100% PRD §6.1, §6.2, FR-1..FR-11, §11 Cases 1..10)');
+  // Standalone non-bundled catalog & weighable product invariants
+  {
+    assert.ok(CATALOG_SEED_VERSION >= 5);
+    assert.ok(!/paket/i.test(DEFAULT_STORE_SETTINGS.promoBanner?.title || ''));
+    for (const p of INITIAL_PUBLIC_PRODUCTS) {
+      assert.equal(/paket/i.test(p.name), false, `Found bundled name: ${p.name}`);
+      assert.equal(p.name.includes(' & '), false, `Found combined product name: ${p.name}`);
+      assert.equal(
+        DEPRECATED_BUNDLED_PRODUCT_IDS.includes(p.id),
+        false,
+        `Deprecated bundled ID still in seed: ${p.id}`
+      );
+      if (p.sellByWeight) {
+        assert.ok((p.pricePerKg || 0) >= 500, `Missing pricePerKg on weighable product ${p.id}`);
+        const oneOns = calculatePriceFromGrams({grossGrams: 100, pricePerKg: p.pricePerKg!});
+        assert.equal(oneOns.ok, true);
+        assert.ok(oneOns.finalSubtotal > 0);
+      }
+    }
+
+    const requiredWeighableIds = [
+      'kangkung-segar',
+      'bayam-hijau-segar',
+      'cabai-merah-segar',
+      'beras-pandan-wangi',
+      'telur-ayam-negeri',
+    ];
+    for (const id of requiredWeighableIds) {
+      const found = INITIAL_PUBLIC_PRODUCTS.find((p) => p.id === id);
+      assert.ok(found, `Missing standalone weighable product ${id}`);
+      assert.equal(found.sellByWeight, true);
+    }
+
+    const requiredCounterIds = [
+      'rokok-kretek-filter-12',
+      'rokok-filter-bold-16',
+      'rokok-mild-slim-16',
+      'korek-api-gas-roda',
+      'korek-api-kayu-pak',
+      'obat-nyamuk-bakar-jumbo',
+      'tisu-wajah-lembut-200',
+      'baterai-alkaline-aa-4pcs',
+    ];
+    for (const id of requiredCounterIds) {
+      const found = INITIAL_PUBLIC_PRODUCTS.find((p) => p.id === id);
+      assert.ok(found, `Missing counter product ${id}`);
+      assert.ok(
+        found.image.startsWith('/src/assets/images/') && found.image.endsWith('.jpg'),
+        `Invalid local image path on ${id}: ${found.image}`
+      );
+    }
+    assert.equal(
+      INITIAL_PUBLIC_PRODUCTS.filter((p) => p.category === 'Rokok & Korek').length,
+      5
+    );
+
+    // Verify 1 g - 1.000 g (1 kg) and 1 kg - 1.000 kg (1 ton) calculation accuracy
+    for (const g of [1, 100, 200, 250, 300, 500, 750, 1000, 2000, 5000, 100000, 1000000]) {
+      const res = calculatePriceFromGrams({
+        grossGrams: g,
+        pricePerKg: 14000,
+        settings: {...DEFAULT_SCALE_SETTINGS, roundingStep: 'NONE'},
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.netGrams, g);
+    }
+
+    const fakeOldCatalog = [
+      {
+        ...INITIAL_PUBLIC_PRODUCTS[0],
+        id: 'sayur-hijau-harian',
+        name: 'Sayur Hijau Segar Harian',
+      },
+      {
+        ...INITIAL_PUBLIC_PRODUCTS[0],
+        id: 'air-galon-minuman',
+        name: 'Air Mineral Galon & Teh Botol',
+      },
+      {
+        ...INITIAL_PUBLIC_PRODUCTS[0],
+        id: 'sabun-mandi-shampo',
+        name: 'Sabun Mandi & Shampo Keluarga',
+      },
+      {
+        ...INITIAL_PUBLIC_PRODUCTS[0],
+        id: 'produk-custom-toko',
+        name: 'Kerupuk Udang Asli',
+        sellByWeight: false,
+      },
+    ];
+    const migrated = migrateCatalogProductsToSeed(fakeOldCatalog, INITIAL_PUBLIC_PRODUCTS);
+    assert.equal(migrated.some((p) => p.id === 'sayur-hijau-harian'), false);
+    assert.equal(migrated.some((p) => p.id === 'air-galon-minuman'), false);
+    assert.equal(migrated.some((p) => p.id === 'sabun-mandi-shampo'), false);
+    assert.equal(migrated.some((p) => p.id === 'produk-custom-toko'), true);
+    assert.equal(migrated.some((p) => p.id === 'air-mineral-galon'), true);
+    assert.equal(migrated.some((p) => p.id === 'sabun-mandi-cair'), true);
+
+    // Gram-level stock preservation & fractional deduction invariants
+    const testVariant = {stock: 5, stockGrams: 5000};
+    assert.equal(getVariantStockGrams(testVariant), 5000);
+    // Deduct 250 g (2.5 ons) -> 4750 g remaining, integer kg floor is 4 kg
+    setVariantStockGrams(testVariant, getVariantStockGrams(testVariant) - 250);
+    assert.equal(testVariant.stockGrams, 4750);
+    assert.equal(testVariant.stock, 4);
+    // Warehouse stock entry (+10 kg) must preserve the 750 g remainder -> 14750 g (14 kg bulat)
+    setVariantStockGrams(testVariant, getVariantStockGrams(testVariant) + 10 * 1000);
+    assert.equal(testVariant.stockGrams, 14750);
+    assert.equal(testVariant.stock, 14);
+    // Low sub-1kg remainder (e.g. 250 g) still exposes stock >= 1 so item stays purchasable for 1 ons / 2.5 ons
+    setVariantStockGrams(testVariant, 250);
+    assert.equal(testVariant.stockGrams, 250);
+    assert.equal(testVariant.stock, 1);
+    // Zero grams resets stock cleanly to 0
+    setVariantStockGrams(testVariant, 0);
+    assert.equal(testVariant.stockGrams, 0);
+    assert.equal(testVariant.stock, 0);
+  }
+
+  console.log('ALL SCALE CALCULATOR & STANDALONE CATALOG TESTS PASSED');
 }
 
 runAllTests();
+
+

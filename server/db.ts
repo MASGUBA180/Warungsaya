@@ -5,6 +5,7 @@ import {
   CATALOG_SEED_VERSION,
   DEFAULT_STORE_SETTINGS,
   INITIAL_PUBLIC_PRODUCTS,
+  migrateCatalogProductsToSeed,
   SEED_VARIANT_COSTS,
 } from '../src/lib/storeData.ts';
 import type {
@@ -137,25 +138,35 @@ function createInitialDatabase(): TokoDatabase {
           {
             productId: 'beras-pandan-wangi',
             productName: 'Beras Pulen Pilihan',
-            variantId: 'beras-10kg',
-            variantLabel: 'Karung 10 kg',
-            unitPrice: 142000,
-            costPrice: 127000,
+            variantId: 'beras-kg',
+            variantLabel: '10 kg (100 ons)',
+            unitPrice: 140000,
+            costPrice: 125000,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 10000,
+            weightDisplay: '10 kg (100 ons)',
+            pricePerKg: 14000,
+            rawSubtotalBeforeRounding: 140000,
           },
           {
             productId: 'telur-ayam-negeri',
             productName: 'Telur Ayam Negeri Segar',
-            variantId: 'telur-1kg',
-            variantLabel: '1 kg (± 16 butir)',
+            variantId: 'telur-kg',
+            variantLabel: '1 kg (10 ons)',
             unitPrice: 28000,
             costPrice: 24500,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 1000,
+            weightDisplay: '1 kg (10 ons)',
+            pricePerKg: 28000,
+            rawSubtotalBeforeRounding: 28000,
           },
         ],
-        subtotal: 170000,
+        subtotal: 168000,
         deliveryFee: 0,
-        total: 170000,
+        total: 168000,
         handledBy: 'Kasir Toko',
         courierName: 'Kurir Gang Makam',
         tracking: {
@@ -185,20 +196,30 @@ function createInitialDatabase(): TokoDatabase {
           {
             productId: 'kopi-bubuk-lampung',
             productName: 'Kopi Robusta Asli Lampung',
-            variantId: 'kopi-500',
-            variantLabel: 'Kemasan 500 gr',
+            variantId: 'kopi-kg',
+            variantLabel: '5 ons (½ kg)',
             unitPrice: 42000,
             costPrice: 35000,
             quantity: 1,
+            isWeighedItem: true,
+            weightGrams: 500,
+            weightDisplay: '5 ons (½ kg)',
+            pricePerKg: 84000,
+            rawSubtotalBeforeRounding: 42000,
           },
           {
             productId: 'gula-pasir-putih',
-            productName: 'Gula Pasir & Gula Aren',
-            variantId: 'gula-pasir-1kg',
-            variantLabel: 'Gula Pasir 1 kg',
+            productName: 'Gula Pasir Tebu',
+            variantId: 'gula-pasir-kg',
+            variantLabel: '1 kg (10 ons)',
             unitPrice: 17500,
             costPrice: 15500,
             quantity: 2,
+            isWeighedItem: true,
+            weightGrams: 1000,
+            weightDisplay: '1 kg (10 ons)',
+            pricePerKg: 17500,
+            rawSubtotalBeforeRounding: 17500,
           },
         ],
         subtotal: 77000,
@@ -215,10 +236,10 @@ function createInitialDatabase(): TokoDatabase {
         id: 'stk-seed-1',
         productId: 'beras-pandan-wangi',
         productName: 'Beras Pulen Pilihan',
-        variantId: 'beras-5kg',
-        variantLabel: 'Karung 5 kg',
+        variantId: 'beras-kg',
+        variantLabel: 'Timbang (per kg)',
         type: 'MASUK',
-        quantityDelta: 24,
+        quantityDelta: 250,
         note: 'Stok awal kiriman penggilingan Gunung Batin',
         actorName: 'Divisi Gudang',
         createdAt: now,
@@ -277,10 +298,10 @@ function createInitialDatabase(): TokoDatabase {
         supplierName: 'Penggilingan Padi Gunung Batin',
         productId: 'beras-pandan-wangi',
         productName: 'Beras Pulen Pilihan',
-        variantId: 'beras-5kg',
-        variantLabel: 'Karung 5 kg',
-        quantity: 10,
-        unitCost: 64000,
+        variantId: 'beras-kg',
+        variantLabel: 'Timbang (per kg)',
+        quantity: 50,
+        unitCost: 12500,
         note: 'Surat Jalan SJ-014 (sudah masuk gudang)',
         status: 'DITERIMA',
         paymentStatus: 'LUNAS',
@@ -329,28 +350,16 @@ export function loadDatabase(): TokoDatabase {
 
     if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
       const seededProducts = buildSeededProducts();
-      const existingMap = new Map(parsed.products.map((p) => [p.id, p]));
-      for (const seedProduct of seededProducts) {
-        const existing = existingMap.get(seedProduct.id);
-        if (!existing) {
-          parsed.products.push(seedProduct);
-        } else {
-          for (const seedVar of seedProduct.variants) {
-            const matchVar = existing.variants.find((v) => v.id === seedVar.id);
-            if (matchVar) {
-              if (!matchVar.sku && seedVar.sku) matchVar.sku = seedVar.sku;
-              if (!matchVar.expiryDate && seedVar.expiryDate) {
-                matchVar.expiryDate = seedVar.expiryDate;
-              }
-              if (matchVar.costPrice === undefined) {
-                matchVar.costPrice = seedVar.costPrice;
-              }
-            }
-          }
-        }
-      }
+      parsed.products = migrateCatalogProductsToSeed(parsed.products, seededProducts);
       if (parsed.settings.tagline === 'Sembako & Kebutuhan Harian Lengkap') {
         parsed.settings.tagline = DEFAULT_STORE_SETTINGS.tagline;
+      }
+      if (
+        parsed.settings.promoBanner?.title ===
+          'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian' &&
+        DEFAULT_STORE_SETTINGS.promoBanner
+      ) {
+        parsed.settings.promoBanner = {...DEFAULT_STORE_SETTINGS.promoBanner};
       }
       parsed.catalogVersion = CATALOG_SEED_VERSION;
       saveDatabase(parsed);
