@@ -91,6 +91,7 @@ interface OrderTrackModalProps {
     courierName?: string;
     updatedAt: string;
   }) => void;
+  onCatalogChanged?: () => void;
 }
 
 const DELIVERY_METHOD_LABELS: Record<TrackedOrder['deliveryMethod'], string> = {
@@ -123,6 +124,7 @@ export function OrderTrackModal({
   onRequestNotificationPermission,
   onSendTestNotification,
   onOrderSynced,
+  onCatalogChanged,
 }: OrderTrackModalProps) {
   const [code, setCode] = useState(initialCode);
   const [phoneLast4, setPhoneLast4] = useState('');
@@ -185,6 +187,9 @@ export function OrderTrackModal({
           setStoreCoords(res.data.storeCoords);
         }
         onOrderSynced?.(tracked);
+        if (tracked.status === 'DIBATALKAN') {
+          onCatalogChanged?.();
+        }
         const suffix = phoneLast4.replace(/\D/g, '').slice(-4);
         if (suffix.length >= 4 || customerToken) {
           upsertWatchedOrder({
@@ -204,7 +209,7 @@ export function OrderTrackModal({
         if (!silent) setLoading(false);
       }
     },
-    [code, phoneLast4, customerToken, onOrderSynced]
+    [code, phoneLast4, customerToken, onOrderSynced, onCatalogChanged]
   );
 
   useEffect(() => {
@@ -267,6 +272,7 @@ export function OrderTrackModal({
       );
       if (res.ok && res.data.order) {
         setResult(res.data.order);
+        onCatalogChanged?.();
       } else {
         setQrisError(res.data?.error || 'Gagal memverifikasi pembayaran QRIS.');
       }
@@ -343,6 +349,7 @@ export function OrderTrackModal({
       if (res.ok && res.data.order) {
         setResult(res.data.order);
         setConfirmCancel(false);
+        onCatalogChanged?.();
       } else {
         setError(res.data.error || 'Gagal membatalkan pesanan.');
       }
@@ -630,7 +637,11 @@ export function OrderTrackModal({
                     {PAYMENT_METHOD_LABELS[
                       result.paymentMethod || (result.deliveryMethod === 'cod' ? 'COD' : 'TUNAI')
                     ] || 'Tunai'}
-                    {result.paymentStatus ? ` · ${PAYMENT_STATUS_LABELS[result.paymentStatus]}` : ''}
+                    {result.status === 'DIBATALKAN' && result.qris?.gatewayStatus === 'EXPIRED'
+                      ? ' · Kedaluwarsa'
+                      : result.paymentStatus
+                        ? ` · ${PAYMENT_STATUS_LABELS[result.paymentStatus]}`
+                        : ''}
                   </p>
                   <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">
                     {result.courierName

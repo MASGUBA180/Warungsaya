@@ -143,6 +143,13 @@ export function CartDrawer({
   }, [customer]);
 
   useEffect(() => {
+    if (items.length > 0 && receipt) {
+      setReceipt(null);
+      setQrisError('');
+    }
+  }, [items.length, receipt]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();

@@ -872,11 +872,22 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
     }
   }
 
+  const todayRefundDeductions = db.complaints
+    .filter((c) => {
+      if (c.status !== 'DISETUJUI' && c.status !== 'SELESAI') return false;
+      if (c.requestedResolution !== 'REFUND_DANA' && c.requestedResolution !== 'POTONG_TAGIHAN') {
+        return false;
+      }
+      const ts = Date.parse(c.updatedAt || c.createdAt);
+      return Number.isFinite(ts) && ts >= startOfTodayMs;
+    })
+    .reduce((sum, c) => sum + Math.max(0, c.refundAmount || 0), 0);
+
   return {
     todayCashSales,
     todayQrisSales,
     todayKasbonSales,
-    todayEstimatedProfit,
+    todayEstimatedProfit: todayEstimatedProfit - todayRefundDeductions,
   };
 }
 
@@ -1563,6 +1574,11 @@ async function startServer() {
       });
     }
 
+    const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+    if (activeShift) {
+      activeShift.qrisSalesTotal += order.total;
+    }
+
     await appendAndDispatchWhatsappNotification(
       db,
       order,
@@ -1584,6 +1600,9 @@ async function startServer() {
 
   app.get('/api/public/orders/track', (req, res) => {
     const db = loadDatabase();
+    if (releaseExpiredQrisLocks(db)) {
+      saveDatabase(db);
+    }
     const code = String(req.query?.code || '').trim().toUpperCase();
     const phoneSuffix = String(req.query?.phone || '')
       .replace(/\D/g, '')
@@ -1756,6 +1775,20 @@ async function startServer() {
       return;
     }
 
+    const hasActiveOrSettledRefundComplaint = db.complaints.some(
+      (c) =>
+        c.orderId === order.id &&
+        (c.status === 'BARU' ||
+          c.status === 'DIPROSES' ||
+          ((c.status === 'DISETUJUI' || c.status === 'SELESAI') && (c.refundAmount || 0) > 0))
+    );
+    if (hasActiveOrSettledRefundComplaint) {
+      res.status(409).json({
+        error: 'Laporan komplain untuk pesanan ini sedang ditangani atau sudah diselesaikan.',
+      });
+      return;
+    }
+
     db.complaintSeq += 1;
     const now = new Date().toISOString();
     const complaint: ComplaintRecord = {
@@ -1810,19 +1843,28 @@ async function startServer() {
       .filter((l) => l.type === 'KELUAR')
       .reduce((sum, l) => sum + l.amount, 0);
 
-    // Gross profit estimate across completed orders
-    const estimatedProfit = db.orders
-      .filter((o) => o.status === 'SELESAI')
-      .reduce((orderSum, ord) => {
-        const orderGross = ord.items.reduce(
-          (itemSum, i) =>
-            itemSum +
-            (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
-              i.quantity,
-          0
-        );
-        return orderSum + orderGross - (ord.discountAmount || 0);
-      }, 0);
+    // Gross profit estimate across completed orders minus approved refunds/deductions
+    const totalRefundDeductions = db.complaints
+      .filter(
+        (c) =>
+          (c.status === 'DISETUJUI' || c.status === 'SELESAI') &&
+          (c.requestedResolution === 'REFUND_DANA' || c.requestedResolution === 'POTONG_TAGIHAN')
+      )
+      .reduce((sum, c) => sum + Math.max(0, c.refundAmount || 0), 0);
+
+    const estimatedProfit =
+      db.orders
+        .filter((o) => o.status === 'SELESAI')
+        .reduce((orderSum, ord) => {
+          const orderGross = ord.items.reduce(
+            (itemSum, i) =>
+              itemSum +
+              (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
+                i.quantity,
+            0
+          );
+          return orderSum + orderGross - (ord.discountAmount || 0);
+        }, 0) - totalRefundDeductions;
 
     const pendingOrdersCount = db.orders.filter(
       (o) => o.status === 'MENUNGGU' || o.status === 'DISIAPKAN'
@@ -2484,6 +2526,9 @@ async function startServer() {
       }
 
       const db = loadDatabase();
+      if (releaseExpiredQrisLocks(db)) {
+        saveDatabase(db);
+      }
       const verifiedItems: OrderItem[] = [];
       const usedUnitQty = new Map<string, number>();
       const usedWeighedGrams = new Map<string, number>();
@@ -2980,6 +3025,37 @@ async function startServer() {
       }
 
       if (nextStatus === 'DIBATALKAN') {
+        const wasPaidBeforeCancel = order.paymentStatus === 'LUNAS';
+        if (order.qris && order.qris.gatewayStatus === 'PENDING') {
+          order.qris.gatewayStatus = 'EXPIRED';
+        }
+        if (wasPaidBeforeCancel) {
+          order.paymentStatus = 'BELUM_BAYAR';
+          const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
+          if (
+            db.ledger.some((l) => l.type === 'MASUK' && l.description.includes(`#${order.orderNumber}`)) &&
+            !db.ledger.some((l) => l.description.includes(refundDesc))
+          ) {
+            db.ledger.unshift({
+              id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+              type: 'KELUAR',
+              category: 'Pembatalan Pesanan',
+              description: `${refundDesc} (${order.customerName})`,
+              amount: order.total,
+              paymentMethod: order.paymentMethod,
+              actorName: req.user!.displayName,
+              createdAt: now,
+            });
+          }
+          const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+          if (activeShift) {
+            if (order.paymentMethod === 'QRIS') {
+              activeShift.qrisSalesTotal = Math.max(0, activeShift.qrisSalesTotal - order.total);
+            } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+              activeShift.expectedCash = Math.max(0, activeShift.expectedCash - order.total);
+            }
+          }
+        }
         for (const item of order.items) {
           const product = db.products.find((p) => p.id === item.productId);
           const variant = product?.variants.find((v) => v.id === item.variantId);
@@ -3069,6 +3145,7 @@ async function startServer() {
         return;
       }
       const now = new Date().toISOString();
+      const wasAlreadyPaid = order.paymentStatus === 'LUNAS';
       order.paymentStatus = 'LUNAS';
       if (order.qris) {
         order.qris.gatewayStatus = 'PAID';
@@ -3087,6 +3164,13 @@ async function startServer() {
           actorName: req.user!.displayName,
           createdAt: now,
         });
+      }
+
+      if (!wasAlreadyPaid) {
+        const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+        if (activeShift) {
+          activeShift.qrisSalesTotal += order.total;
+        }
       }
 
       await appendAndDispatchWhatsappNotification(
@@ -3626,7 +3710,7 @@ async function startServer() {
       const rawType = req.body?.type;
       const type: 'MASUK' | 'OPNAME' | 'RUSAK' =
         rawType === 'OPNAME' ? 'OPNAME' : rawType === 'RUSAK' ? 'RUSAK' : 'MASUK';
-      const quantity = Math.floor(Number(req.body?.quantity || 0));
+      const rawQuantity = Number(req.body?.quantity ?? 0);
       const note = String(req.body?.note || '').trim();
       const recordExpense = Boolean(req.body?.recordExpense);
 
@@ -3634,11 +3718,13 @@ async function startServer() {
       const product = db.products.find((p) => p.id === productId);
       const variant = product?.variants.find((v) => v.id === variantId);
 
-      if (!product || !variant || !Number.isFinite(quantity)) {
+      if (!product || !variant || !Number.isFinite(rawQuantity)) {
         res.status(400).json({error: 'Data stok tidak valid.'});
         return;
       }
 
+      const isWeighedStock = Boolean(product.sellByWeight || typeof variant.stockGrams === 'number');
+      const quantity = isWeighedStock ? Math.round(rawQuantity * 1000) / 1000 : Math.floor(rawQuantity);
       const now = new Date().toISOString();
       let delta = 0;
 
@@ -3647,34 +3733,46 @@ async function startServer() {
           res.status(400).json({error: 'Jumlah stok masuk harus lebih dari 0.'});
           return;
         }
-        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-          setVariantStockGrams(variant, getVariantStockGrams(variant) + quantity * 1000);
+        if (isWeighedStock) {
+          const addGrams = Math.round(quantity * 1000);
+          setVariantStockGrams(variant, getVariantStockGrams(variant) + addGrams);
         } else {
           variant.stock += quantity;
         }
         delta = quantity;
       } else if (type === 'RUSAK') {
-        if (quantity <= 0 || quantity > variant.stock) {
-          res.status(400).json({
-            error: `Jumlah barang rusak/kedaluwarsa harus antara 1 dan ${variant.stock}.`,
-          });
-          return;
-        }
-        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-          setVariantStockGrams(variant, Math.max(0, getVariantStockGrams(variant) - quantity * 1000));
+        if (isWeighedStock) {
+          const currentGrams = getVariantStockGrams(variant);
+          const dmgGrams = Math.round(quantity * 1000);
+          if (dmgGrams <= 0 || dmgGrams > currentGrams) {
+            res.status(400).json({
+              error: `Jumlah barang rusak/susut harus antara 0,001 dan ${(currentGrams / 1000).toLocaleString('id-ID')} kg.`,
+            });
+            return;
+          }
+          setVariantStockGrams(variant, Math.max(0, currentGrams - dmgGrams));
+          delta = -quantity;
         } else {
+          if (quantity <= 0 || quantity > variant.stock) {
+            res.status(400).json({
+              error: `Jumlah barang rusak/kedaluwarsa harus antara 1 dan ${variant.stock}.`,
+            });
+            return;
+          }
           variant.stock -= quantity;
+          delta = -quantity;
         }
-        delta = -quantity;
       } else {
         if (quantity < 0) {
           res.status(400).json({error: 'Hasil opname stok tidak boleh negatif.'});
           return;
         }
-        delta = quantity - variant.stock;
-        if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-          setVariantStockGrams(variant, quantity * 1000);
+        if (isWeighedStock) {
+          const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
+          delta = Math.round((quantity - prevKg) * 1000) / 1000;
+          setVariantStockGrams(variant, Math.round(quantity * 1000));
         } else {
+          delta = quantity - variant.stock;
           variant.stock = quantity;
         }
       }
@@ -3709,7 +3807,7 @@ async function startServer() {
           type: 'KELUAR',
           category: 'Kulakan Barang',
           description: `Stok masuk ${product.name} (${variant.label}) x${quantity}`,
-          amount: variant.costPrice * quantity,
+          amount: Math.round(variant.costPrice * quantity),
           paymentMethod: 'TUNAI',
           actorName: req.user!.displayName,
           createdAt: now,
@@ -3770,12 +3868,12 @@ async function startServer() {
 
       const addedQty = sourceQty * targetPerSource;
       const now = new Date().toISOString();
-      if (product.sellByWeight || typeof sourceVar.stockGrams === 'number') {
+      if (typeof sourceVar.stockGrams === 'number') {
         setVariantStockGrams(sourceVar, Math.max(0, getVariantStockGrams(sourceVar) - sourceQty * 1000));
       } else {
         sourceVar.stock -= sourceQty;
       }
-      if (product.sellByWeight || typeof targetVar.stockGrams === 'number') {
+      if (typeof targetVar.stockGrams === 'number' || (product.sellByWeight && product.variants[0]?.id === targetVar.id)) {
         setVariantStockGrams(targetVar, getVariantStockGrams(targetVar) + addedQty * 1000);
       } else {
         targetVar.stock += addedQty;
@@ -4240,6 +4338,12 @@ async function startServer() {
         return;
       }
 
+      const paymentMethod = (
+        ['TUNAI', 'QRIS', 'TRANSFER'].includes(req.body?.paymentMethod)
+          ? req.body.paymentMethod
+          : 'TUNAI'
+      ) as 'TUNAI' | 'QRIS' | 'TRANSFER';
+
       const now = new Date().toISOString();
       record.totalPaid += paymentAmount;
       record.updatedAt = now;
@@ -4248,16 +4352,20 @@ async function startServer() {
         id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
         type: 'MASUK',
         category: 'Pelunasan Kasbon',
-        description: `Bayar bon a/n ${record.customerName}`,
+        description: `Bayar bon a/n ${record.customerName} (${paymentMethod})`,
         amount: paymentAmount,
-        paymentMethod: 'TUNAI',
+        paymentMethod,
         actorName: req.user!.displayName,
         createdAt: now,
       });
 
       const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
       if (activeShift) {
-        activeShift.expectedCash += paymentAmount;
+        if (paymentMethod === 'QRIS') {
+          activeShift.qrisSalesTotal += paymentAmount;
+        } else if (paymentMethod === 'TUNAI') {
+          activeShift.expectedCash += paymentAmount;
+        }
       }
 
       saveDatabase(db);
@@ -4309,6 +4417,13 @@ async function startServer() {
       }
 
       const refundAmount = Math.max(0, Math.round(Number(req.body?.refundAmount || 0)));
+      const linkedOrder = db.orders.find((o) => o.id === complaint.orderId);
+      if (refundAmount > 0 && linkedOrder && refundAmount > linkedOrder.total) {
+        res.status(400).json({
+          error: `Nominal refund/potongan tidak boleh melebihi total pesanan (${linkedOrder.orderNumber}: Rp ${linkedOrder.total.toLocaleString('id-ID')}).`,
+        });
+        return;
+      }
       if (refundAmount > 0) {
         complaint.refundAmount = refundAmount;
       }
@@ -4319,7 +4434,7 @@ async function startServer() {
         prevStatus !== 'SELESAI' &&
         (complaint.refundAmount || 0) > 0;
 
-      // Record refund expense in ledger when REFUND_DANA is finalized
+      // Record refund expense in ledger and adjust open cash drawer when REFUND_DANA is finalized
       if (
         isFinalizingResolution &&
         complaint.requestedResolution === 'REFUND_DANA' &&
@@ -4335,6 +4450,10 @@ async function startServer() {
           actorName: req.user!.displayName,
           createdAt: now,
         });
+        const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+        if (activeShift) {
+          activeShift.expectedCash = Math.max(0, activeShift.expectedCash - complaint.refundAmount!);
+        }
       }
 
       // Deduct open Kasbon balance automatically when POTONG_TAGIHAN is approved/finalized

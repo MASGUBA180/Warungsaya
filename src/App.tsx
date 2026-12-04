@@ -153,7 +153,61 @@ function AppContent() {
       );
       if (!res.ok) return;
       if (res.data.settings) setSettings(res.data.settings);
-      if (Array.isArray(res.data.products)) setProducts(res.data.products);
+      if (Array.isArray(res.data.products)) {
+        const liveProducts = res.data.products;
+        setProducts(liveProducts);
+        setSelectedProduct((prev) =>
+          prev ? (liveProducts.find((p) => p.id === prev.id) ?? prev) : null
+        );
+        setCartItems((prev) => {
+          if (prev.length === 0) return prev;
+          const usedGramsByProduct: Record<string, number> = {};
+          const reconciled: CartItem[] = [];
+          for (const item of prev) {
+            const liveProd = liveProducts.find((p) => p.id === item.product.id);
+            if (!liveProd) continue;
+            if (item.isWeighedItem && item.weightGrams) {
+              const primaryVar = liveProd.variants[0];
+              if (!primaryVar) continue;
+              const availableGrams = getVariantStockGrams(primaryVar);
+              const alreadyUsed = usedGramsByProduct[liveProd.id] || 0;
+              const remainingGrams = Math.max(0, availableGrams - alreadyUsed);
+              const maxQty = Math.min(50, Math.floor(remainingGrams / item.weightGrams));
+              const nextQty = Math.min(item.quantity, maxQty);
+              if (nextQty <= 0) continue;
+              usedGramsByProduct[liveProd.id] = alreadyUsed + nextQty * item.weightGrams;
+              const effectivePricePerKg = liveProd.pricePerKg ?? primaryVar.price;
+              const calc = calculatePriceFromGrams({
+                grossGrams: item.weightGrams,
+                pricePerKg: effectivePricePerKg,
+                settings: DEFAULT_SCALE_SETTINGS,
+              });
+              const liveUnitPrice = calc.ok ? calc.finalSubtotal : item.variant.price;
+              reconciled.push({
+                ...item,
+                product: liveProd,
+                variant: {
+                  ...primaryVar,
+                  label: item.weightDisplay || item.variant.label,
+                  price: liveUnitPrice,
+                },
+                quantity: nextQty,
+                pricePerKg: effectivePricePerKg,
+              });
+            } else {
+              const liveVar = liveProd.variants.find((v) => v.id === item.variant.id);
+              if (!liveVar || liveVar.stock <= 0) continue;
+              reconciled.push({
+                ...item,
+                product: liveProd,
+                variant: liveVar,
+                quantity: Math.min(item.quantity, liveVar.stock),
+              });
+            }
+          }
+          return reconciled;
+        });
+      }
     } catch {
       // keep existing state on transient error
     } finally {
@@ -547,10 +601,12 @@ function AppContent() {
             const next = Math.min(maxCap, item.quantity + delta);
             return {...item, quantity: next};
           }
-          const maxCap = item.variant.stock;
-          const next = Math.min(maxCap, item.quantity + delta);
-          return {...item, quantity: next};
-        })
+            const liveProd = products.find((p) => p.id === item.product.id);
+            const liveVar = liveProd?.variants.find((v) => v.id === item.variant.id) ?? item.variant;
+            const maxCap = liveVar.stock;
+            const next = Math.min(maxCap, item.quantity + delta);
+            return {...item, variant: liveVar, quantity: next};
+          })
         .filter((item) => item.quantity > 0);
     });
   };
@@ -758,6 +814,7 @@ function AppContent() {
         onRequestNotificationPermission={handleRequestNotificationPermission}
         onSendTestNotification={handleSendTestNotification}
         onOrderSynced={(ord) => processOrderStatusUpdates([ord])}
+        onCatalogChanged={fetchStoreCatalog}
       />
 
       <CustomerAccountModal

@@ -1520,7 +1520,7 @@ export function WarehouseTab({
                     : 'Jumlah Tambah'
                   : stockType === 'RUSAK'
                     ? stockTarget.sellByWeight
-                      ? `Jumlah Rusak / Susut (kg, Maks ${stockTarget.currentStock})`
+                      ? `Jumlah Rusak / Susut (kg, Maks ${Number(((stockTarget.stockGrams ?? stockTarget.currentStock * 1000) / 1000).toFixed(3))} kg)`
                       : `Jumlah Rusak / Susut (Maks ${stockTarget.currentStock})`
                     : stockTarget.sellByWeight
                       ? 'Jumlah Stok Fisik (kg)'
@@ -1530,8 +1530,15 @@ export function WarehouseTab({
                 id="stk-qty"
                 type="number"
                 required
-                min={stockType === 'OPNAME' ? 0 : 1}
-                max={stockType === 'RUSAK' ? stockTarget.currentStock : undefined}
+                step={stockTarget.sellByWeight ? '0.001' : 1}
+                min={stockType === 'OPNAME' ? 0 : stockTarget.sellByWeight ? 0.001 : 1}
+                max={
+                  stockType === 'RUSAK'
+                    ? stockTarget.sellByWeight
+                      ? Number(((stockTarget.stockGrams ?? stockTarget.currentStock * 1000) / 1000).toFixed(3))
+                      : stockTarget.currentStock
+                    : undefined
+                }
                 value={stockQty}
                 onChange={(e) => setStockQty(e.target.value)}
                 className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"

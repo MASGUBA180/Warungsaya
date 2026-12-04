@@ -657,7 +657,23 @@ function computeLocalTodayClosingBreakdown(db: LocalStoreDb) {
       todayEstimatedProfit += orderProfit - (ord.discountAmount || 0);
     }
   }
-  return {todayCashSales, todayQrisSales, todayKasbonSales, todayEstimatedProfit};
+  const todayRefundDeductions = db.complaints
+    .filter((c) => {
+      if (c.status !== 'DISETUJUI' && c.status !== 'SELESAI') return false;
+      if (c.requestedResolution !== 'REFUND_DANA' && c.requestedResolution !== 'POTONG_TAGIHAN') {
+        return false;
+      }
+      const ts = Date.parse(c.updatedAt || c.createdAt);
+      return Number.isFinite(ts) && ts >= startOfTodayMs;
+    })
+    .reduce((sum, c) => sum + Math.max(0, c.refundAmount || 0), 0);
+
+  return {
+    todayCashSales,
+    todayQrisSales,
+    todayKasbonSales,
+    todayEstimatedProfit: todayEstimatedProfit - todayRefundDeductions,
+  };
 }
 
 function getLocalAuthUser(headers?: HeadersInit): AuthUser | null {
@@ -1287,12 +1303,19 @@ async function handleStaticFallback(
         createdAt: now,
       });
     }
+    const activeShiftOnPay = db.shifts.find((s) => s.status === 'TERBUKA');
+    if (activeShiftOnPay) {
+      activeShiftOnPay.qrisSalesTotal += order.total;
+    }
     appendLocalWhatsappNotification(db, order, 'QRIS_LUNAS', 'Sistem QRIS Otomatis', db.settings.storeUrl);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order: sanitizeOrderForLocalPublic(order)}};
   }
 
   if (path === '/api/public/orders/track' && method === 'GET') {
+    if (releaseExpiredLocalQrisLocks(db)) {
+      writeLocalDb(db);
+    }
     const code = String(parsedUrl.searchParams.get('code') || '').trim().toUpperCase();
     const phoneSuffix = String(parsedUrl.searchParams.get('phone') || '')
       .replace(/\D/g, '')
@@ -1416,6 +1439,21 @@ async function handleStaticFallback(
     if (description.length < 8) {
       return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Keterangan komplain minimal 8 karakter.'}};
     }
+    const hasActiveOrRefunded = db.complaints.some(
+      (c) =>
+        c.orderId === order.id &&
+        (c.status === 'BARU' ||
+          c.status === 'DIPROSES' ||
+          ((c.status === 'DISETUJUI' || c.status === 'SELESAI') && (c.refundAmount || 0) > 0))
+    );
+    if (hasActiveOrRefunded) {
+      return {
+        ok: false,
+        status: 409,
+        storageMode: 'browser',
+        data: {error: 'Laporan komplain untuk pesanan ini sedang ditangani atau sudah diselesaikan.'},
+      };
+    }
     db.complaintSeq += 1;
     const now = new Date().toISOString();
     const complaint: ComplaintRecord = {
@@ -1462,18 +1500,27 @@ async function handleStaticFallback(
     const canSeeFinancialOverview = isLeadership || role === 'KEUANGAN';
     const totalRevenue = db.ledger.filter((l) => l.type === 'MASUK').reduce((s, l) => s + l.amount, 0);
     const totalExpense = db.ledger.filter((l) => l.type === 'KELUAR').reduce((s, l) => s + l.amount, 0);
-    const estimatedProfit = db.orders
-      .filter((o) => o.status === 'SELESAI')
-      .reduce((os, ord) => {
-        const g = ord.items.reduce(
-          (is, i) =>
-            is +
-            (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
-              i.quantity,
-          0
-        );
-        return os + g - (ord.discountAmount || 0);
-      }, 0);
+    const totalRefundDeductions = db.complaints
+      .filter(
+        (c) =>
+          (c.status === 'DISETUJUI' || c.status === 'SELESAI') &&
+          (c.requestedResolution === 'REFUND_DANA' || c.requestedResolution === 'POTONG_TAGIHAN')
+      )
+      .reduce((sum, c) => sum + Math.max(0, c.refundAmount || 0), 0);
+
+    const estimatedProfit =
+      db.orders
+        .filter((o) => o.status === 'SELESAI')
+        .reduce((os, ord) => {
+          const g = ord.items.reduce(
+            (is, i) =>
+              is +
+              (i.unitPrice - (i.costPrice > 0 ? i.costPrice : Math.round(i.unitPrice * 0.85))) *
+                i.quantity,
+            0
+          );
+          return os + g - (ord.discountAmount || 0);
+        }, 0) - totalRefundDeductions;
 
     let scopedProducts: Product[] = [];
     if (isLeadership || role === 'GUDANG') {
@@ -1884,6 +1931,9 @@ async function handleStaticFallback(
   if (path === '/api/ops/pos' && method === 'POST') {
     if (!isLeadership && user.role !== 'KASIR') {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Kasir / Pimpinan.'}};
+    }
+    if (releaseExpiredLocalQrisLocks(db)) {
+      writeLocalDb(db);
     }
     const customerName = String(body.customerName || 'Pembeli Toko').trim();
     const phone = String(body.phone || '-').trim();
@@ -2308,6 +2358,37 @@ async function handleStaticFallback(
       appendLocalWhatsappNotification(db, order, 'DISIAPKAN', user.displayName, db.settings.storeUrl);
     }
     if (nextStatus === 'DIBATALKAN') {
+      const wasPaidBeforeCancel = order.paymentStatus === 'LUNAS';
+      if (order.qris && order.qris.gatewayStatus === 'PENDING') {
+        order.qris.gatewayStatus = 'EXPIRED';
+      }
+      if (wasPaidBeforeCancel) {
+        order.paymentStatus = 'BELUM_BAYAR';
+        const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
+        if (
+          db.ledger.some((l) => l.type === 'MASUK' && l.description.includes(`#${order.orderNumber}`)) &&
+          !db.ledger.some((l) => l.description.includes(refundDesc))
+        ) {
+          db.ledger.unshift({
+            id: randomId('ldg'),
+            type: 'KELUAR',
+            category: 'Pembatalan Pesanan',
+            description: `${refundDesc} (${order.customerName})`,
+            amount: order.total,
+            paymentMethod: order.paymentMethod,
+            actorName: user.displayName,
+            createdAt: now,
+          });
+        }
+        const activeShiftOnCancel = db.shifts.find((s) => s.status === 'TERBUKA');
+        if (activeShiftOnCancel) {
+          if (order.paymentMethod === 'QRIS') {
+            activeShiftOnCancel.qrisSalesTotal = Math.max(0, activeShiftOnCancel.qrisSalesTotal - order.total);
+          } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+            activeShiftOnCancel.expectedCash = Math.max(0, activeShiftOnCancel.expectedCash - order.total);
+          }
+        }
+      }
       for (const item of order.items) {
         const product = db.products.find((p) => p.id === item.productId);
         const variant = product?.variants.find((v) => v.id === item.variantId);
@@ -2378,6 +2459,7 @@ async function handleStaticFallback(
       return {ok: false, status: 409, storageMode: 'browser', data: {error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi QRIS.'}};
     }
     const now = new Date().toISOString();
+    const wasAlreadyPaid = order.paymentStatus === 'LUNAS';
     order.paymentStatus = 'LUNAS';
     if (order.qris) {
       order.qris.gatewayStatus = 'PAID';
@@ -2394,6 +2476,12 @@ async function handleStaticFallback(
         actorName: user.displayName,
         createdAt: now,
       });
+    }
+    if (!wasAlreadyPaid) {
+      const activeShiftOnConfirm = db.shifts.find((s) => s.status === 'TERBUKA');
+      if (activeShiftOnConfirm) {
+        activeShiftOnConfirm.qrisSalesTotal += order.total;
+      }
     }
     appendLocalWhatsappNotification(db, order, 'QRIS_LUNAS', user.displayName, db.settings.storeUrl);
     writeLocalDb(db);
@@ -2723,34 +2811,50 @@ async function handleStaticFallback(
     }
     const type: 'MASUK' | 'OPNAME' | 'RUSAK' =
       body.type === 'OPNAME' ? 'OPNAME' : body.type === 'RUSAK' ? 'RUSAK' : 'MASUK';
-    const quantity = Math.floor(Number(body.quantity || 0));
+    const rawQty = Number(body.quantity ?? 0);
+    if (!Number.isFinite(rawQty)) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah stok tidak valid.'}};
+    }
+    const isWeighedStock = Boolean(product.sellByWeight || typeof variant.stockGrams === 'number');
+    const quantity = isWeighedStock ? Math.round(rawQty * 1000) / 1000 : Math.floor(rawQty);
     let delta = 0;
     if (type === 'MASUK') {
       if (quantity <= 0) {
         return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah stok masuk harus lebih dari 0.'}};
       }
-      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-        setVariantStockGrams(variant, getVariantStockGrams(variant) + quantity * 1000);
+      if (isWeighedStock) {
+        setVariantStockGrams(variant, getVariantStockGrams(variant) + Math.round(quantity * 1000));
       } else {
         variant.stock += quantity;
       }
       delta = quantity;
     } else if (type === 'RUSAK') {
-      if (quantity <= 0 || quantity > variant.stock) {
-        return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah barang rusak melebihi stok.'}};
-      }
-      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-        setVariantStockGrams(variant, Math.max(0, getVariantStockGrams(variant) - quantity * 1000));
+      if (isWeighedStock) {
+        const currentGrams = getVariantStockGrams(variant);
+        const dmgGrams = Math.round(quantity * 1000);
+        if (dmgGrams <= 0 || dmgGrams > currentGrams) {
+          return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah barang rusak melebihi stok.'}};
+        }
+        setVariantStockGrams(variant, Math.max(0, currentGrams - dmgGrams));
+        delta = -quantity;
       } else {
+        if (quantity <= 0 || quantity > variant.stock) {
+          return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Jumlah barang rusak melebihi stok.'}};
+        }
         variant.stock -= quantity;
+        delta = -quantity;
       }
-      delta = -quantity;
     } else {
-      delta = quantity - variant.stock;
-      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
-        setVariantStockGrams(variant, Math.max(0, quantity) * 1000);
+      if (quantity < 0) {
+        return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Hasil opname tidak boleh negatif.'}};
+      }
+      if (isWeighedStock) {
+        const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
+        delta = Math.round((quantity - prevKg) * 1000) / 1000;
+        setVariantStockGrams(variant, Math.round(quantity * 1000));
       } else {
-        variant.stock = Math.max(0, quantity);
+        delta = quantity - variant.stock;
+        variant.stock = quantity;
       }
     }
     syncProductAvailability(product);
@@ -2780,7 +2884,7 @@ async function handleStaticFallback(
         type: 'KELUAR',
         category: 'Kulakan Barang',
         description: `Stok masuk ${product.name} (${variant.label}) x${quantity}`,
-        amount: variant.costPrice * quantity,
+        amount: Math.round(variant.costPrice * quantity),
         paymentMethod: 'TUNAI',
         actorName: user.displayName,
         createdAt: now,
@@ -2809,12 +2913,12 @@ async function handleStaticFallback(
     }
     const addedQty = sourceQty * targetPerSource;
     const now = new Date().toISOString();
-    if (product.sellByWeight || typeof sourceVar.stockGrams === 'number') {
+    if (typeof sourceVar.stockGrams === 'number') {
       setVariantStockGrams(sourceVar, Math.max(0, getVariantStockGrams(sourceVar) - sourceQty * 1000));
     } else {
       sourceVar.stock -= sourceQty;
     }
-    if (product.sellByWeight || typeof targetVar.stockGrams === 'number') {
+    if (typeof targetVar.stockGrams === 'number' || (product.sellByWeight && product.variants[0]?.id === targetVar.id)) {
       setVariantStockGrams(targetVar, getVariantStockGrams(targetVar) + addedQty * 1000);
     } else {
       targetVar.stock += addedQty;
@@ -3132,21 +3236,28 @@ async function handleStaticFallback(
         data: {error: `Nominal cicilan harus antara Rp 1 dan Rp ${remaining.toLocaleString('id-ID')}.`},
       };
     }
+    const kasbonPayMethod = (
+      ['TUNAI', 'QRIS', 'TRANSFER'].includes(body.paymentMethod) ? body.paymentMethod : 'TUNAI'
+    ) as 'TUNAI' | 'QRIS' | 'TRANSFER';
     record.totalPaid += payAmount;
     record.updatedAt = new Date().toISOString();
     db.ledger.unshift({
       id: randomId('ldg'),
       type: 'MASUK',
       category: 'Pelunasan Kasbon',
-      description: `Bayar bon a/n ${record.customerName}`,
+      description: `Bayar bon a/n ${record.customerName} (${kasbonPayMethod})`,
       amount: payAmount,
-      paymentMethod: 'TUNAI',
+      paymentMethod: kasbonPayMethod,
       actorName: user.displayName,
       createdAt: record.updatedAt,
     });
     const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
     if (activeShift) {
-      activeShift.expectedCash += payAmount;
+      if (kasbonPayMethod === 'QRIS') {
+        activeShift.qrisSalesTotal += payAmount;
+      } else if (kasbonPayMethod === 'TUNAI') {
+        activeShift.expectedCash += payAmount;
+      }
     }
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {kasbon: record}};
@@ -3163,13 +3274,22 @@ async function handleStaticFallback(
     if (!isLeadership && ['DISETUJUI', 'DITOLAK'].includes(nextStatus)) {
       return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Persetujuan akhir khusus Pemilik/Direktur.'}};
     }
+    const refundAmount = Math.max(0, Math.round(Number(body.refundAmount || 0)));
+    const linkedOrder = db.orders.find((o) => o.id === complaint.orderId);
+    if (refundAmount > 0 && linkedOrder && refundAmount > linkedOrder.total) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: `Nominal refund tidak boleh melebihi total pesanan (${linkedOrder.orderNumber}).`},
+      };
+    }
     const prevStatus = complaint.status;
     const now = new Date().toISOString();
     complaint.status = nextStatus;
     complaint.handledBy = user.displayName;
     complaint.updatedAt = now;
     if (typeof body.staffResponse === 'string') complaint.staffResponse = body.staffResponse.trim();
-    const refundAmount = Math.max(0, Math.round(Number(body.refundAmount || 0)));
     if (refundAmount > 0) complaint.refundAmount = refundAmount;
     const isFinalizing =
       (nextStatus === 'DISETUJUI' || nextStatus === 'SELESAI') &&
@@ -3191,6 +3311,13 @@ async function handleStaticFallback(
         actorName: user.displayName,
         createdAt: now,
       });
+      const activeShiftOnRefund = db.shifts.find((s) => s.status === 'TERBUKA');
+      if (activeShiftOnRefund) {
+        activeShiftOnRefund.expectedCash = Math.max(
+          0,
+          activeShiftOnRefund.expectedCash - complaint.refundAmount!
+        );
+      }
     }
     if (
       isFinalizing &&

@@ -587,13 +587,15 @@ export function CashierPosTab({
       }
 
       const paidCash =
-        paymentMethod === 'TUNAI' && parsedCashReceived >= basketTotal
-          ? parsedCashReceived
+        paymentMethod === 'TUNAI'
+          ? cashReceived !== '' && parsedCashReceived >= basketTotal
+            ? parsedCashReceived
+            : res.data.order.total
           : undefined;
       setLastPosOrder({
         ...res.data.order,
         cashPaid: paidCash,
-        changeDue: paidCash !== undefined ? paidCash - res.data.order.total : undefined,
+        changeDue: paidCash !== undefined ? Math.max(0, paidCash - res.data.order.total) : undefined,
       });
       setPosSuccess(
         `Transaksi #${res.data.order.orderNumber} (${formatRupiah(res.data.order.total)}) tercatat.`
@@ -1979,7 +1981,11 @@ export function CashierPosTab({
               disabled={submitting || basket.length === 0}
               className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-50 transition-colors cursor-pointer"
             >
-              {submitting ? 'Memproses...' : 'Simpan Transaksi Kasir'}
+              {submitting
+                ? 'Memproses...'
+                : fastPosMode && basket.length > 0 && cashReceived === ''
+                  ? `Selesai Tunai Pas (${formatRupiah(basketTotal)})`
+                  : 'Simpan Transaksi Kasir'}
             </button>
           </div>
         </form>

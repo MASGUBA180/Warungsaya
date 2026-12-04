@@ -1,16 +1,5 @@
-import React, {useEffect, useRef, useState} from 'react';
-
-interface DetectedBarcode {
-  rawValue?: string;
-}
-
-interface BarcodeDetectorLike {
-  detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]>;
-}
-
-interface BarcodeDetectorCtor {
-  new (options?: {formats?: string[]}): BarcodeDetectorLike;
-}
+import {Html5Qrcode, Html5QrcodeSupportedFormats} from 'html5-qrcode';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 
 interface BarcodeScannerModalProps {
   isOpen: boolean;
@@ -20,15 +9,17 @@ interface BarcodeScannerModalProps {
   onClose: () => void;
 }
 
-const SUPPORTED_BARCODE_FORMATS = [
-  'ean_13',
-  'ean_8',
-  'code_128',
-  'code_39',
-  'upc_a',
-  'upc_e',
-  'itf',
-  'qr_code',
+const SCANNER_ELEMENT_ID = 'tdj-barcode-reader';
+
+const SUPPORTED_FORMATS = [
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+  Html5QrcodeSupportedFormats.ITF,
+  Html5QrcodeSupportedFormats.QR_CODE,
 ];
 
 function playBeep(): void {
@@ -64,52 +55,60 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   onDetected,
   onClose,
 }) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const handledRef = useRef(false);
   const [manualCode, setManualCode] = useState('');
   const [cameraError, setCameraError] = useState('');
   const [cameraReady, setCameraReady] = useState(false);
-  const [detectorSupported, setDetectorSupported] = useState(true);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
+  const stopCamera = useCallback(async () => {
+    const instance = scannerRef.current;
+    scannerRef.current = null;
+    if (instance) {
+      try {
+        if (instance.isScanning) {
+          await instance.stop();
+        }
+      } catch {
+        // Ignore stop errors if camera stream already ended
       }
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
+      try {
+        instance.clear();
+      } catch {
+        // Ignore clear errors on unmount
+      }
     }
     setCameraReady(false);
     setTorchOn(false);
     setTorchSupported(false);
-  };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
-      stopCamera();
+      handledRef.current = false;
+      void stopCamera();
       setManualCode('');
       setCameraError('');
       return;
     }
 
     let cancelled = false;
-    let frameTimer: number | null = null;
-    let lastScanTime = 0;
+    handledRef.current = false;
 
     const focusTimer = window.setTimeout(() => {
       manualInputRef.current?.focus();
     }, 120);
 
-    const DetectorClass = (
-      window as unknown as {BarcodeDetector?: BarcodeDetectorCtor}
-    ).BarcodeDetector;
-    const hasNativeDetector = typeof DetectorClass === 'function';
-    setDetectorSupported(hasNativeDetector);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        void stopCamera();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraError(
@@ -117,106 +116,88 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       );
       return () => {
         window.clearTimeout(focusTimer);
+        window.removeEventListener('keydown', handleKeyDown);
       };
     }
 
-    const startCamera = async () => {
+    const startScanner = async () => {
       try {
         setCameraError('');
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: {ideal: 'environment'},
-            width: {ideal: 1280},
-            height: {ideal: 720},
-          },
-          audio: false,
+        const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, {
+          verbose: false,
+          useBarCodeDetectorIfSupported: true,
+          formatsToSupport: SUPPORTED_FORMATS,
         });
+        scannerRef.current = scanner;
+
+        await scanner.start(
+          {facingMode: 'environment'},
+          {
+            fps: 12,
+            qrbox: {width: 240, height: 110},
+          },
+          (decodedText) => {
+            const clean = decodedText.trim();
+            if (!clean || cancelled || handledRef.current) return;
+            handledRef.current = true;
+            playBeep();
+            void stopCamera().then(() => {
+              onDetected(clean);
+              onClose();
+            });
+          },
+          () => {
+            // Ignore per-frame decode misses
+          }
+        );
 
         if (cancelled) {
-          for (const track of stream.getTracks()) track.stop();
+          await stopCamera();
           return;
         }
 
-        streamRef.current = stream;
-        const videoEl = videoRef.current;
-        if (videoEl) {
-          videoEl.srcObject = stream;
-          await videoEl.play();
-          setCameraReady(true);
-        }
+        setCameraReady(true);
 
-        const [track] = stream.getVideoTracks();
-        if (track && typeof track.getCapabilities === 'function') {
-          const caps = track.getCapabilities() as MediaTrackCapabilities & {
+        try {
+          const caps = scanner.getRunningTrackCapabilities() as MediaTrackCapabilities & {
             torch?: boolean;
           };
-          if (caps.torch) {
+          if (caps?.torch) {
             setTorchSupported(true);
           }
-        }
-
-        if (!hasNativeDetector || !DetectorClass) {
-          return;
-        }
-
-        let detector: BarcodeDetectorLike;
-        try {
-          detector = new DetectorClass({formats: SUPPORTED_BARCODE_FORMATS});
         } catch {
-          detector = new DetectorClass();
+          // Torch capabilities not available on all devices
         }
-
-        const scanLoop = async () => {
-          if (cancelled) return;
-          const el = videoRef.current;
-          if (el && el.readyState >= 2) {
-            try {
-              const codes = await detector.detect(el);
-              const firstCode = codes.find((c) => c.rawValue?.trim())?.rawValue?.trim();
-              const now = Date.now();
-              if (firstCode && now - lastScanTime > 1200) {
-                lastScanTime = now;
-                playBeep();
-                stopCamera();
-                onDetected(firstCode);
-                onClose();
-                return;
-              }
-            } catch {
-              // Ignore single-frame detector glitches
-            }
-          }
-          frameTimer = window.setTimeout(scanLoop, 180);
-        };
-
-        frameTimer = window.setTimeout(scanLoop, 250);
       } catch (err) {
         if (!cancelled) {
           setCameraError(
             err instanceof Error
-              ? `Izin kamera belum aktif (${err.message}). Gunakan input kode manual atau scanner USB/Bluetooth.`
+              ? `Kamera belum dapat dibuka (${err.message}). Gunakan input kode manual atau scanner USB/Bluetooth.`
               : 'Kamera gagal diakses. Gunakan input kode manual atau scanner USB/Bluetooth.'
           );
         }
       }
     };
 
-    void startCamera();
+    const startTimer = window.setTimeout(() => {
+      void startScanner();
+    }, 60);
 
     return () => {
       cancelled = true;
       window.clearTimeout(focusTimer);
-      if (frameTimer !== null) window.clearTimeout(frameTimer);
-      stopCamera();
+      window.clearTimeout(startTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      void stopCamera();
     };
-  }, [isOpen, onDetected, onClose]);
+  }, [isOpen, onDetected, onClose, stopCamera]);
 
   const handleToggleTorch = async () => {
-    const track = streamRef.current?.getVideoTracks()[0];
-    if (!track) return;
+    const instance = scannerRef.current;
+    if (!instance || !instance.isScanning) return;
     const next = !torchOn;
     try {
-      await track.applyConstraints({
+      await instance.applyVideoConstraints({
         advanced: [{torch: next} as MediaTrackConstraintSet],
       });
       setTorchOn(next);
@@ -230,7 +211,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     const cleaned = manualCode.trim();
     if (!cleaned) return;
     playBeep();
-    stopCamera();
+    void stopCamera();
     onDetected(cleaned);
     onClose();
   };
@@ -257,10 +238,10 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           <button
             type="button"
             onClick={() => {
-              stopCamera();
+              void stopCamera();
               onClose();
             }}
-            className="whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
           >
             Tutup
           </button>
@@ -268,15 +249,13 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         <div className="space-y-4 p-5">
           <div className="relative aspect-video overflow-hidden rounded-xl border border-zinc-200 bg-zinc-950 dark:border-zinc-800">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              className="h-full w-full object-cover"
+            <div
+              id={SCANNER_ELEMENT_ID}
+              className="h-full w-full [&_video]:h-full [&_video]:w-full [&_video]:object-cover"
             />
             {cameraReady && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="h-24 w-56 rounded-xl border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+                <div className="h-24 w-56 rounded-xl border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]" />
               </div>
             )}
             {!cameraReady && !cameraError && (
@@ -291,21 +270,15 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             )}
           </div>
 
-          {!detectorSupported && !cameraError && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-              Browser ini tidak memiliki API deteksi barcode kamera bawaan (disarankan Chrome Android/Desktop). Anda tetap dapat memindai dengan scanner USB/Bluetooth atau ketik kode di bawah.
-            </div>
-          )}
-
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-              Format: EAN-13, EAN-8, Code-128, UPC, QR
+              Format: EAN-13, EAN-8, Code-128, UPC, QR (HP &amp; Laptop)
             </span>
             {torchSupported && (
               <button
                 type="button"
                 onClick={handleToggleTorch}
-                className="whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                className="whitespace-nowrap shrink-0 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 cursor-pointer"
               >
                 {torchOn ? 'Matikan Senter' : 'Nyalakan Senter'}
               </button>
@@ -331,7 +304,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               />
               <button
                 type="submit"
-                className="whitespace-nowrap shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                className="whitespace-nowrap shrink-0 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
               >
                 Gunakan
               </button>

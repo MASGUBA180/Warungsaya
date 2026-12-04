@@ -54,6 +54,7 @@ export function FinanceTab({
   const [payingKasbonId, setPayingKasbonId] = useState<string | null>(null);
   const [payingKasbonSavingId, setPayingKasbonSavingId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
+  const [kasbonPayMethod, setKasbonPayMethod] = useState<'TUNAI' | 'QRIS' | 'TRANSFER'>('TUNAI');
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
   const [financeActionError, setFinanceActionError] = useState('');
   const [supplierPayMethods, setSupplierPayMethods] = useState<
@@ -322,7 +323,10 @@ export function FinanceTab({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify({amount: Math.min(nominal, remaining)}),
+        body: JSON.stringify({
+          amount: Math.min(nominal, remaining),
+          paymentMethod: kasbonPayMethod,
+        }),
       });
       if (!res.ok) {
         setFinanceActionError(res.data.error || 'Gagal mencatat pelunasan kasbon.');
@@ -330,6 +334,7 @@ export function FinanceTab({
       }
       setPayingKasbonId(null);
       setPayAmount('');
+      setKasbonPayMethod('TUNAI');
       await onRefresh();
     } catch {
       setFinanceActionError('Gagal menghubungi server saat mencatat pembayaran kasbon.');
@@ -1004,7 +1009,7 @@ export function FinanceTab({
                               </a>
                             )}
                             {payingKasbonId === k.id ? (
-                              <div className="inline-flex items-center gap-1.5">
+                              <div className="inline-flex flex-wrap items-center gap-1.5">
                                 <input
                                   type="number"
                                   min={1}
@@ -1014,6 +1019,18 @@ export function FinanceTab({
                                   placeholder={String(remaining)}
                                   className="w-24 px-2 py-1 text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
                                 />
+                                <select
+                                  aria-label="Metode bayar kasbon"
+                                  value={kasbonPayMethod}
+                                  onChange={(e) =>
+                                    setKasbonPayMethod(e.target.value as 'TUNAI' | 'QRIS' | 'TRANSFER')
+                                  }
+                                  className="px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                                >
+                                  <option value="TUNAI">Tunai</option>
+                                  <option value="QRIS">QRIS</option>
+                                  <option value="TRANSFER">Transfer</option>
+                                </select>
                                 <button
                                   type="button"
                                   disabled={payingKasbonSavingId === k.id}
@@ -1037,6 +1054,7 @@ export function FinanceTab({
                                 onClick={() => {
                                   setPayingKasbonId(k.id);
                                   setPayAmount(String(remaining));
+                                  setKasbonPayMethod('TUNAI');
                                 }}
                                 className="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                               >

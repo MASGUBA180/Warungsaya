@@ -70,7 +70,7 @@ export function buildOrderQrisInfo(params: {
   nowIso?: string;
 }): QrisPaymentInfo {
   const now = params.nowIso ? new Date(params.nowIso) : new Date();
-  const expiresAt = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
+  const expiresAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
   const merchantName = (params.merchantName || 'TOKO DIMAS JAYA').trim();
   const nmid = (params.nmid || 'ID1020260000188').trim();
   const reference = `QR-${params.orderNumber}-${now.getTime().toString().slice(-4)}`;
