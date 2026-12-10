@@ -345,128 +345,150 @@ export function WarehouseTab({
     e.preventDefault();
     if (!editProductTarget) return;
     setActionError('');
-    const parsedPricePerKg = Number(editProdPricePerKg || 0);
-    const res = await apiFetch<{error?: string}>(`/api/ops/products/${editProductTarget.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({
-        name: editProdName.trim(),
-        category: editProdCategory,
-        description: editProdDesc.trim(),
-        image: editProdImage || undefined,
-        sellByWeight: editProdSellByWeight,
-        pricePerKg:
-          editProdSellByWeight && parsedPricePerKg >= 500 ? Math.round(parsedPricePerKg) : undefined,
-      }),
-    });
-    if (!res.ok) {
-      setActionError(res.data.error || 'Gagal mengubah info produk.');
-      return;
-    }
-    setEditProductTarget(null);
-    setEditProdImage('');
-    await onRefresh();
-  };
-
-  const handleSaveEditVariant = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editVariantTarget) return;
-    setActionError('');
-    const res = await apiFetch<{error?: string}>(
-      `/api/ops/products/${editVariantTarget.product.id}/variant/${editVariantTarget.variant.id}`,
-      {
+    try {
+      const parsedPricePerKg = Number(editProdPricePerKg || 0);
+      const res = await apiFetch<{error?: string}>(`/api/ops/products/${editProductTarget.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          label: editVarLabel.trim(),
-          sku: editVarSku.trim(),
-          costPrice: Number(editVarCost || 0),
-          price: Number(editVarPrice || 0),
-          minStock: Number(editVarMinStock || 0),
-          expiryDate: editVarExpiry.trim(),
+          name: editProdName.trim(),
+          category: editProdCategory,
+          description: editProdDesc.trim(),
+          image: editProdImage || undefined,
+          sellByWeight: editProdSellByWeight,
+          pricePerKg:
+            editProdSellByWeight && parsedPricePerKg >= 500
+              ? Math.round(parsedPricePerKg)
+              : undefined,
         }),
+      });
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal mengubah info produk.');
+        return;
       }
-    );
-    if (!res.ok) {
-      setActionError(res.data.error || 'Gagal memperbarui harga/kemasan varian.');
-      return;
+      setEditProductTarget(null);
+      setEditProdImage('');
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menyimpan perubahan produk.');
     }
-    setEditVariantTarget(null);
-    await onRefresh();
+  };
+
+  const handleSaveEditVariant = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editVariantTarget) return;
+    setActionError('');
+    try {
+      const res = await apiFetch<{error?: string}>(
+        `/api/ops/products/${editVariantTarget.product.id}/variant/${editVariantTarget.variant.id}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            label: editVarLabel.trim(),
+            sku: editVarSku.trim(),
+            costPrice: Number(editVarCost || 0),
+            price: Number(editVarPrice || 0),
+            minStock: Number(editVarMinStock || 0),
+            expiryDate: editVarExpiry.trim(),
+          }),
+        }
+      );
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal memperbarui harga/kemasan varian.');
+        return;
+      }
+      setEditVariantTarget(null);
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat memperbarui varian.');
+    }
   };
 
   const handleSaveNewVariant = async (e: FormEvent) => {
     e.preventDefault();
     if (!addVariantTarget) return;
     setActionError('');
-    const res = await apiFetch<{error?: string}>(
-      `/api/ops/products/${addVariantTarget.id}/variants`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({
-          label: addVarLabel.trim(),
-          sku: addVarSku.trim() || undefined,
-          costPrice: Number(addVarCost || 0),
-          price: Number(addVarPrice || 0),
-          stock: Number(addVarStock || 0),
-          minStock: Number(addVarMinStock || 4),
-          expiryDate: addVarExpiry.trim() || undefined,
-        }),
+    try {
+      const res = await apiFetch<{error?: string}>(
+        `/api/ops/products/${addVariantTarget.id}/variants`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            label: addVarLabel.trim(),
+            sku: addVarSku.trim() || undefined,
+            costPrice: Number(addVarCost || 0),
+            price: Number(addVarPrice || 0),
+            stock: Number(addVarStock || 0),
+            minStock: Number(addVarMinStock || 4),
+            expiryDate: addVarExpiry.trim() || undefined,
+          }),
+        }
+      );
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal menambah kemasan baru.');
+        return;
       }
-    );
-    if (!res.ok) {
-      setActionError(res.data.error || 'Gagal menambah kemasan baru.');
-      return;
+      setAddVariantTarget(null);
+      setAddVarLabel('');
+      setAddVarSku('');
+      setAddVarCost('');
+      setAddVarPrice('');
+      setAddVarStock('');
+      setAddVarExpiry('');
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menambah kemasan baru.');
     }
-    setAddVariantTarget(null);
-    setAddVarLabel('');
-    setAddVarSku('');
-    setAddVarCost('');
-    setAddVarPrice('');
-    setAddVarStock('');
-    setAddVarExpiry('');
-    await onRefresh();
   };
 
   const handleDeleteVariant = async (productId: string, variantId: string) => {
     setActionError('');
-    const res = await apiFetch<{error?: string}>(
-      `/api/ops/products/${productId}/variant/${variantId}`,
-      {
-        method: 'DELETE',
-        headers: {Authorization: `Bearer ${authToken}`},
+    try {
+      const res = await apiFetch<{error?: string}>(
+        `/api/ops/products/${productId}/variant/${variantId}`,
+        {
+          method: 'DELETE',
+          headers: {Authorization: `Bearer ${authToken}`},
+        }
+      );
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal menghapus varian kemasan.');
+        return;
       }
-    );
-    if (!res.ok) {
-      setActionError(res.data.error || 'Gagal menghapus varian kemasan.');
-      return;
+      setConfirmDeleteVariantKey(null);
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menghapus varian.');
     }
-    setConfirmDeleteVariantKey(null);
-    await onRefresh();
   };
 
   const handleDeleteProduct = async (productId: string) => {
     setActionError('');
-    const res = await apiFetch<{error?: string}>(`/api/ops/products/${productId}`, {
-      method: 'DELETE',
-      headers: {Authorization: `Bearer ${authToken}`},
-    });
-    if (!res.ok) {
-      setActionError(res.data.error || 'Gagal menghapus produk.');
-      return;
+    try {
+      const res = await apiFetch<{error?: string}>(`/api/ops/products/${productId}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${authToken}`},
+      });
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal menghapus produk.');
+        return;
+      }
+      setConfirmDeleteId(null);
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menghapus produk.');
     }
-    setConfirmDeleteId(null);
-    await onRefresh();
   };
 
   const handleSubmitStock = async (e: FormEvent) => {
@@ -498,6 +520,8 @@ export function WarehouseTab({
       setStockQty('');
       setStockNote('');
       await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menyimpan perubahan stok.');
     } finally {
       setSavingStock(false);
     }
@@ -571,8 +595,9 @@ export function WarehouseTab({
 
   const handleMarkOrderPrepared = async (orderId: string) => {
     setPackingId(orderId);
+    setActionError('');
     try {
-      const res = await apiFetch(`/api/ops/orders/${orderId}/status`, {
+      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/status`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -582,7 +607,11 @@ export function WarehouseTab({
       });
       if (res.ok) {
         await onRefresh();
+      } else {
+        setActionError(res.data.error || 'Gagal menandai pesanan siap antar/ambil.');
       }
+    } catch {
+      setActionError('Gagal menghubungi server saat memproses antrean gudang.');
     } finally {
       setPackingId(null);
     }

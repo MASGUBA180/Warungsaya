@@ -8,7 +8,10 @@ import type {
   PaymentStatus,
   Product,
   ProductCategory,
+  StorefrontContentConfig,
   StoreGalleryItem,
+  StoreHighlightItem,
+  StoreOrderStepItem,
   StoreSettings,
 } from '../types/store';
 
@@ -82,6 +85,79 @@ export const DEFAULT_STORE_GALLERY: StoreGalleryItem[] = [
   },
 ];
 
+export const DEFAULT_STORE_HIGHLIGHTS_LIST: StoreHighlightItem[] = [
+  {
+    id: 'hl-1',
+    title: 'Sayur, Lauk & Sembako Segar',
+    detail: 'Lengkap dari beras, telur, sayuran pagi, tahu tempe, hingga bumbu masak harian.',
+  },
+  {
+    id: 'hl-2',
+    title: 'Selengkap Minimarket Modern',
+    detail: 'Tersedia snack, roti, susu & popok bayi, perawatan diri, gas LPG 3 kg, dan P3K.',
+  },
+  {
+    id: 'hl-3',
+    title: 'Antar Cepat & COD / QRIS',
+    detail: 'Pengantaran warga sekitar atau ambil sendiri langsung di warung tanpa antre.',
+  },
+  {
+    id: 'hl-4',
+    title: 'Akun Warga & Garansi Retur',
+    detail: 'Riwayat belanja tersimpan rapi lengkap dengan layanan komplain dan retur.',
+  },
+];
+
+export const DEFAULT_ORDER_STEPS_LIST: StoreOrderStepItem[] = [
+  {
+    id: 'step-1',
+    title: 'Pilih Barang di Katalog',
+    text: 'Masukkan beras, minyak, telur, galon, atau keperluan rumah tangga ke keranjang belanja.',
+  },
+  {
+    id: 'step-2',
+    title: 'Isi Alamat atau Patokan Rumah',
+    text: 'Pilih antar langsung ke rumah, sesuaikan pin peta, atau ambil sendiri langsung di toko.',
+  },
+  {
+    id: 'step-3',
+    title: 'Bayar COD / QRIS Saat Barang Tiba',
+    text: 'Pantau kode pesanan Anda lewat menu Lacak Pesanan lalu bayar tunai di tempat atau QRIS.',
+  },
+];
+
+export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
+  heroKicker: 'Gang Makam · Gunung Batin Udik · Lampung Tengah',
+  heroTitle: 'Belanja Sembako & Kebutuhan Harian Dekat Rumah',
+  heroDescription:
+    'Toko Dimas Jaya melayani warga sekitar setiap hari. Tersedia sayur segar, lauk harian, beras & sembako lengkap, susu & popok bayi, perawatan diri, hingga gas LPG dan galon siap antar ke rumah.',
+  heroSearchPlaceholder: 'Cari beras, sayur segar, gas LPG, susu...',
+  heroPrimaryCta: 'Lihat Katalog Lengkap',
+  heroSecondaryCta: 'Lokasi & Jam Buka',
+  heroPhotoLabel: '',
+  showQuickCategories: true,
+  quickCategoriesTitle: 'Pilih Kebutuhan Cepat',
+  quickCategoriesSubtitle:
+    'Ketuk salah satu rak kategori untuk langsung melihat stok dan harga.',
+  showHighlights: true,
+  highlights: DEFAULT_STORE_HIGHLIGHTS_LIST.map((h) => ({...h})),
+  catalogBadge: 'Katalog Toko · Stok & Harga Real-Time',
+  catalogTitle: 'Daftar Kebutuhan Pokok, Sayur Segar & Minimarket',
+  catalogSearchPlaceholder: 'Cari beras, sayur, susu, gas LPG, obat...',
+  locationBadge: 'Lokasi Fisik & Area Layanan',
+  locationTitle: '',
+  showOrderGuide: true,
+  orderGuideBadge: 'Panduan Belanja Praktis',
+  orderGuideTitle: 'Cara Pesan & Lacak Pengiriman',
+  orderGuideSteps: DEFAULT_ORDER_STEPS_LIST.map((s) => ({...s})),
+  showGallery: true,
+  galleryBadge: 'Kelengkapan Rak & Etalase Toko',
+  galleryTitle: 'Foto Suasana & Kelengkapan Stok Toko',
+  footerServiceNote: 'Melayani warga Gunung Batin Udik, Lampung Tengah.',
+  footerPaymentNote: 'Pembayaran Tunai, COD Antar Lokal & QRIS Dinamis',
+  addressPlaceholder: 'Contoh: Gang Makam RT 02, rumah pagar hijau',
+};
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   name: 'Toko Dimas Jaya',
   tagline: 'Warung & Minimarket Harian Lengkap',
@@ -98,9 +174,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   mapsUrl:
     'https://www.google.com/maps/search/?api=1&query=Gunung+Batin+Udik+Terusan+Nunyai+Lampung+Tengah',
   storeUrl: '',
+  logoImage: '',
   heroImage: DEFAULT_STORE_HERO_IMAGE,
   galleryImages: DEFAULT_STORE_GALLERY,
-  whatsappNumber: '6281279008899',
+  whatsappNumber: '6285769535733',
+  email: 'pratamathomas929@gmail.com',
   qrisMerchantName: 'TOKO DIMAS JAYA',
   qrisNmid: 'ID1020260000188',
   promoBanner: {
@@ -112,6 +190,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     ctaLabel: 'Lihat Sayur & Sembako',
     targetCategory: 'Sayur & Buah',
   },
+  storefrontContent: DEFAULT_STOREFRONT_CONTENT,
 };
 
 export const STORE_CATEGORIES: ProductCategory[] = [
@@ -1586,4 +1665,179 @@ export function migrateCatalogProductsToSeed(
 
   return [...customProducts, ...migratedSeeded];
 }
+
+function cleanText(val: unknown, fallback: string, maxLen: number, allowEmpty = false): string {
+  if (val === undefined || val === null) return fallback;
+  const trimmed = String(val).trim().slice(0, maxLen);
+  if (!trimmed && !allowEmpty) return fallback;
+  return trimmed;
+}
+
+export function resolveStorefrontContent(
+  raw?: Partial<StorefrontContentConfig> | null
+): StorefrontContentConfig {
+  const base = DEFAULT_STOREFRONT_CONTENT;
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...base,
+      highlights: base.highlights.map((h) => ({...h})),
+      orderGuideSteps: base.orderGuideSteps.map((s) => ({...s})),
+    };
+  }
+  return {
+    heroKicker: cleanText(raw.heroKicker, base.heroKicker, 140),
+    heroTitle: cleanText(raw.heroTitle, base.heroTitle, 140),
+    heroDescription: cleanText(raw.heroDescription, base.heroDescription, 420),
+    heroSearchPlaceholder: cleanText(raw.heroSearchPlaceholder, base.heroSearchPlaceholder, 100),
+    heroPrimaryCta: cleanText(raw.heroPrimaryCta, base.heroPrimaryCta, 50),
+    heroSecondaryCta: cleanText(raw.heroSecondaryCta, base.heroSecondaryCta, 50),
+    heroPhotoLabel: cleanText(raw.heroPhotoLabel, base.heroPhotoLabel || '', 140, true),
+    showQuickCategories:
+      raw.showQuickCategories === undefined ? base.showQuickCategories : Boolean(raw.showQuickCategories),
+    quickCategoriesTitle: cleanText(raw.quickCategoriesTitle, base.quickCategoriesTitle, 80),
+    quickCategoriesSubtitle: cleanText(raw.quickCategoriesSubtitle, base.quickCategoriesSubtitle, 180),
+    showHighlights:
+      raw.showHighlights === undefined ? base.showHighlights : Boolean(raw.showHighlights),
+    highlights: Array.isArray(raw.highlights)
+      ? raw.highlights
+          .slice(0, 8)
+          .filter((h): h is StoreHighlightItem => Boolean(h && typeof h === 'object'))
+          .map((h, idx) => ({
+            id:
+              String(h.id || '')
+                .trim()
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .slice(0, 40) || `hl-${idx + 1}`,
+            title: cleanText(h.title, `Keunggulan ${idx + 1}`, 80),
+            detail: cleanText(h.detail, '', 220, true),
+          }))
+      : base.highlights.map((h) => ({...h})),
+    catalogBadge: cleanText(raw.catalogBadge, base.catalogBadge, 100),
+    catalogTitle: cleanText(raw.catalogTitle, base.catalogTitle, 140),
+    catalogSearchPlaceholder: cleanText(
+      raw.catalogSearchPlaceholder,
+      base.catalogSearchPlaceholder,
+      100
+    ),
+    locationBadge: cleanText(raw.locationBadge, base.locationBadge, 100),
+    locationTitle: cleanText(raw.locationTitle, base.locationTitle, 120, true),
+    showOrderGuide:
+      raw.showOrderGuide === undefined ? base.showOrderGuide : Boolean(raw.showOrderGuide),
+    orderGuideBadge: cleanText(raw.orderGuideBadge, base.orderGuideBadge, 100),
+    orderGuideTitle: cleanText(raw.orderGuideTitle, base.orderGuideTitle, 120),
+    orderGuideSteps: Array.isArray(raw.orderGuideSteps)
+      ? raw.orderGuideSteps
+          .slice(0, 8)
+          .filter((s): s is StoreOrderStepItem => Boolean(s && typeof s === 'object'))
+          .map((s, idx) => ({
+            id:
+              String(s.id || '')
+                .trim()
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .slice(0, 40) || `step-${idx + 1}`,
+            title: cleanText(s.title, `Langkah ${idx + 1}`, 80),
+            text: cleanText(s.text, '', 240, true),
+          }))
+      : base.orderGuideSteps.map((s) => ({...s})),
+    showGallery: raw.showGallery === undefined ? base.showGallery : Boolean(raw.showGallery),
+    galleryBadge: cleanText(raw.galleryBadge, base.galleryBadge, 100),
+    galleryTitle: cleanText(raw.galleryTitle, base.galleryTitle, 140),
+    footerServiceNote: cleanText(raw.footerServiceNote, base.footerServiceNote, 160),
+    footerPaymentNote: cleanText(raw.footerPaymentNote, base.footerPaymentNote, 160),
+    addressPlaceholder: cleanText(raw.addressPlaceholder, base.addressPlaceholder, 140),
+  };
+}
+
+export function sanitizeStorefrontContent(
+  incoming: unknown,
+  existing?: StorefrontContentConfig | null
+): StorefrontContentConfig {
+  const current = resolveStorefrontContent(existing);
+  if (!incoming || typeof incoming !== 'object') {
+    return current;
+  }
+  const raw = incoming as Record<string, unknown>;
+
+  const nextHighlights = Array.isArray(raw.highlights)
+    ? raw.highlights
+        .slice(0, 8)
+        .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === 'object'))
+        .map((h, idx) => ({
+          id:
+            String(h.id || '')
+              .trim()
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 40) || `hl-${idx + 1}`,
+          title: String(h.title || '').trim().slice(0, 80),
+          detail: String(h.detail || '').trim().slice(0, 220),
+        }))
+        .filter((h) => h.title.length > 0)
+    : current.highlights;
+
+  const nextOrderSteps = Array.isArray(raw.orderGuideSteps)
+    ? raw.orderGuideSteps
+        .slice(0, 8)
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .map((s, idx) => ({
+          id:
+            String(s.id || '')
+              .trim()
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 40) || `step-${idx + 1}`,
+          title: String(s.title || '').trim().slice(0, 80),
+          text: String(s.text || '').trim().slice(0, 240),
+        }))
+        .filter((s) => s.title.length > 0)
+    : current.orderGuideSteps;
+
+  return {
+    heroKicker: cleanText(raw.heroKicker, current.heroKicker, 140),
+    heroTitle: cleanText(raw.heroTitle, current.heroTitle, 140),
+    heroDescription: cleanText(raw.heroDescription, current.heroDescription, 420),
+    heroSearchPlaceholder: cleanText(raw.heroSearchPlaceholder, current.heroSearchPlaceholder, 100),
+    heroPrimaryCta: cleanText(raw.heroPrimaryCta, current.heroPrimaryCta, 50),
+    heroSecondaryCta: cleanText(raw.heroSecondaryCta, current.heroSecondaryCta, 50),
+    heroPhotoLabel:
+      raw.heroPhotoLabel !== undefined
+        ? String(raw.heroPhotoLabel ?? '').trim().slice(0, 140)
+        : current.heroPhotoLabel || '',
+    showQuickCategories:
+      raw.showQuickCategories === undefined
+        ? current.showQuickCategories
+        : Boolean(raw.showQuickCategories),
+    quickCategoriesTitle: cleanText(raw.quickCategoriesTitle, current.quickCategoriesTitle, 80),
+    quickCategoriesSubtitle: cleanText(
+      raw.quickCategoriesSubtitle,
+      current.quickCategoriesSubtitle,
+      180
+    ),
+    showHighlights:
+      raw.showHighlights === undefined ? current.showHighlights : Boolean(raw.showHighlights),
+    highlights: nextHighlights,
+    catalogBadge: cleanText(raw.catalogBadge, current.catalogBadge, 100),
+    catalogTitle: cleanText(raw.catalogTitle, current.catalogTitle, 140),
+    catalogSearchPlaceholder: cleanText(
+      raw.catalogSearchPlaceholder,
+      current.catalogSearchPlaceholder,
+      100
+    ),
+    locationBadge: cleanText(raw.locationBadge, current.locationBadge, 100),
+    locationTitle:
+      raw.locationTitle !== undefined
+        ? String(raw.locationTitle ?? '').trim().slice(0, 120)
+        : current.locationTitle,
+    showOrderGuide:
+      raw.showOrderGuide === undefined ? current.showOrderGuide : Boolean(raw.showOrderGuide),
+    orderGuideBadge: cleanText(raw.orderGuideBadge, current.orderGuideBadge, 100),
+    orderGuideTitle: cleanText(raw.orderGuideTitle, current.orderGuideTitle, 120),
+    orderGuideSteps: nextOrderSteps,
+    showGallery: raw.showGallery === undefined ? current.showGallery : Boolean(raw.showGallery),
+    galleryBadge: cleanText(raw.galleryBadge, current.galleryBadge, 100),
+    galleryTitle: cleanText(raw.galleryTitle, current.galleryTitle, 140),
+    footerServiceNote: cleanText(raw.footerServiceNote, current.footerServiceNote, 160),
+    footerPaymentNote: cleanText(raw.footerPaymentNote, current.footerPaymentNote, 160),
+    addressPlaceholder: cleanText(raw.addressPlaceholder, current.addressPlaceholder, 140),
+  };
+}
+
 

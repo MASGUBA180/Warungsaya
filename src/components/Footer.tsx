@@ -1,15 +1,19 @@
 import {
   Clock,
   Home,
+  Mail,
   MapPin,
   MapPinned,
   MessageCircle,
+  Phone,
   ShieldCheck,
   ShoppingBasket,
   Store,
   Truck,
   User,
 } from 'lucide-react';
+import {normalizePhoneDigits} from '../lib/qrisHelpers';
+import {resolveStorefrontContent} from '../lib/storeData';
 import type {StoreSection, StoreSettings} from '../types/store';
 
 interface FooterProps {
@@ -31,12 +35,25 @@ export function Footer({
   onOpenAccount,
   onOpenPortal,
 }: FooterProps) {
+  const displayPhone =
+    normalizePhoneDigits(settings.whatsappNumber || '6285769535733') || '085769535733';
+  const storeEmail = (settings.email || 'pratamathomas929@gmail.com').trim();
+  const content = resolveStorefrontContent(settings.storefrontContent);
+
   return (
     <footer className="bg-white dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 transition-colors">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-2">
-            <Store className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+            {settings.logoImage ? (
+              <img
+                src={settings.logoImage}
+                alt={`Logo ${settings.name}`}
+                className="w-6 h-6 rounded-md object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+              />
+            ) : (
+              <Store className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+            )}
             <p className="font-display text-lg font-bold text-zinc-900 dark:text-zinc-100">
               {settings.name}
             </p>
@@ -51,6 +68,24 @@ export function Footer({
               {settings.daysOpen} · {settings.hours}
             </span>
           </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+            <a
+              href={`tel:${displayPhone}`}
+              className="inline-flex items-center gap-1.5 hover:text-[#14532D] dark:hover:text-emerald-400 transition-colors font-mono"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>{displayPhone}</span>
+            </a>
+            {storeEmail && (
+              <a
+                href={`mailto:${storeEmail}`}
+                className="inline-flex items-center gap-1.5 hover:text-[#14532D] dark:hover:text-emerald-400 transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>{storeEmail}</span>
+              </a>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-zinc-600 dark:text-zinc-300">
@@ -130,8 +165,8 @@ export function Footer({
 
       <div className="border-t border-zinc-100 dark:border-zinc-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-          <span>© 2026 {settings.name}. Melayani warga Gunung Batin Udik, Lampung Tengah.</span>
-          <span>Pembayaran Tunai, COD Antar Lokal &amp; QRIS Dinamis</span>
+          <span>© {new Date().getFullYear()} {settings.name}. {content.footerServiceNote}</span>
+          <span>{content.footerPaymentNote}</span>
         </div>
       </div>
     </footer>

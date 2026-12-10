@@ -24,7 +24,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
 import {
@@ -100,7 +100,7 @@ const TAB_CONFIG: {
     label: 'Komplain & Retur',
     roles: ['PEMILIK', 'DIREKTUR', 'KASIR', 'GUDANG'],
   },
-  {id: 'admin', label: 'Staf & Pengaturan', roles: ['PEMILIK', 'DIREKTUR']},
+  {id: 'admin', label: 'Etalase, Staf & Pengaturan', roles: ['PEMILIK', 'DIREKTUR']},
 ];
 
 const TAB_ICONS: Record<OpsTab, typeof LayoutDashboard> = {
@@ -144,6 +144,8 @@ export function StaffPortal({
   // Staff session kept strictly in JS memory via lifted App state
   const authToken = staffToken;
   const user = staffUser;
+  const userRef = useRef(user);
+  userRef.current = user;
   const [authStatus, setAuthStatus] = useState<{
     ownerClaimed: boolean;
     envPasscodeActive: boolean;
@@ -262,7 +264,16 @@ export function StaffPortal({
           return;
         }
         const data = res.data;
-        onStaffAuthChange(token, data.user);
+        const prevUser = userRef.current;
+        if (
+          !prevUser ||
+          prevUser.id !== data.user.id ||
+          prevUser.role !== data.user.role ||
+          prevUser.displayName !== data.user.displayName ||
+          prevUser.username !== data.user.username
+        ) {
+          onStaffAuthChange(token, data.user);
+        }
         setActiveTab((prev) => {
           const allowed = TAB_CONFIG.filter((t) => t.roles.includes(data.user.role));
           return allowed.some((t) => t.id === prev) ? prev : allowed[0]?.id || 'kasir';
@@ -722,12 +733,20 @@ export function StaffPortal({
       <aside className="hidden lg:flex lg:w-64 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 flex-col justify-between shrink-0 print:hidden">
         <div>
           <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-              <Store className="w-4 h-4" aria-hidden="true" />
-            </span>
+            {settings?.logoImage ? (
+              <img
+                src={settings.logoImage}
+                alt={`Logo ${settings.name}`}
+                className="w-8 h-8 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+              />
+            ) : (
+              <span className="w-8 h-8 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
             <div className="min-w-0">
               <p className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                Toko Dimas Jaya
+                {settings?.name || 'Toko Dimas Jaya'}
               </p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">Portal Operasional</p>
             </div>
@@ -847,7 +866,7 @@ export function StaffPortal({
                   </span>
                   <div className="min-w-0">
                     <p className="font-display text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                      Toko Dimas Jaya
+                      {settings?.name || 'Toko Dimas Jaya'}
                     </p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                       Portal Operasional
@@ -1226,6 +1245,7 @@ export function StaffPortal({
                   role={user.role}
                   products={products}
                   supplierDeliveries={supplierDeliveries}
+                  storeName={settings?.name}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                 />
@@ -1249,6 +1269,7 @@ export function StaffPortal({
                   ledger={ledger}
                   kasbon={kasbon}
                   supplierDeliveries={supplierDeliveries}
+                  storeName={settings?.name}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                 />
@@ -1260,6 +1281,7 @@ export function StaffPortal({
                   complaints={complaints}
                   products={products}
                   orders={orders}
+                  storeName={settings?.name}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}
                 />
@@ -1326,8 +1348,11 @@ export function StaffPortal({
                     o.status !== 'DIBATALKAN' &&
                     (o.handledBy || '').trim().toLowerCase() === nameLower
                 );
-                const handledOmzet = handledOrders.reduce((s, o) => s + o.total, 0);
-                const handledProfit = handledOrders.reduce((sum, ord) => {
+                const completedHandledOrders = handledOrders.filter(
+                  (o) => o.status === 'SELESAI'
+                );
+                const handledOmzet = completedHandledOrders.reduce((s, o) => s + o.total, 0);
+                const handledProfit = completedHandledOrders.reduce((sum, ord) => {
                   const hpp = ord.items.reduce(
                     (iSum, item) =>
                       iSum +

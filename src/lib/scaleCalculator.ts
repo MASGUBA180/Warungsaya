@@ -431,6 +431,13 @@ export function calculatePriceFromGrams(params: {
     settings.roundingStep,
     settings.roundingDirection
   );
+  if (finalSubtotal <= 0) {
+    return {
+      ...invalidBase,
+      netGrams,
+      error: 'Berat terlalu kecil (hasil perhitungan Rp 0). Naikkan berat timbangan.',
+    };
+  }
   const summary = formatGramsSummary(netGrams, settings.ponGrams);
 
   return {
@@ -517,12 +524,21 @@ export function calculateGramsFromNominal(params: {
     settings.roundingDirection
   );
 
-  // FR-6 invariant: total must never exceed customer's requested nominal
+  // FR-6 invariant: total must never exceed customer's requested nominal and must stay > 0
   if (finalSubtotal > nominalRupiah) {
     finalSubtotal = applyPriceRounding(rawSubtotal, settings.roundingStep, 'DOWN');
     if (finalSubtotal > nominalRupiah) {
       finalSubtotal = rawSubtotal;
     }
+  }
+  if (finalSubtotal <= 0) {
+    finalSubtotal = rawSubtotal;
+  }
+  if (finalSubtotal <= 0) {
+    return {
+      ...invalidBase,
+      error: 'Uang terlalu kecil untuk barang ini.',
+    };
   }
 
   const summary = formatGramsSummary(netGrams, settings.ponGrams);

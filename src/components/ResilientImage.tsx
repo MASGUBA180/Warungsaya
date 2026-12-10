@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Package} from 'lucide-react';
 
 interface ResilientImageProps {
@@ -16,7 +16,11 @@ export function ResilientImage({
 }: ResilientImageProps) {
   const [hasError, setHasError] = useState(false);
 
-  if (hasError) {
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
+  if (!src || hasError) {
     return (
       <div
         role="img"

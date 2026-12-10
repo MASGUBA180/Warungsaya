@@ -136,6 +136,48 @@ export interface StoreGalleryItem {
   image: string;
 }
 
+export interface StoreHighlightItem {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface StoreOrderStepItem {
+  id: string;
+  title: string;
+  text: string;
+}
+
+export interface StorefrontContentConfig {
+  heroKicker: string;
+  heroTitle: string;
+  heroDescription: string;
+  heroSearchPlaceholder: string;
+  heroPrimaryCta: string;
+  heroSecondaryCta: string;
+  heroPhotoLabel?: string;
+  showQuickCategories: boolean;
+  quickCategoriesTitle: string;
+  quickCategoriesSubtitle: string;
+  showHighlights: boolean;
+  highlights: StoreHighlightItem[];
+  catalogBadge: string;
+  catalogTitle: string;
+  catalogSearchPlaceholder: string;
+  locationBadge: string;
+  locationTitle: string;
+  showOrderGuide: boolean;
+  orderGuideBadge: string;
+  orderGuideTitle: string;
+  orderGuideSteps: StoreOrderStepItem[];
+  showGallery: boolean;
+  galleryBadge: string;
+  galleryTitle: string;
+  footerServiceNote: string;
+  footerPaymentNote: string;
+  addressPlaceholder: string;
+}
+
 export interface StoreSettings {
   name: string;
   tagline: string;
@@ -150,13 +192,16 @@ export interface StoreSettings {
   freeDeliveryMin: number;
   mapsUrl: string;
   storeUrl?: string;
+  logoImage?: string;
   heroImage: string;
   galleryImages?: StoreGalleryItem[];
   storeCoords?: GeoPoint | null;
   whatsappNumber?: string;
+  email?: string;
   qrisMerchantName?: string;
   qrisNmid?: string;
   promoBanner?: PromotionalBannerConfig;
+  storefrontContent?: StorefrontContentConfig;
 }
 
 export interface OrderItem {

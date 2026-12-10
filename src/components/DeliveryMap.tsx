@@ -11,8 +11,8 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import {ExternalLink, MapPin, Navigation, Store, Truck} from 'lucide-react';
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {ExternalLink, MapPin, Navigation, Search, Store, Truck} from 'lucide-react';
+import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {DELIVERY_CHECKPOINT_LABELS} from '../lib/storeData';
 import type {DeliveryTrackingInfo, GeoPoint, OrderStatus} from '../types/store';
 
@@ -31,7 +31,8 @@ export interface DeliveryMapProps {
   tracking?: DeliveryTrackingInfo;
   mapsUrl?: string;
   heightClass?: string;
-  interactivePickTarget?: 'courier' | 'store';
+  interactivePickTarget?: 'courier' | 'store' | 'customer';
+  enablePlaceSearch?: boolean;
   onPickCoords?: (coords: GeoPoint) => void;
 }
 
@@ -70,6 +71,7 @@ function MapsInnerLayer({
   orderStatus,
   tracking,
   interactivePickTarget,
+  enablePlaceSearch,
   onPickCoords,
   onFallbackTriggered,
 }: {
@@ -83,7 +85,8 @@ function MapsInnerLayer({
   courierName?: string;
   orderStatus?: OrderStatus;
   tracking?: DeliveryTrackingInfo;
-  interactivePickTarget?: 'courier' | 'store';
+  interactivePickTarget?: 'courier' | 'store' | 'customer';
+  enablePlaceSearch?: boolean;
   onPickCoords?: (coords: GeoPoint) => void;
   onFallbackTriggered: () => void;
 }) {
@@ -96,6 +99,9 @@ function MapsInnerLayer({
     storeCoords ?? null
   );
   const [routeDistanceText, setRouteDistanceText] = useState<string>('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [searchingPlace, setSearchingPlace] = useState(false);
+  const [placeSearchError, setPlaceSearchError] = useState('');
   const [selectedMarker, setSelectedMarker] = useState<
     'store' | 'courier' | 'customer' | null
   >(null);
@@ -104,6 +110,8 @@ function MapsInnerLayer({
   const [courierMarkerRef, courierMarker] = useAdvancedMarkerRef();
   const [customerMarkerRef, customerMarker] = useAdvancedMarkerRef();
   const polylineRef = useRef<google.maps.Polyline | null>(null);
+  const hasInitialCenterRef = useRef(false);
+  const lastDirectPickKeyRef = useRef('');
 
   useEffect(() => {
     if (
@@ -155,9 +163,33 @@ function MapsInnerLayer({
   const effectiveCourier = tracking?.courierCoords ?? null;
   const effectiveCustomer = customerCoords ?? null;
 
-  // Adjust map bounds to fit active pins
+  // Adjust map bounds or gently pan when picking customer/store location
   useEffect(() => {
     if (!map) return;
+    if (interactivePickTarget === 'customer' || interactivePickTarget === 'store') {
+      const target =
+        interactivePickTarget === 'customer' ? effectiveCustomer : effectiveStore;
+      if (target) {
+        const key = `${target.lat.toFixed(6)},${target.lng.toFixed(6)}`;
+        if (lastDirectPickKeyRef.current === key) {
+          lastDirectPickKeyRef.current = '';
+          return;
+        }
+        map.panTo(target);
+        if (!hasInitialCenterRef.current || (map.getZoom() ?? 0) < 17) {
+          map.setZoom(17);
+        }
+        hasInitialCenterRef.current = true;
+        return;
+      }
+      if (!hasInitialCenterRef.current && effectiveStore) {
+        map.setCenter(effectiveStore);
+        map.setZoom(16);
+        hasInitialCenterRef.current = true;
+      }
+      return;
+    }
+
     const points = [effectiveStore, effectiveCourier, effectiveCustomer].filter(
       (p): p is GeoPoint => Boolean(p)
     );
@@ -169,7 +201,49 @@ function MapsInnerLayer({
       points.forEach((pt) => bounds.extend(pt));
       map.fitBounds(bounds, 56);
     }
-  }, [map, effectiveStore, effectiveCourier, effectiveCustomer]);
+  }, [map, interactivePickTarget, effectiveStore, effectiveCourier, effectiveCustomer]);
+
+  const handleSearchPlace = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const q = placeQuery.trim();
+    if (!q || !placesLib) return;
+    setSearchingPlace(true);
+    setPlaceSearchError('');
+    try {
+      const res = await placesLib.Place.searchByText({
+        textQuery: q.toLowerCase().includes('lampung')
+          ? q
+          : `${q}, Gunung Batin Udik, Lampung Tengah, Indonesia`,
+        fields: ['location', 'displayName', 'formattedAddress'],
+        maxResultCount: 1,
+      });
+      const loc = res.places?.[0]?.location;
+      if (!loc) {
+        setPlaceSearchError('Lokasi tidak ditemukan. Coba klik langsung pada peta.');
+        return;
+      }
+      const nextPt: GeoPoint = {
+        lat: Number(loc.lat().toFixed(6)),
+        lng: Number(loc.lng().toFixed(6)),
+      };
+      if (map) {
+        map.panTo(nextPt);
+        map.setZoom(17);
+      }
+      if (onPickCoords && (interactivePickTarget === 'customer' || interactivePickTarget === 'store')) {
+        onPickCoords(nextPt);
+      }
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : String(err);
+      if (errText.includes('RESOURCE_EXHAUSTED') || errText.includes('429')) {
+        onFallbackTriggered();
+        return;
+      }
+      setPlaceSearchError('Pencarian alamat belum berhasil. Silakan klik titik langsung di peta.');
+    } finally {
+      setSearchingPlace(false);
+    }
+  };
 
   // Render route polyline using Routes API (with straight polyline fallback for rural alleys)
   useEffect(() => {
@@ -270,23 +344,62 @@ function MapsInnerLayer({
 
   return (
     <div className="relative w-full h-full">
+      {enablePlaceSearch && interactivePickTarget === 'customer' && (
+        <div className="absolute top-2.5 left-2.5 right-2.5 sm:right-auto sm:w-72 z-10 space-y-1">
+          <div className="flex items-center gap-1 bg-white/95 dark:bg-zinc-900/95 border border-zinc-300 dark:border-zinc-700 rounded-lg shadow-sm px-2 py-1">
+            <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              value={placeQuery}
+              onChange={(e) => {
+                setPlaceQuery(e.target.value);
+                setPlaceSearchError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSearchPlace();
+                }
+              }}
+              placeholder="Cari patokan / gang sekitar..."
+              className="flex-1 min-w-0 bg-transparent text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={searchingPlace || !placeQuery.trim()}
+              onClick={() => handleSearchPlace()}
+              className="px-2 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              {searchingPlace ? '...' : 'Cari'}
+            </button>
+          </div>
+          {placeSearchError && (
+            <p className="text-[10px] bg-white/95 dark:bg-zinc-900/95 text-red-700 dark:text-red-300 px-2 py-1 rounded border border-red-200 dark:border-red-800 shadow-sm">
+              {placeSearchError}
+            </p>
+          )}
+        </div>
+      )}
+
       <GoogleMap
         id={mapInstanceId}
         mapId="DEMO_MAP_ID"
         defaultCenter={initialCenter}
-        defaultZoom={15}
+        defaultZoom={16}
         gestureHandling="greedy"
         disableDefaultUI={false}
         streetViewControl={false}
-        mapTypeControl={false}
+        mapTypeControl={interactivePickTarget === 'customer'}
         internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
         className="w-full h-full"
         onClick={(ev) => {
           if (!interactivePickTarget || !onPickCoords || !ev.detail.latLng) return;
-          onPickCoords({
+          const pt = {
             lat: Number(ev.detail.latLng.lat.toFixed(6)),
             lng: Number(ev.detail.latLng.lng.toFixed(6)),
-          });
+          };
+          lastDirectPickKeyRef.current = `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`;
+          onPickCoords(pt);
         }}
       >
         {effectiveStore && (
@@ -294,6 +407,16 @@ function MapsInnerLayer({
             ref={storeMarkerRef}
             position={effectiveStore}
             title={storeName}
+            draggable={interactivePickTarget === 'store'}
+            onDragEnd={(ev) => {
+              if (interactivePickTarget !== 'store' || !onPickCoords || !ev.latLng) return;
+              const pt = {
+                lat: Number(ev.latLng.lat().toFixed(6)),
+                lng: Number(ev.latLng.lng().toFixed(6)),
+              };
+              lastDirectPickKeyRef.current = `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`;
+              onPickCoords(pt);
+            }}
             onClick={() => setSelectedMarker('store')}
           >
             <Pin background="#14532D" borderColor="#052e16" glyphColor="#ffffff" />
@@ -316,9 +439,24 @@ function MapsInnerLayer({
             ref={customerMarkerRef}
             position={effectiveCustomer}
             title={customerLabel || 'Lokasi Pelanggan'}
+            draggable={interactivePickTarget === 'customer'}
+            onDragEnd={(ev) => {
+              if (interactivePickTarget !== 'customer' || !onPickCoords || !ev.latLng) return;
+              const pt = {
+                lat: Number(ev.latLng.lat().toFixed(6)),
+                lng: Number(ev.latLng.lng().toFixed(6)),
+              };
+              lastDirectPickKeyRef.current = `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`;
+              onPickCoords(pt);
+            }}
             onClick={() => setSelectedMarker('customer')}
           >
-            <Pin background="#1d4ed8" borderColor="#1e3a8a" glyphColor="#ffffff" />
+            <Pin
+              background="#1d4ed8"
+              borderColor="#1e3a8a"
+              glyphColor="#ffffff"
+              scale={interactivePickTarget === 'customer' ? 1.15 : 1}
+            />
           </AdvancedMarker>
         )}
 
@@ -361,7 +499,11 @@ function MapsInnerLayer({
       </GoogleMap>
 
       {routeDistanceText && (
-        <div className="absolute top-2.5 left-2.5 bg-white/95 dark:bg-zinc-900/95 border border-zinc-200 dark:border-zinc-700 rounded-md px-2.5 py-1 text-[11px] font-medium text-zinc-800 dark:text-zinc-100 shadow-sm tabular-price">
+        <div
+          className={`absolute ${
+            enablePlaceSearch && interactivePickTarget === 'customer' ? 'top-14' : 'top-2.5'
+          } left-2.5 bg-white/95 dark:bg-zinc-900/95 border border-zinc-200 dark:border-zinc-700 rounded-md px-2.5 py-1 text-[11px] font-medium text-zinc-800 dark:text-zinc-100 shadow-sm tabular-price`}
+        >
           Jarak rute: {routeDistanceText}
         </div>
       )}
@@ -370,7 +512,11 @@ function MapsInnerLayer({
         <div className="absolute bottom-2.5 left-2.5 right-12 sm:right-auto bg-zinc-900/90 text-white rounded-md px-2.5 py-1.5 text-[11px]">
           {interactivePickTarget === 'courier'
             ? 'Klik titik pada peta untuk memperbarui posisi pin kurir.'
-            : 'Klik titik lokasi toko pada peta untuk menyimpan koordinat Toko Dimas Jaya.'}
+            : interactivePickTarget === 'customer'
+              ? effectiveCustomer
+                ? 'Klik peta atau geser pin biru ke atap rumah Anda agar kurir tepat sasaran.'
+                : 'Klik titik rumah Anda pada Google Maps (pakai mode Satelit untuk melihat atap rumah).'
+              : 'Klik titik lokasi toko pada peta untuk menyimpan koordinat Toko Dimas Jaya.'}
         </div>
       )}
     </div>
@@ -391,6 +537,7 @@ export function DeliveryMap({
   mapsUrl,
   heightClass = 'h-64',
   interactivePickTarget,
+  enablePlaceSearch,
   onPickCoords,
 }: DeliveryMapProps) {
   const [quotaFallback, setQuotaFallback] = useState(false);
@@ -441,6 +588,7 @@ export function DeliveryMap({
               orderStatus={orderStatus}
               tracking={tracking}
               interactivePickTarget={interactivePickTarget}
+              enablePlaceSearch={enablePlaceSearch}
               onPickCoords={onPickCoords}
               onFallbackTriggered={() => setQuotaFallback(true)}
             />
@@ -485,7 +633,7 @@ export function DeliveryMap({
                   {storeName}
                 </p>
                 <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate w-full">
-                  Gang Makam
+                  {storeAddress}
                 </p>
               </div>
 
@@ -549,7 +697,7 @@ export function DeliveryMap({
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#14532D] dark:bg-emerald-500" />
-            <span>Toko Dimas Jaya</span>
+            <span>{storeName}</span>
           </span>
           {(orderStatus || tracking) && (
             <span className="inline-flex items-center gap-1.5">
@@ -557,7 +705,7 @@ export function DeliveryMap({
               <span>Posisi Kurir</span>
             </span>
           )}
-          {customerAddress && (
+          {(customerAddress || customerCoords) && (
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-700 dark:bg-blue-500" />
               <span>Lokasi Pelanggan</span>

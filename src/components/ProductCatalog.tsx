@@ -26,8 +26,8 @@ import {
 import {AnimatePresence, motion} from 'motion/react';
 import {useMemo, useState} from 'react';
 import {calculatePriceFromGrams, formatGramsSummary, formatRupiahInt} from '../lib/scaleCalculator';
-import {formatRupiah, getVariantStockGrams, STORE_CATEGORIES} from '../lib/storeData';
-import type {Product, ProductCategory, ProductVariant} from '../types/store';
+import {formatRupiah, getVariantStockGrams, resolveStorefrontContent, STORE_CATEGORIES} from '../lib/storeData';
+import type {Product, ProductCategory, ProductVariant, StoreSettings} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
 type CatalogSortMode = 'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC' | 'STOCK_DESC';
@@ -65,6 +65,7 @@ interface ProductCatalogProps {
   ) => void;
   cartQuantities?: Record<string, number>;
   onUpdateCartQuantity?: (key: string, delta: number) => void;
+  settings?: StoreSettings;
 }
 
 const CARD_WEIGHT_CHIPS: {grams: number; label: string}[] = [
@@ -86,9 +87,11 @@ export function ProductCatalog({
   onQuickAddWeighed,
   cartQuantities,
   onUpdateCartQuantity,
+  settings,
 }: ProductCatalogProps) {
   const [sortBy, setSortBy] = useState<CatalogSortMode>('DEFAULT');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const content = resolveStorefrontContent(settings?.storefrontContent);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -162,10 +165,10 @@ export function ProductCatalog({
           <div>
             <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
               <ShoppingBasket className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-              <span>Katalog Toko Dimas Jaya · Stok &amp; Harga Real-Time</span>
+              <span>{content.catalogBadge}</span>
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1 [text-wrap:balance]">
-              Daftar Kebutuhan Pokok, Sayur Segar &amp; Minimarket
+              {content.catalogTitle}
             </h2>
           </div>
 
@@ -178,7 +181,7 @@ export function ProductCatalog({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Cari beras, sayur, susu, gas LPG, obat..."
+              placeholder={content.catalogSearchPlaceholder}
               aria-label="Cari produk di katalog"
               className="w-full min-h-[42px] pl-10 pr-9 py-2 text-sm bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
             />

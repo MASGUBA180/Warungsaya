@@ -138,6 +138,15 @@ export function ProductModal({
         error: calc.error || 'Berat tidak valid.',
       };
     }
+    if (calc.netGrams < 10 || calc.finalSubtotal < 100) {
+      return {
+        valid: false,
+        grams: calc.netGrams,
+        weightDisplay: calc.weightDisplay,
+        unitPrice: calc.finalSubtotal,
+        error: 'Berat minimal pembelian online 10 gram (min. Rp 100).',
+      };
+    }
     if (calc.netGrams > remainingGrams) {
       const remSummary = formatGramsSummary(remainingGrams);
       return {

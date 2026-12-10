@@ -6,6 +6,7 @@ import {
   DEFAULT_STORE_SETTINGS,
   INITIAL_PUBLIC_PRODUCTS,
   migrateCatalogProductsToSeed,
+  resolveStorefrontContent,
   SEED_VARIANT_COSTS,
 } from '../src/lib/storeData.ts';
 import type {
@@ -118,6 +119,7 @@ function createInitialDatabase(): TokoDatabase {
       promoBanner: DEFAULT_STORE_SETTINGS.promoBanner
         ? {...DEFAULT_STORE_SETTINGS.promoBanner}
         : undefined,
+      storefrontContent: resolveStorefrontContent(DEFAULT_STORE_SETTINGS.storefrontContent),
     },
     products: buildSeededProducts(),
     orders: [
@@ -340,13 +342,22 @@ export function loadDatabase(): TokoDatabase {
     if (typeof parsed.complaintSeq !== 'number') parsed.complaintSeq = 100;
     if (!parsed.settings.qrisMerchantName) parsed.settings.qrisMerchantName = 'TOKO DIMAS JAYA';
     if (!parsed.settings.qrisNmid) parsed.settings.qrisNmid = 'ID1020260000188';
-    if (!parsed.settings.whatsappNumber) parsed.settings.whatsappNumber = '6281279008899';
+    if (
+      !parsed.settings.whatsappNumber ||
+      parsed.settings.whatsappNumber === '6281279008899'
+    ) {
+      parsed.settings.whatsappNumber = '6285769535733';
+    }
+    if (!parsed.settings.email) {
+      parsed.settings.email = 'pratamathomas929@gmail.com';
+    }
     if (!Array.isArray(parsed.settings.galleryImages) && DEFAULT_STORE_SETTINGS.galleryImages) {
       parsed.settings.galleryImages = DEFAULT_STORE_SETTINGS.galleryImages.map((g) => ({...g}));
     }
     if (!parsed.settings.promoBanner && DEFAULT_STORE_SETTINGS.promoBanner) {
       parsed.settings.promoBanner = {...DEFAULT_STORE_SETTINGS.promoBanner};
     }
+    parsed.settings.storefrontContent = resolveStorefrontContent(parsed.settings.storefrontContent);
 
     if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
       const seededProducts = buildSeededProducts();

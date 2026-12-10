@@ -9,6 +9,7 @@ interface SupplierTabProps {
   role: DivisionRole;
   products: Product[];
   supplierDeliveries: SupplierDelivery[];
+  storeName?: string;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
@@ -24,6 +25,7 @@ export function SupplierTab({
   role,
   products,
   supplierDeliveries,
+  storeName = 'Toko Dimas Jaya',
   authToken,
   onRefresh,
 }: SupplierTabProps) {
@@ -266,6 +268,8 @@ export function SupplierTab({
       } else {
         setTableError(res.data.error || 'Gagal mengonfirmasi penerimaan gudang.');
       }
+    } catch {
+      setTableError('Gagal menghubungi server saat memverifikasi penerimaan gudang.');
     } finally {
       setReceivingId(null);
     }
@@ -300,6 +304,8 @@ export function SupplierTab({
       }
       setEditingDelivery(null);
       await onRefresh();
+    } catch {
+      setTableError('Gagal menghubungi server saat menyimpan perubahan kiriman.');
     } finally {
       setSavingEdit(false);
     }
@@ -446,7 +452,7 @@ export function SupplierTab({
               <PackagePlus className="w-5 h-5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               <div>
                 <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                  Catat Surat Jalan Suplai ke Toko Dimas Jaya
+                  Catat Surat Jalan Suplai ke {storeName}
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
                   Dapat mengirim beberapa barang sekaligus dalam satu surat jalan beserta foto faktur.

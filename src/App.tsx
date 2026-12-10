@@ -216,6 +216,14 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
+    if (settings.name) {
+      document.title = settings.tagline
+        ? `${settings.name} — ${settings.tagline}`
+        : settings.name;
+    }
+  }, [settings.name, settings.tagline]);
+
+  useEffect(() => {
     fetchStoreCatalog();
     try {
       const params = new URLSearchParams(window.location.search);
@@ -620,7 +628,7 @@ function AppContent() {
     () => Object.fromEntries(cartItems.map((item) => [item.key, item.quantity])),
     [cartItems]
   );
-  const storeWaDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6281279008899');
+  const storeWaDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
   const floatingWaHref = `https://wa.me/${storeWaDigits}?text=${encodeURIComponent(
     `Halo ${settings.name}, saya mau pesan kebutuhan harian.`
   )}`;
@@ -657,6 +665,14 @@ function AppContent() {
     </div>
   ) : null;
 
+  const handleStaffAuthChange = useCallback(
+    (nextToken: string | null, nextUser: AuthUser | null) => {
+      setStaffToken(nextToken);
+      setStaffUser(nextUser);
+    },
+    []
+  );
+
   if (viewMode === 'portal') {
     return (
       <>
@@ -664,10 +680,7 @@ function AppContent() {
         <StaffPortal
           staffToken={staffToken}
           staffUser={staffUser}
-          onStaffAuthChange={(nextToken, nextUser) => {
-            setStaffToken(nextToken);
-            setStaffUser(nextUser);
-          }}
+          onStaffAuthChange={handleStaffAuthChange}
           onBackToStorefront={() => {
             setViewMode('storefront');
             fetchStoreCatalog();
@@ -683,6 +696,7 @@ function AppContent() {
       {quotaBanner}
       <Header
         storeName={settings.name}
+        logoImage={settings.logoImage}
         cartCount={totalCartCount}
         customer={customer}
         activeSection={activeSection}
@@ -736,6 +750,7 @@ function AppContent() {
             }
             cartQuantities={cartQuantities}
             onUpdateCartQuantity={handleUpdateQuantity}
+            settings={settings}
           />
         )}
 
@@ -820,6 +835,7 @@ function AppContent() {
       <CustomerAccountModal
         isOpen={isAccountOpen}
         onClose={() => setIsAccountOpen(false)}
+        settings={settings}
         customer={customer}
         customerToken={customerToken}
         notificationPermission={notificationPermission}

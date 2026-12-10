@@ -330,6 +330,14 @@ export function CourierTab({
           },
         }));
       }
+    } catch {
+      setWaFeedbackMap((prev) => ({
+        ...prev,
+        [ord.id]: {
+          ok: false,
+          text: 'Gagal menghubungi server saat mencatat notifikasi WhatsApp.',
+        },
+      }));
     } finally {
       setSendingWaId(null);
     }
@@ -656,7 +664,7 @@ export function CourierTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              Antrean Pengantaran COD Gang Makam &amp; Gunung Batin Udik
+              Antrean Pengantaran COD {settings.streetAddress} &amp; {settings.district}
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Pilih kartu pesanan untuk memperbarui titik lokasi di peta, kirim WhatsApp pemberitahuan, lalu konfirmasi setelah barang diterima.

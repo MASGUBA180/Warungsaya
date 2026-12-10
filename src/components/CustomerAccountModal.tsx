@@ -39,12 +39,15 @@ import type {
   GeoPoint,
   KasbonRecord,
   Order,
+  StoreSettings,
 } from '../types/store';
+import {CustomerLocationPicker} from './CustomerLocationPicker';
 import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 
 interface CustomerAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
+  settings?: StoreSettings;
   customer: CustomerProfile | null;
   customerToken: string | null;
   notificationPermission?: BrowserNotificationPermissionState;
@@ -60,6 +63,7 @@ interface CustomerAccountModalProps {
 export function CustomerAccountModal({
   isOpen,
   onClose,
+  settings,
   customer,
   customerToken,
   notificationPermission,
@@ -117,7 +121,6 @@ export function CustomerAccountModal({
   const [editSavedCoords, setEditSavedCoords] = useState<GeoPoint | null>(
     customer?.savedCoords ?? null
   );
-  const [profileGpsNotice, setProfileGpsNotice] = useState('');
   const [profileSaved, setProfileSaved] = useState('');
   const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -456,30 +459,6 @@ export function CustomerAccountModal({
     }
   };
 
-  const handleCaptureProfileGps = () => {
-    if (!navigator.geolocation) {
-      setProfileGpsNotice('Browser tidak mendukung GPS.');
-      return;
-    }
-    setProfileGpsNotice('Mengambil koordinat GPS rumah...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const pt: GeoPoint = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        setEditSavedCoords(pt);
-        setProfileGpsNotice(
-          `Titik rumah disiapkan (${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)}). Klik Simpan Profil.`
-        );
-      },
-      () => {
-        setProfileGpsNotice('Izin GPS belum aktif.');
-      },
-      {enableHighAccuracy: true, timeout: 8000}
-    );
-  };
-
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!customerToken) return;
@@ -537,6 +516,8 @@ export function CustomerAccountModal({
       setCurrentPasscode('');
       setNewPasscode('');
       setPassMessage('Kata sandi akun pelanggan berhasil diperbarui.');
+    } catch {
+      setPassError('Tidak dapat terhubung ke server saat mengganti kata sandi.');
     } finally {
       setSavingPass(false);
     }
@@ -1546,50 +1527,19 @@ export function CustomerAccountModal({
                         />
                       </div>
 
-                      <div className="space-y-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                            Pin Lokasi GPS Rumah
-                          </p>
-                          {editSavedCoords && (
-                            <span className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
-                              {editSavedCoords.lat.toFixed(4)}, {editSavedCoords.lng.toFixed(4)}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                          Opsional — memudahkan kurir menemukan rumah Anda saat pesan COD.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={handleCaptureProfileGps}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
-                          >
-                            <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" />
-                            <span>
-                              {editSavedCoords ? 'Perbarui Pin GPS' : 'Simpan Pin GPS Saat Ini'}
-                            </span>
-                          </button>
-                          {editSavedCoords && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditSavedCoords(null);
-                                setProfileGpsNotice('Pin lokasi akan dihapus setelah klik Simpan.');
-                              }}
-                              className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-red-700 dark:hover:text-red-400 cursor-pointer"
-                            >
-                              Hapus Pin
-                            </button>
-                          )}
-                        </div>
-                        {profileGpsNotice && (
-                          <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                            {profileGpsNotice}
-                          </p>
-                        )}
-                      </div>
+                      <CustomerLocationPicker
+                        mapInstanceId="account-profile-pin-map"
+                        coords={editSavedCoords}
+                        onChangeCoords={(pt) => {
+                          setEditSavedCoords(pt);
+                          setProfileSaved('');
+                        }}
+                        addressText={editAddr}
+                        customerLabel={editName.trim() || customer.name}
+                        storeName={settings?.name}
+                        storeAddress={settings?.fullAddress}
+                        storeCoords={settings?.storeCoords}
+                      />
 
                       {profileError && (
                         <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">

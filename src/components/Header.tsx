@@ -22,6 +22,7 @@ import type {CustomerProfile, StoreSection} from '../types/store';
 
 interface HeaderProps {
   storeName?: string;
+  logoImage?: string;
   cartCount: number;
   customer: CustomerProfile | null;
   activeSection: StoreSection;
@@ -35,6 +36,7 @@ interface HeaderProps {
 
 export function Header({
   storeName = 'Toko Dimas Jaya',
+  logoImage,
   cartCount,
   customer,
   activeSection,
@@ -69,15 +71,23 @@ export function Header({
     <>
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-sm border-b border-zinc-200 dark:border-zinc-800 transition-colors">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 lg:h-16 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Zone 1: Brand wordmark with store icon */}
+          {/* Zone 1: Brand wordmark with store logo or icon */}
           <button
             type="button"
             onClick={() => handleSelectSection('beranda')}
             className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500 rounded-md px-1 -ml-1"
           >
-            <span className="w-7 h-7 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-              <Store className="w-4 h-4" aria-hidden="true" />
-            </span>
+            {logoImage ? (
+              <img
+                src={logoImage}
+                alt={`Logo ${storeName}`}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+              />
+            ) : (
+              <span className="w-7 h-7 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                <Store className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
             <span>{storeName}</span>
           </button>
 

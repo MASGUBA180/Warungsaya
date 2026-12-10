@@ -1,28 +1,20 @@
 import {
-  Camera,
   Download,
   Edit3,
   Eye,
   EyeOff,
-  Image as ImageIcon,
   MessageCircle,
-  Navigation,
-  Plus,
   Printer,
-  RotateCcw,
+  QrCode,
   Send,
   ShieldCheck,
-  Tag,
+  Store,
   Trash2,
   Users,
 } from 'lucide-react';
-import {useEffect, useMemo, useState, type ChangeEvent, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import {apiFetch} from '../../lib/apiClient';
-import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
 import {
-  DEFAULT_STORE_GALLERY,
-  DEFAULT_STORE_HERO_IMAGE,
-  DEFAULT_STORE_SETTINGS,
   formatRupiah,
   formatShortDate,
   ORDER_STATUS_LABELS,
@@ -35,19 +27,16 @@ import type {
   AuditLogEntry,
   CashierShift,
   DivisionRole,
-  GeoPoint,
   LedgerEntry,
   Order,
   Product,
   ProductCategory,
   PublicStaffProfile,
-  StoreGalleryItem,
   StoreSettings,
   WhatsappGatewayPublicStatus,
   WhatsappProvider,
 } from '../../types/store';
-import {DeliveryMap} from '../DeliveryMap';
-import {ResilientImage} from '../ResilientImage';
+import {StorefrontEditorPanel} from './StorefrontEditorPanel';
 
 export interface OverviewMetrics {
   totalRevenue: number;
@@ -147,48 +136,15 @@ export function OwnerOverviewTab({
   const [savingEditStaff, setSavingEditStaff] = useState(false);
   const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<string | null>(null);
 
-  // Settings form state
-  const [storeNameInput, setStoreNameInput] = useState(settings.name);
-  const [taglineInput, setTaglineInput] = useState(settings.tagline);
-  const [streetAddressInput, setStreetAddressInput] = useState(settings.streetAddress);
-  const [districtInput, setDistrictInput] = useState(settings.district);
-  const [provinceInput, setProvinceInput] = useState(settings.province);
-  const [fullAddressInput, setFullAddressInput] = useState(settings.fullAddress);
-  const [mapsUrlInput, setMapsUrlInput] = useState(settings.mapsUrl);
-  const [storeUrlInput, setStoreUrlInput] = useState(settings.storeUrl || '');
-  const [hours, setHours] = useState(settings.hours);
-  const [daysOpen, setDaysOpen] = useState(settings.daysOpen);
-  const [deliveryArea, setDeliveryArea] = useState(settings.deliveryArea);
-  const [deliveryFee, setDeliveryFee] = useState(String(settings.deliveryFee));
-  const [freeDeliveryMin, setFreeDeliveryMin] = useState(String(settings.freeDeliveryMin));
-  const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber || '6281279008899');
+  // Admin sub-navigation & QRIS settings state
+  const [adminSubTab, setAdminSubTab] = useState<'etalase' | 'qris_wa' | 'staf'>('etalase');
   const [qrisMerchantName, setQrisMerchantName] = useState(
     settings.qrisMerchantName || 'TOKO DIMAS JAYA'
   );
   const [qrisNmid, setQrisNmid] = useState(settings.qrisNmid || 'ID1020260000188');
-  const [storeCoords, setStoreCoords] = useState<GeoPoint | null>(settings.storeCoords ?? null);
-  const [heroImageInput, setHeroImageInput] = useState(
-    settings.heroImage || DEFAULT_STORE_HERO_IMAGE
-  );
-  const [galleryImagesInput, setGalleryImagesInput] = useState<StoreGalleryItem[]>(
-    settings.galleryImages && settings.galleryImages.length > 0
-      ? settings.galleryImages
-      : DEFAULT_STORE_GALLERY
-  );
-  const [photoUploadError, setPhotoUploadError] = useState('');
-  const defaultPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
-  const [promoEnabled, setPromoEnabled] = useState<boolean>(defaultPromo.enabled);
-  const [promoBadge, setPromoBadge] = useState<string>(defaultPromo.badge);
-  const [promoTitle, setPromoTitle] = useState<string>(defaultPromo.title);
-  const [promoDescription, setPromoDescription] = useState<string>(defaultPromo.description);
-  const [promoCtaLabel, setPromoCtaLabel] = useState<string>(defaultPromo.ctaLabel);
-  const [promoTargetCategory, setPromoTargetCategory] = useState<ProductCategory>(
-    defaultPromo.targetCategory || 'Sembako'
-  );
-  const [storeGpsNotice, setStoreGpsNotice] = useState('');
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
-  const [settingsErrorMsg, setSettingsErrorMsg] = useState('');
+  const [savingQris, setSavingQris] = useState(false);
+  const [qrisSavedMsg, setQrisSavedMsg] = useState('');
+  const [qrisErrorMsg, setQrisErrorMsg] = useState('');
 
   // Official WhatsApp API Gateway state (Pemilik only)
   const [waEnabled, setWaEnabled] = useState<boolean>(whatsappGatewayStatus?.enabled ?? false);
@@ -215,48 +171,9 @@ export function OwnerOverviewTab({
   }, [whatsappGatewayStatus]);
 
   useEffect(() => {
-    setStoreNameInput(settings.name);
-    setTaglineInput(settings.tagline);
-    setStreetAddressInput(settings.streetAddress);
-    setDistrictInput(settings.district);
-    setProvinceInput(settings.province);
-    setFullAddressInput(settings.fullAddress);
-    setMapsUrlInput(settings.mapsUrl);
-    setStoreUrlInput(settings.storeUrl || '');
-    setStoreCoords(settings.storeCoords ?? null);
-    setHeroImageInput(settings.heroImage || DEFAULT_STORE_HERO_IMAGE);
-    setGalleryImagesInput(
-      settings.galleryImages && settings.galleryImages.length > 0
-        ? settings.galleryImages
-        : DEFAULT_STORE_GALLERY
-    );
-    setWhatsappNumber(settings.whatsappNumber || '6281279008899');
     setQrisMerchantName(settings.qrisMerchantName || 'TOKO DIMAS JAYA');
     setQrisNmid(settings.qrisNmid || 'ID1020260000188');
-    const syncedPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
-    setPromoEnabled(syncedPromo.enabled);
-    setPromoBadge(syncedPromo.badge);
-    setPromoTitle(syncedPromo.title);
-    setPromoDescription(syncedPromo.description);
-    setPromoCtaLabel(syncedPromo.ctaLabel);
-    setPromoTargetCategory(syncedPromo.targetCategory || 'Sembako');
-  }, [
-    settings.name,
-    settings.tagline,
-    settings.streetAddress,
-    settings.district,
-    settings.province,
-    settings.fullAddress,
-    settings.mapsUrl,
-    settings.storeUrl,
-    settings.storeCoords,
-    settings.heroImage,
-    settings.galleryImages,
-    settings.whatsappNumber,
-    settings.qrisMerchantName,
-    settings.qrisNmid,
-    settings.promoBanner,
-  ]);
+  }, [settings.qrisMerchantName, settings.qrisNmid]);
 
   const lowStockVariants = useMemo(
     () =>
@@ -352,12 +269,17 @@ export function OwnerOverviewTab({
       return goodsRevenue - hpp - (ord.discountAmount || 0);
     };
 
+    const periodRefundExpense = filteredLedger
+      .filter((l) => l.type === 'KELUAR' && l.category === 'Refund / Retur Pelanggan')
+      .reduce((s, l) => s + l.amount, 0);
+
     const profit =
       period === 'all'
         ? (overview.estimatedProfit ?? 0)
         : filteredOrders
             .filter((o) => o.status === 'SELESAI')
-            .reduce((orderSum, ord) => orderSum + calcOrderGrossProfit(ord), 0);
+            .reduce((orderSum, ord) => orderSum + calcOrderGrossProfit(ord), 0) -
+          periodRefundExpense;
 
     const nonPurchaseExpense = filteredLedger
       .filter(
@@ -365,7 +287,8 @@ export function OwnerOverviewTab({
           l.type === 'KELUAR' &&
           l.category !== 'Kulakan Barang' &&
           l.category !== 'Kulakan Pemasok' &&
-          l.category !== 'Bayar Hutang Pemasok'
+          l.category !== 'Bayar Hutang Pemasok' &&
+          l.category !== 'Refund / Retur Pelanggan'
       )
       .reduce((s, l) => s + l.amount, 0);
     const netProfit = profit - nonPurchaseExpense;
@@ -527,16 +450,16 @@ export function OwnerOverviewTab({
         discounts: 0,
         grossProfit: 0,
       };
-      const ordHpp = calcOrderHpp(ord);
-      const ordGrossProfit = calcOrderGrossProfit(ord);
       entry.ordersCount += 1;
       if (ord.status === 'SELESAI') {
+        const ordHpp = calcOrderHpp(ord);
+        const ordGrossProfit = calcOrderGrossProfit(ord);
         entry.completedCount += 1;
+        entry.omzet += ord.total;
+        entry.hpp += ordHpp;
+        entry.discounts += ord.discountAmount || 0;
+        entry.grossProfit += ordGrossProfit;
       }
-      entry.omzet += ord.total;
-      entry.hpp += ordHpp;
-      entry.discounts += ord.discountAmount || 0;
-      entry.grossProfit += ordGrossProfit;
       staffProfitMap.set(key, entry);
     }
     const staffProfitRows = Array.from(staffProfitMap.values())
@@ -615,6 +538,7 @@ export function OwnerOverviewTab({
       }
     >();
     for (const ord of validOrders) {
+      if (ord.status !== 'SELESAI') continue;
       const phoneDigits = (ord.phone || '').replace(/\D+/g, '');
       const key = ord.customerId
         ? `cid:${ord.customerId}`
@@ -816,7 +740,7 @@ export function OwnerOverviewTab({
         setStaffError(res.data.error || 'Aksi tidak diizinkan.');
       }
     } catch {
-      // ignore transient
+      setStaffError('Gagal menghubungi server saat mengubah status akun staf.');
     }
   };
 
@@ -849,6 +773,8 @@ export function OwnerOverviewTab({
       setStaffSuccess(`Data akun ${editStaffName.trim()} berhasil diperbarui.`);
       setEditStaffTarget(null);
       await onRefresh();
+    } catch {
+      setStaffError('Gagal menghubungi server saat menyimpan perubahan staf.');
     } finally {
       setSavingEditStaff(false);
     }
@@ -857,18 +783,23 @@ export function OwnerOverviewTab({
   const handleDeleteStaff = async (memberId: string) => {
     setStaffError('');
     setStaffSuccess('');
-    const res = await apiFetch<{error?: string}>(`/api/ops/staff/${memberId}`, {
-      method: 'DELETE',
-      headers: {Authorization: `Bearer ${authToken}`},
-    });
-    if (!res.ok) {
-      setStaffError(res.data.error || 'Gagal menghapus akun staf.');
+    try {
+      const res = await apiFetch<{error?: string}>(`/api/ops/staff/${memberId}`, {
+        method: 'DELETE',
+        headers: {Authorization: `Bearer ${authToken}`},
+      });
+      if (!res.ok) {
+        setStaffError(res.data.error || 'Gagal menghapus akun staf.');
+        setConfirmDeleteStaffId(null);
+        return;
+      }
       setConfirmDeleteStaffId(null);
-      return;
+      setStaffSuccess('Akun staf berhasil dihapus permanen.');
+      await onRefresh();
+    } catch {
+      setStaffError('Gagal menghubungi server saat menghapus akun staf.');
+      setConfirmDeleteStaffId(null);
     }
-    setConfirmDeleteStaffId(null);
-    setStaffSuccess('Akun staf berhasil dihapus permanen.');
-    await onRefresh();
   };
 
   const handleResetStaffPasscode = async (member: PublicStaffProfile) => {
@@ -900,93 +831,13 @@ export function OwnerOverviewTab({
     }
   };
 
-  const handleCaptureStoreGps = () => {
-    if (!navigator.geolocation) {
-      setStoreGpsNotice('Browser tidak mendukung GPS. Klik langsung lokasi toko di peta.');
-      return;
-    }
-    setStoreGpsNotice('Mengambil koordinat GPS toko...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const pt: GeoPoint = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        setStoreCoords(pt);
-        setStoreGpsNotice(
-          `Pin toko diperbarui ke (${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)}). Klik Simpan Pengaturan.`
-        );
-      },
-      () => {
-        setStoreGpsNotice('Izin GPS belum aktif. Anda tetap bisa klik langsung titik toko di peta.');
-      },
-      {enableHighAccuracy: true, timeout: 8000}
-    );
-  };
-
-  const handleHeroImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setPhotoUploadError('');
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.78);
-      setHeroImageInput(dataUrl);
-      setSettingsSavedMsg('');
-    } catch (err) {
-      setPhotoUploadError(err instanceof Error ? err.message : 'Gagal memproses foto sampul.');
-    }
-  };
-
-  const handleGalleryImageUpload = async (itemId: string, e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setPhotoUploadError('');
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file, 800, 0.75);
-      setGalleryImagesInput((prev) =>
-        prev.map((item) => (item.id === itemId ? {...item, image: dataUrl} : item))
-      );
-      setSettingsSavedMsg('');
-    } catch (err) {
-      setPhotoUploadError(err instanceof Error ? err.message : 'Gagal memproses foto galeri.');
-    }
-  };
-
-  const handleAddGalleryItem = () => {
-    if (galleryImagesInput.length >= 8) {
-      setPhotoUploadError('Maksimal 8 foto kelengkapan toko di galeri etalase.');
-      return;
-    }
-    setPhotoUploadError('');
-    const nextIdx = galleryImagesInput.length + 1;
-    setGalleryImagesInput((prev) => [
-      ...prev,
-      {
-        id: `gal-${Date.now()}-${nextIdx}`,
-        title: `Rak & Area Toko #${nextIdx}`,
-        caption: 'Stok barang harian tertata rapi siap dipilih.',
-        image: DEFAULT_STORE_GALLERY[nextIdx % DEFAULT_STORE_GALLERY.length].image,
-      },
-    ]);
-  };
-
-  const handleSaveSettings = async (e: FormEvent) => {
+  const handleSaveQrisSettings = async (e: FormEvent) => {
     e.preventDefault();
-    setSavingSettings(true);
-    setSettingsSavedMsg('');
-    setSettingsErrorMsg('');
+    if (!isOwner) return;
+    setSavingQris(true);
+    setQrisSavedMsg('');
+    setQrisErrorMsg('');
     try {
-      const cleanedGallery = galleryImagesInput
-        .map((item, idx) => ({
-          id: item.id || `gal-${idx + 1}`,
-          title: item.title.trim() || `Kelengkapan Toko #${idx + 1}`,
-          caption: (item.caption || '').trim(),
-          image: item.image,
-        }))
-        .filter((item) => Boolean(item.image));
-
       const res = await apiFetch<{error?: string}>('/api/ops/settings', {
         method: 'PATCH',
         headers: {
@@ -994,46 +845,20 @@ export function OwnerOverviewTab({
           Authorization: `Bearer ${authToken}`,
         },
         body: JSON.stringify({
-          name: storeNameInput.trim(),
-          tagline: taglineInput.trim(),
-          streetAddress: streetAddressInput.trim(),
-          district: districtInput.trim(),
-          province: provinceInput.trim(),
-          fullAddress: fullAddressInput.trim(),
-          mapsUrl: mapsUrlInput.trim(),
-          storeUrl: storeUrlInput.trim(),
-          hours,
-          daysOpen,
-          deliveryArea,
-          deliveryFee: Number(deliveryFee),
-          freeDeliveryMin: Number(freeDeliveryMin),
-          whatsappNumber,
-          ...(isOwner ? {qrisMerchantName, qrisNmid} : {}),
-          heroImage: heroImageInput,
-          galleryImages: cleanedGallery,
-          promoBanner: {
-            enabled: promoEnabled,
-            badge: promoBadge.trim() || 'Promo Hari Ini',
-            title: promoTitle.trim(),
-            description: promoDescription.trim(),
-            ctaLabel: promoCtaLabel.trim() || 'Lihat Promo',
-            targetCategory: promoTargetCategory,
-          },
-          storeCoords,
+          qrisMerchantName: qrisMerchantName.trim(),
+          qrisNmid: qrisNmid.trim(),
         }),
       });
       if (res.ok) {
-        setSettingsSavedMsg(
-          'Pengaturan, foto etalase, promo beranda & identitas toko diperbarui.'
-        );
+        setQrisSavedMsg('Identitas Merchant QRIS Dinamis berhasil diperbarui.');
         await onRefresh();
       } else {
-        setSettingsErrorMsg(res.data.error || 'Gagal menyimpan pengaturan toko.');
+        setQrisErrorMsg(res.data.error || 'Gagal memperbarui Merchant QRIS.');
       }
     } catch {
-      setSettingsErrorMsg('Gagal menghubungi server saat menyimpan pengaturan.');
+      setQrisErrorMsg('Gagal menghubungi server saat menyimpan QRIS.');
     } finally {
-      setSavingSettings(false);
+      setSavingQris(false);
     }
   };
 
@@ -1121,1133 +946,629 @@ export function OwnerOverviewTab({
 
   if (mode === 'admin') {
     return (
-      <div className="space-y-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Add staff form */}
-          <form
-            onSubmit={handleCreateStaff}
-            className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4"
-          >
-            <div>
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                Tambah Akun {isOwner ? 'Direktur & Staf Divisi' : 'Staf Divisi (Bawahan)'}
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {isOwner
-                  ? 'Pemilik dapat menunjuk Direktur Operasional serta seluruh akun divisi di bawahnya.'
-                  : 'Sebagai Direktur Operasional, Anda dapat mengelola akun Kasir, Gudang, Pemasok, Kurir, dan Keuangan.'}
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="staff-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Nama Lengkap Staf
-              </label>
-              <input
-                id="staff-name"
-                type="text"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Contoh: Mas Andi"
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="staff-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Username Login
-                </label>
-                <input
-                  id="staff-username"
-                  type="text"
-                  required
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="andi.kasir"
-                  className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="staff-role" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Jabatan / Divisi
-                </label>
-                <select
-                  id="staff-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as DivisionRole)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                >
-                  {isOwner && <option value="DIREKTUR">Direktur Operasional (Level 2)</option>}
-                  <option value="KASIR">Divisi Kasir</option>
-                  <option value="GUDANG">Divisi Gudang &amp; Stok</option>
-                  <option value="PEMASOK">Mitra Pemasok / Supplier</option>
-                  <option value="KURIR">Divisi Kurir Antar</option>
-                  <option value="KEUANGAN">Divisi Keuangan</option>
-                  {isOwner && <option value="PEMILIK">Pemilik / Wakil (Level 1)</option>}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="staff-passcode" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Kata Sandi (Minimal 6 karakter)
-              </label>
-              <div className="relative">
-                <input
-                  id="staff-passcode"
-                  type={showNewPass ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  placeholder="Minimal 6 karakter"
-                  className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPass((v) => !v)}
-                  aria-label={showNewPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-                >
-                  {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {staffError && (
-              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
-                {staffError}
-              </p>
-            )}
-            {staffSuccess && (
-              <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
-                {staffSuccess}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={savingStaff}
-              className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              {savingStaff ? 'Menyimpan...' : 'Buat Akun Staf'}
-            </button>
-          </form>
-
-          {/* Staff directory */}
-          <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                Struktur Akun Pemilik, Direktur &amp; Divisi
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Hierarki wewenang berjenjang: Pemilik → Direktur Operasional → Staf Divisi.
-              </p>
-            </div>
-
-            {editStaffTarget && (
-              <form
-                onSubmit={handleSaveEditStaff}
-                className="p-4 bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-200 dark:border-zinc-800 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                    Edit Akun: {editStaffTarget.displayName}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setEditStaffTarget(null)}
-                    className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    value={editStaffName}
-                    onChange={(e) => setEditStaffName(e.target.value)}
-                    placeholder="Nama Lengkap"
-                    className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  />
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    value={editStaffUsername}
-                    onChange={(e) => setEditStaffUsername(e.target.value)}
-                    placeholder="Username"
-                    className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  />
-                  <select
-                    value={editStaffRole}
-                    onChange={(e) => setEditStaffRole(e.target.value as DivisionRole)}
-                    className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  >
-                    {isOwner && <option value="DIREKTUR">Direktur Operasional</option>}
-                    <option value="KASIR">Divisi Kasir</option>
-                    <option value="GUDANG">Divisi Gudang &amp; Stok</option>
-                    <option value="PEMASOK">Mitra Pemasok</option>
-                    <option value="KURIR">Divisi Kurir Antar</option>
-                    <option value="KEUANGAN">Divisi Keuangan</option>
-                    {isOwner && <option value="PEMILIK">Pemilik / Wakil</option>}
-                  </select>
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingEditStaff}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
-                  >
-                    {savingEditStaff ? 'Menyimpan...' : 'Simpan Profil Staf'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
-                    <th className="py-3 px-4 font-medium">Nama</th>
-                    <th className="py-3 px-4 font-medium">Username</th>
-                    <th className="py-3 px-4 font-medium">Jabatan &amp; Level</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                    <th className="py-3 px-4 font-medium text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {staff.map((member) => {
-                    const lockedForDirector =
-                      !isOwner && (member.role === 'PEMILIK' || member.role === 'DIREKTUR');
-                    return (
-                      <tr key={member.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
-                        <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{member.displayName}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-zinc-600 dark:text-zinc-400">
-                          {member.username}
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          <p className="font-medium text-zinc-800 dark:text-zinc-200">{ROLE_LABELS[member.role]}</p>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                            {ROLE_HIERARCHY_LEVEL[member.role]}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          <span
-                            className={
-                              member.active ? 'text-[#14532D] dark:text-emerald-400 font-medium' : 'text-zinc-400 dark:text-zinc-500'
-                            }
-                          >
-                            {member.active ? 'Aktif' : 'Nonaktif'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {lockedForDirector ? (
-                            <span className="text-[11px] text-zinc-400 dark:text-zinc-500">Otoritas Pemilik</span>
-                          ) : resetTargetId === member.id ? (
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <input
-                                type="text"
-                                minLength={6}
-                                value={resetPassValue}
-                                onChange={(e) => setResetPassValue(e.target.value)}
-                                placeholder="Sandi baru (min 6)"
-                                className="w-32 px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleResetStaffPasscode(member)}
-                                className="px-2 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
-                              >
-                                Simpan
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setResetTargetId(null);
-                                  setResetPassValue('');
-                                }}
-                                className="px-1.5 py-1 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="inline-flex items-center gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditStaffTarget(member);
-                                  setEditStaffName(member.displayName);
-                                  setEditStaffUsername(member.username);
-                                  setEditStaffRole(member.role);
-                                  setStaffError('');
-                                }}
-                                title="Edit nama/jabatan staf"
-                                className="p-1 text-zinc-500 dark:text-zinc-400 hover:text-[#14532D] dark:hover:text-emerald-400 cursor-pointer"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setResetTargetId(member.id);
-                                  setResetPassValue('');
-                                }}
-                                className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
-                              >
-                                Sandi
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleStaffActive(member)}
-                                className="text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 underline underline-offset-2 cursor-pointer whitespace-nowrap"
-                              >
-                                {member.active ? 'Nonaktifkan' : 'Aktifkan'}
-                              </button>
-                              {confirmDeleteStaffId === member.id ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteStaff(member.id)}
-                                    className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                                  >
-                                    Yakin Hapus?
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteStaffId(null)}
-                                    className="text-[11px] text-zinc-500 dark:text-zinc-400 cursor-pointer"
-                                  >
-                                    Batal
-                                  </button>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  aria-label={`Hapus akun ${member.displayName}`}
-                                  onClick={() => setConfirmDeleteStaffId(member.id)}
-                                  className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* Store settings */}
-        <form
-          onSubmit={handleSaveSettings}
-          className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
-        >
-          <div>
-            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              Pengaturan Operasional, WhatsApp &amp; QRIS Merchant
-            </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Perubahan langsung tampil di etalase pelanggan, pesan WhatsApp kurir, dan QRIS Dinamis.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label htmlFor="set-days" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Hari Buka
-              </label>
-              <input
-                id="set-days"
-                type="text"
-                value={daysOpen}
-                onChange={(e) => setDaysOpen(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-hours" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Jam Operasional
-              </label>
-              <input
-                id="set-hours"
-                type="text"
-                value={hours}
-                onChange={(e) => setHours(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-fee" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Ongkir Lokal (Rp)
-              </label>
-              <input
-                id="set-fee"
-                type="number"
-                min={0}
-                value={deliveryFee}
-                onChange={(e) => setDeliveryFee(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-minfree" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Min. Gratis Ongkir (Rp)
-              </label>
-              <input
-                id="set-minfree"
-                type="number"
-                min={0}
-                value={freeDeliveryMin}
-                onChange={(e) => setFreeDeliveryMin(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="set-wa" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Nomor WhatsApp Resmi Toko (628...)
-              </label>
-              <input
-                id="set-wa"
-                type="text"
-                value={whatsappNumber}
-                onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="6281279008899"
-                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-qris-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Nama Merchant QRIS {!isOwner && '(Khusus Pemilik)'}
-              </label>
-              <input
-                id="set-qris-name"
-                type="text"
-                disabled={!isOwner}
-                value={qrisMerchantName}
-                onChange={(e) => setQrisMerchantName(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="set-qris-nmid" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                NMID Merchant QRIS {!isOwner && '(Khusus Pemilik)'}
-              </label>
-              <input
-                id="set-qris-nmid"
-                type="text"
-                disabled={!isOwner}
-                value={qrisNmid}
-                onChange={(e) => setQrisNmid(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="set-area" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-              Keterangan Area Pengantaran
-            </label>
-            <input
-              id="set-area"
-              type="text"
-              value={deliveryArea}
-              onChange={(e) => setDeliveryArea(e.target.value)}
-              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-            />
-          </div>
-
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-4">
-            <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-              Identitas Etalase &amp; Alamat Publik Toko
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="set-store-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Nama Toko
-                </label>
-                <input
-                  id="set-store-name"
-                  type="text"
-                  value={storeNameInput}
-                  onChange={(e) => setStoreNameInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="set-tagline" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Tagline Etalase
-                </label>
-                <input
-                  id="set-tagline"
-                  type="text"
-                  value={taglineInput}
-                  onChange={(e) => setTaglineInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="set-street" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Jalan / Gang
-                </label>
-                <input
-                  id="set-street"
-                  type="text"
-                  value={streetAddressInput}
-                  onChange={(e) => setStreetAddressInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="set-district" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Kampung / Kecamatan / Kabupaten
-                </label>
-                <input
-                  id="set-district"
-                  type="text"
-                  value={districtInput}
-                  onChange={(e) => setDistrictInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="set-province" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Provinsi &amp; Kode Pos
-                </label>
-                <input
-                  id="set-province"
-                  type="text"
-                  value={provinceInput}
-                  onChange={(e) => setProvinceInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="set-full-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Alamat Lengkap (Untuk Footer &amp; Pelanggan)
-                </label>
-                <input
-                  id="set-full-addr"
-                  type="text"
-                  value={fullAddressInput}
-                  onChange={(e) => setFullAddressInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="set-maps-url" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Tautan Google Maps Toko (https://...)
-                </label>
-                <input
-                  id="set-maps-url"
-                  type="url"
-                  value={mapsUrlInput}
-                  onChange={(e) => setMapsUrlInput(e.target.value)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="set-store-url" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Link Web Toko untuk Notifikasi WhatsApp (opsional — kosongkan untuk deteksi otomatis alamat web saat ini)
-              </label>
-              <input
-                id="set-store-url"
-                type="url"
-                value={storeUrlInput}
-                onChange={(e) => setStoreUrlInput(e.target.value)}
-                placeholder={
-                  typeof window !== 'undefined'
-                    ? window.location.origin
-                    : 'https://tokodimasjaya.pages.dev'
-                }
-                className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                  Pin Koordinat Toko di Peta (Titik Berangkat Kurir)
-                </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Klik langsung pada peta atau gunakan GPS saat berada di toko agar rute kurir dan pelanggan akurat.
-                </p>
-              </div>
+      <div className="space-y-6">
+        {/* Clean Admin Sub-Navigation */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-2 flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              {id: 'etalase', label: 'Sesuaikan Etalase, Tulisan & Foto', icon: Store},
+              {id: 'qris_wa', label: 'QRIS Merchant & WhatsApp API', icon: QrCode},
+              {id: 'staf', label: `Akun Staf & Direktur (${staff.length})`, icon: Users},
+            ] as const
+          ).map((sub) => {
+            const active = adminSubTab === sub.id;
+            const SubIcon = sub.icon;
+            return (
               <button
+                key={sub.id}
                 type="button"
-                onClick={handleCaptureStoreGps}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
-              >
-                <Navigation className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                <span>Ambil GPS Toko Sekarang</span>
-              </button>
-            </div>
-
-            <DeliveryMap
-              mapInstanceId="owner-store-settings-map"
-              storeName={settings.name}
-              storeAddress={settings.fullAddress}
-              storeCoords={storeCoords}
-              mapsUrl={settings.mapsUrl}
-              heightClass="h-56"
-              interactivePickTarget="store"
-              onPickCoords={(coords) => {
-                setStoreCoords(coords);
-                setStoreGpsNotice(
-                  `Pin toko dipilih (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)}). Klik Simpan Pengaturan.`
-                );
-              }}
-            />
-
-            {storeGpsNotice && (
-              <p className="text-[11px] text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
-                {storeGpsNotice}
-              </p>
-            )}
-          </div>
-
-          {/* Promotional Banner Settings */}
-          <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Banner Promo &amp; Diskon Halaman Utama</span>
-                </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Tampilkan penawaran spesial atau diskon hari ini di bagian paling atas halaman Beranda.
-                </p>
-              </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={promoEnabled}
-                  onChange={(e) => setPromoEnabled(e.target.checked)}
-                  className="w-4 h-4 accent-[#14532D] dark:accent-emerald-500 rounded cursor-pointer"
-                />
-                <span>{promoEnabled ? 'Banner Aktif' : 'Nonaktif'}</span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="set-promo-badge" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Label Promo (Badge)
-                </label>
-                <input
-                  id="set-promo-badge"
-                  type="text"
-                  maxLength={40}
-                  value={promoBadge}
-                  onChange={(e) => setPromoBadge(e.target.value)}
-                  placeholder="Promo Hari Ini"
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-
-              <div className="md:col-span-2">
-                <label htmlFor="set-promo-title" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Judul Penawaran Spesial
-                </label>
-                <input
-                  id="set-promo-title"
-                  type="text"
-                  maxLength={140}
-                  value={promoTitle}
-                  onChange={(e) => setPromoTitle(e.target.value)}
-                  placeholder="Contoh: Diskon Minyak Goreng & Gratis Ongkir Gang Makam"
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="set-promo-desc" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Keterangan Promo / Syarat Singkat
-              </label>
-              <input
-                id="set-promo-desc"
-                type="text"
-                maxLength={260}
-                value={promoDescription}
-                onChange={(e) => setPromoDescription(e.target.value)}
-                placeholder="Contoh: Belanja minimal Rp 50.000 gratis antar langsung ke rumah hari ini."
-                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="set-promo-cta" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Teks Tombol Promo
-                </label>
-                <input
-                  id="set-promo-cta"
-                  type="text"
-                  maxLength={40}
-                  value={promoCtaLabel}
-                  onChange={(e) => setPromoCtaLabel(e.target.value)}
-                  placeholder="Lihat Promo Sembako"
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                />
-              </div>
-              <div>
-                <label htmlFor="set-promo-cat" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Arahkan ke Kategori Katalog
-                </label>
-                <select
-                  id="set-promo-cat"
-                  value={promoTargetCategory}
-                  onChange={(e) => setPromoTargetCategory(e.target.value as ProductCategory)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                >
-                  {STORE_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Live Admin Preview */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-              <div className="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                Pratinjau Banner di Halaman Utama {!promoEnabled && '(Saat ini disembunyikan)'}
-              </div>
-              <div
-                className={`px-4 py-3 bg-[#14532D] dark:bg-emerald-950 text-white flex flex-wrap items-center justify-between gap-3 ${
-                  promoEnabled ? 'opacity-100' : 'opacity-45'
+                onClick={() => setAdminSubTab(sub.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                    : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
               >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {promoBadge.trim() && (
-                      <span className="px-2 py-0.5 rounded bg-white/15 border border-white/20 text-[10px] font-semibold text-emerald-100">
-                        {promoBadge}
-                      </span>
-                    )}
-                    <p className="text-xs font-bold text-white">
-                      {promoTitle.trim() || 'Judul penawaran belum diisi'}
-                    </p>
-                  </div>
-                  {promoDescription.trim() && (
-                    <p className="text-[11px] text-emerald-100/90">{promoDescription}</p>
+                <SubIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{sub.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* SUB-TAB 1: KUSTOMISASI ETALASE WARUNG */}
+        {adminSubTab === 'etalase' && (
+          <StorefrontEditorPanel
+            settings={settings}
+            authToken={authToken}
+            onRefresh={onRefresh}
+            onOpenWarehouseTab={() => onNavigateTab('gudang')}
+          />
+        )}
+
+        {/* SUB-TAB 2: QRIS MERCHANT & WHATSAPP API */}
+        {adminSubTab === 'qris_wa' && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleSaveQrisSettings}
+              className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Identitas Merchant QRIS Dinamis</span>
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Nama merchant dan NMID dicetak otomatis pada kode QRIS pembayaran pelanggan &amp; kasir POS.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="set-qris-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Nama Merchant QRIS {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="set-qris-name"
+                    type="text"
+                    disabled={!isOwner}
+                    value={qrisMerchantName}
+                    onChange={(e) => setQrisMerchantName(e.target.value)}
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="set-qris-nmid" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    NMID Merchant QRIS {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="set-qris-nmid"
+                    type="text"
+                    disabled={!isOwner}
+                    value={qrisNmid}
+                    onChange={(e) => setQrisNmid(e.target.value)}
+                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div className="min-w-0">
+                  {qrisSavedMsg && (
+                    <span className="text-xs text-[#14532D] dark:text-emerald-400 font-medium">
+                      {qrisSavedMsg}
+                    </span>
+                  )}
+                  {qrisErrorMsg && (
+                    <span className="text-xs text-red-700 dark:text-red-400 font-medium">
+                      {qrisErrorMsg}
+                    </span>
                   )}
                 </div>
-                <span className="px-3 py-1.5 rounded-lg bg-white text-[#14532D] text-[11px] font-bold whitespace-nowrap">
-                  {promoCtaLabel.trim() || 'Lihat Promo'} ({promoTargetCategory})
-                </span>
+                {isOwner && (
+                  <button
+                    type="submit"
+                    disabled={savingQris}
+                    className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {savingQris ? 'Menyimpan...' : 'Simpan Pengaturan QRIS'}
+                  </button>
+                )}
               </div>
-            </div>
-          </div>
+            </form>
 
-          {/* Editable Storefront & Completeness Photos */}
-          <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
-                  <ImageIcon className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Foto Sampul Etalase &amp; Galeri Kelengkapan Toko</span>
-                </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Pemilik &amp; Direktur dapat memperbarui foto depan toko serta foto rak/kelengkapan barang yang tampil ke pelanggan.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateTab('gudang')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
+            {isOwner ? (
+              <form
+                onSubmit={(e) => handleSaveWhatsappConfig(e)}
+                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
               >
-                <span>Edit Foto Produk Katalog →</span>
-              </button>
-            </div>
-
-            {photoUploadError && (
-              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
-                {photoUploadError}
-              </p>
-            )}
-
-            {/* Hero Store Photo */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 p-4 flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="w-full sm:w-48 h-28 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 shrink-0">
-                <ResilientImage
-                  src={heroImageInput}
-                  alt="Foto sampul Toko Dimas Jaya"
-                  className="w-full h-full object-cover"
-                  fallbackLabel="Sampul Toko"
-                />
-              </div>
-              <div className="flex-1 min-w-0 space-y-2">
-                <div>
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                    Foto Utama Beranda Toko (Sampul Etalase)
-                  </p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Ditampilkan pada bagian utama halaman depan etalase pelanggan (rasio landscape 16:9).
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                      <MessageCircle className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                      <span>Integrasi WhatsApp API Resmi (Kirim Otomatis)</span>
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Kirim struk belanja POS dan notifikasi status pesanan COD/QRIS otomatis tanpa membuka tautan manual.
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-semibold ${
+                      whatsappGatewayStatus?.configured
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                        : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {whatsappGatewayStatus?.configured
+                      ? `Aktif (${whatsappGatewayStatus.provider})`
+                      : 'Mode Link Manual'}
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap shrink-0">
-                    <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Ganti Foto Sampul</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleHeroImageUpload}
-                      className="sr-only"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeroImageInput(DEFAULT_STORE_HERO_IMAGE);
-                      setPhotoUploadError('');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Pakai Foto Default</span>
-                  </button>
-                </div>
-              </div>
-            </div>
 
-            {/* Completeness Gallery Cards */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                  Galeri Foto Kelengkapan &amp; Rak Toko ({galleryImagesInput.length}/8)
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGalleryImagesInput(DEFAULT_STORE_GALLERY);
-                      setPhotoUploadError('');
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>Reset Galeri</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAddGalleryItem}
-                    disabled={galleryImagesInput.length >= 8}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Tambah Slot Foto</span>
-                  </button>
-                </div>
-              </div>
+                <label className="flex items-center gap-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={waEnabled}
+                    onChange={(e) => setWaEnabled(e.target.checked)}
+                    className="rounded border-zinc-300 dark:border-zinc-700 text-[#14532D]"
+                  />
+                  <span>Aktifkan kirim pesan WhatsApp otomatis via API server</span>
+                </label>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {galleryImagesInput.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 p-3.5 space-y-3"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-24 h-20 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 shrink-0">
-                        <ResilientImage
-                          src={item.image}
-                          alt={item.title || `Foto kelengkapan ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                          fallbackLabel={`Rak ${idx + 1}`}
-                        />
-                      </div>
-                      <div className="flex-1 min-w-0 space-y-2">
-                        <input
-                          type="text"
-                          value={item.title}
-                          maxLength={80}
-                          onChange={(e) =>
-                            setGalleryImagesInput((prev) =>
-                              prev.map((g) => (g.id === item.id ? {...g, title: e.target.value} : g))
-                            )
-                          }
-                          aria-label={`Judul foto kelengkapan ${idx + 1}`}
-                          placeholder="Judul rak atau area toko..."
-                          className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                        />
-                        <input
-                          type="text"
-                          value={item.caption || ''}
-                          maxLength={160}
-                          onChange={(e) =>
-                            setGalleryImagesInput((prev) =>
-                              prev.map((g) => (g.id === item.id ? {...g, caption: e.target.value} : g))
-                            )
-                          }
-                          aria-label={`Keterangan foto kelengkapan ${idx + 1}`}
-                          placeholder="Keterangan singkat kelengkapan barang..."
-                          className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                        />
-                      </div>
-                    </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="wa-provider" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                      Provider API WhatsApp
+                    </label>
+                    <select
+                      id="wa-provider"
+                      value={waProvider}
+                      onChange={(e) => setWaProvider(e.target.value as WhatsappProvider)}
+                      className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    >
+                      <option value="META_CLOUD">WhatsApp Cloud API Resmi (Meta Graph v21.0)</option>
+                      <option value="FONNTE">Fonnte Gateway Indonesia</option>
+                      <option value="WEBHOOK">Webhook HTTPS Kustom (JSON Bearer)</option>
+                    </select>
+                  </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-100 dark:border-zinc-800">
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap shrink-0">
-                        <Camera className="w-3 h-3 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                        <span>Unggah Foto Baru</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleGalleryImageUpload(item.id, e)}
-                          className="sr-only"
-                        />
+                  {waProvider === 'META_CLOUD' && (
+                    <div>
+                      <label htmlFor="wa-phone-id" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        Meta Phone Number ID
                       </label>
-                      {galleryImagesInput.length > 1 && (
+                      <input
+                        id="wa-phone-id"
+                        type="text"
+                        value={waPhoneNumberId}
+                        onChange={(e) => setWaPhoneNumberId(e.target.value)}
+                        placeholder="Contoh: 123456789012345"
+                        className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  {(waProvider === 'FONNTE' || waProvider === 'WEBHOOK') && (
+                    <div>
+                      <label htmlFor="wa-api-url" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        {waProvider === 'FONNTE'
+                          ? 'Endpoint URL Fonnte (Opsional, default api.fonnte.com/send)'
+                          : 'URL Endpoint Webhook HTTPS (Wajib)'}
+                      </label>
+                      <input
+                        id="wa-api-url"
+                        type="url"
+                        value={waApiUrl}
+                        onChange={(e) => setWaApiUrl(e.target.value)}
+                        placeholder={
+                          waProvider === 'FONNTE'
+                            ? 'https://api.fonnte.com/send'
+                            : 'https://gateway-anda.example.com/whatsapp/send'
+                        }
+                        className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  <div className="md:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <label htmlFor="wa-token" className="block text-xs text-zinc-600 dark:text-zinc-400">
+                        Token API / Secret (disimpan aman di server, tidak dikirim ulang ke browser)
+                      </label>
+                      {(whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken) && (
+                        <span className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
+                          {whatsappGatewayStatus?.hasSavedToken
+                            ? `Token tersimpan (${whatsappGatewayStatus.maskedTokenHint || '***'})`
+                            : 'Via Environment WHATSAPP_API_TOKEN'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        id="wa-token"
+                        type="password"
+                        autoComplete="off"
+                        value={waApiTokenInput}
+                        onChange={(e) => setWaApiTokenInput(e.target.value)}
+                        placeholder={
+                          whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken
+                            ? 'Kosongkan jika tetap memakai token tersimpan, atau tempel token baru...'
+                            : 'Tempel Bearer Token / Fonnte API Key...'
+                        }
+                        className="flex-1 min-w-[220px] px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                      />
+                      {whatsappGatewayStatus?.hasSavedToken && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setGalleryImagesInput((prev) => prev.filter((g) => g.id !== item.id))
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap shrink-0"
+                          disabled={waSaving}
+                          onClick={() => handleSaveWhatsappConfig(undefined, {clearSavedToken: true})}
+                          className="px-3 py-2 min-h-[40px] rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-zinc-950 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
                         >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          <span>Hapus</span>
+                          Hapus Token Tersimpan
                         </button>
                       )}
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              {settingsSavedMsg && (
-                <span className="text-xs text-[#14532D] dark:text-emerald-400 font-medium">
-                  {settingsSavedMsg}
-                </span>
-              )}
-              {settingsErrorMsg && (
-                <span className="text-xs text-red-700 dark:text-red-400 font-medium">
-                  {settingsErrorMsg}
-                </span>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={savingSettings}
-              className="px-5 py-2.5 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
-            </button>
-          </div>
-        </form>
-
-        {/* Official Automatic WhatsApp API Gateway Config (Pemilik Only, separate form) */}
-        {isOwner && (
-          <form
-            onSubmit={(e) => handleSaveWhatsappConfig(e)}
-            className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                  <MessageCircle className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Integrasi WhatsApp API Resmi (Kirim Otomatis)</span>
-                </h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Kirim struk belanja POS dan notifikasi status pesanan COD/QRIS otomatis tanpa membuka tautan manual.
-                </p>
-              </div>
-              <span
-                className={`inline-flex items-center px-2.5 py-1 rounded border text-[11px] font-semibold ${
-                  whatsappGatewayStatus?.configured
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
-                    : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
-                }`}
-              >
-                {whatsappGatewayStatus?.configured
-                  ? `Aktif (${whatsappGatewayStatus.provider})`
-                  : 'Mode Link Manual'}
-              </span>
-            </div>
-
-            <label className="flex items-center gap-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={waEnabled}
-                onChange={(e) => setWaEnabled(e.target.checked)}
-                className="rounded border-zinc-300 dark:border-zinc-700 text-[#14532D]"
-              />
-              <span>Aktifkan kirim pesan WhatsApp otomatis via API server</span>
-            </label>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="wa-provider" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Provider API WhatsApp
-                </label>
-                <select
-                  id="wa-provider"
-                  value={waProvider}
-                  onChange={(e) => setWaProvider(e.target.value as WhatsappProvider)}
-                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                >
-                  <option value="META_CLOUD">WhatsApp Cloud API Resmi (Meta Graph v21.0)</option>
-                  <option value="FONNTE">Fonnte Gateway Indonesia</option>
-                  <option value="WEBHOOK">Webhook HTTPS Kustom (JSON Bearer)</option>
-                </select>
-              </div>
-
-              {waProvider === 'META_CLOUD' && (
-                <div>
-                  <label htmlFor="wa-phone-id" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                    Meta Phone Number ID
-                  </label>
-                  <input
-                    id="wa-phone-id"
-                    type="text"
-                    value={waPhoneNumberId}
-                    onChange={(e) => setWaPhoneNumberId(e.target.value)}
-                    placeholder="Contoh: 123456789012345"
-                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  />
                 </div>
-              )}
 
-              {(waProvider === 'FONNTE' || waProvider === 'WEBHOOK') && (
-                <div>
-                  <label htmlFor="wa-api-url" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                    {waProvider === 'FONNTE'
-                      ? 'Endpoint URL Fonnte (Opsional, default api.fonnte.com/send)'
-                      : 'URL Endpoint Webhook HTTPS (Wajib)'}
-                  </label>
-                  <input
-                    id="wa-api-url"
-                    type="url"
-                    value={waApiUrl}
-                    onChange={(e) => setWaApiUrl(e.target.value)}
-                    placeholder={
-                      waProvider === 'FONNTE'
-                        ? 'https://api.fonnte.com/send'
-                        : 'https://gateway-anda.example.com/whatsapp/send'
-                    }
-                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  />
-                </div>
-              )}
-
-              <div className="md:col-span-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                  <label htmlFor="wa-token" className="block text-xs text-zinc-600 dark:text-zinc-400">
-                    Token API / Secret (disimpan aman di server, tidak dikirim ulang ke browser)
-                  </label>
-                  {(whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken) && (
-                    <span className="text-[11px] font-mono text-[#14532D] dark:text-emerald-400">
-                      {whatsappGatewayStatus?.hasSavedToken
-                        ? `Token tersimpan (${whatsappGatewayStatus.maskedTokenHint || '***'})`
-                        : 'Via Environment WHATSAPP_API_TOKEN'}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    id="wa-token"
-                    type="password"
-                    autoComplete="off"
-                    value={waApiTokenInput}
-                    onChange={(e) => setWaApiTokenInput(e.target.value)}
-                    placeholder={
-                      whatsappGatewayStatus?.hasEnvToken || whatsappGatewayStatus?.hasSavedToken
-                        ? 'Kosongkan jika tetap memakai token tersimpan, atau tempel token baru...'
-                        : 'Tempel Bearer Token / Fonnte API Key...'
-                    }
-                    className="flex-1 min-w-[220px] px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
-                  />
-                  {whatsappGatewayStatus?.hasSavedToken && (
+                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="tel"
+                      value={waTestPhone}
+                      onChange={(e) => setWaTestPhone(e.target.value)}
+                      placeholder="No. WA uji coba (08xx...)"
+                      aria-label="Nomor WA uji coba"
+                      className="px-3 py-2 min-h-[38px] text-xs font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-48"
+                    />
                     <button
                       type="button"
-                      disabled={waSaving}
-                      onClick={() => handleSaveWhatsappConfig(undefined, {clearSavedToken: true})}
-                      className="px-3 py-2 min-h-[40px] rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-zinc-950 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
+                      disabled={waTesting}
+                      onClick={handleTestWhatsappConfig}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                     >
-                      Hapus Token Tersimpan
+                      <Send className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                      <span>{waTesting ? 'Menguji...' : 'Kirim Uji Coba'}</span>
                     </button>
-                  )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={waSaving}
+                    className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  >
+                    {waSaving ? 'Menyimpan...' : 'Simpan Konfigurasi WA'}
+                  </button>
+                </div>
+
+                {waFeedback && (
+                  <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+                    {waFeedback}
+                  </p>
+                )}
+                {waError && (
+                  <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                    {waError}
+                  </p>
+                )}
+              </form>
+            ) : (
+              <div className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 text-xs text-zinc-600 dark:text-zinc-400">
+                Pengaturan token WhatsApp API otomatis hanya dapat diubah oleh akun Pemilik.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SUB-TAB 3: AKUN STAF & DIREKTUR */}
+        {adminSubTab === 'staf' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Add staff form */}
+            <form
+              onSubmit={handleCreateStaff}
+              className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  Tambah Akun {isOwner ? 'Direktur & Staf Divisi' : 'Staf Divisi (Bawahan)'}
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  {isOwner
+                    ? 'Pemilik dapat menunjuk Direktur Operasional serta seluruh akun divisi di bawahnya.'
+                    : 'Sebagai Direktur Operasional, Anda dapat mengelola akun Kasir, Gudang, Pemasok, Kurir, dan Keuangan.'}
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="staff-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Nama Lengkap Staf
+                </label>
+                <input
+                  id="staff-name"
+                  type="text"
+                  required
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Contoh: Mas Andi"
+                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="staff-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Username Login
+                  </label>
+                  <input
+                    id="staff-username"
+                    type="text"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="andi.kasir"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="staff-role" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Jabatan / Divisi
+                  </label>
+                  <select
+                    id="staff-role"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as DivisionRole)}
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                  >
+                    {isOwner && <option value="DIREKTUR">Direktur Operasional (Level 2)</option>}
+                    <option value="KASIR">Divisi Kasir</option>
+                    <option value="GUDANG">Divisi Gudang &amp; Stok</option>
+                    <option value="PEMASOK">Mitra Pemasok / Supplier</option>
+                    <option value="KURIR">Divisi Kurir Antar</option>
+                    <option value="KEUANGAN">Divisi Keuangan</option>
+                    {isOwner && <option value="PEMILIK">Pemilik / Wakil (Level 1)</option>}
+                  </select>
                 </div>
               </div>
-            </div>
 
-            {/* Test Phone + Save Controls */}
-            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="tel"
-                  value={waTestPhone}
-                  onChange={(e) => setWaTestPhone(e.target.value)}
-                  placeholder="No. WA uji coba (08xx...)"
-                  aria-label="Nomor WA uji coba"
-                  className="px-3 py-2 min-h-[38px] text-xs font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg w-48"
-                />
-                <button
-                  type="button"
-                  disabled={waTesting}
-                  onClick={handleTestWhatsappConfig}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  <Send className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>{waTesting ? 'Menguji...' : 'Kirim Uji Coba'}</span>
-                </button>
+              <div>
+                <label htmlFor="staff-passcode" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Kata Sandi (Minimal 6 karakter)
+                </label>
+                <div className="relative">
+                  <input
+                    id="staff-passcode"
+                    type={showNewPass ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPass((v) => !v)}
+                    aria-label={showNewPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                  >
+                    {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
+
+              {staffError && (
+                <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                  {staffError}
+                </p>
+              )}
+              {staffSuccess && (
+                <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+                  {staffSuccess}
+                </p>
+              )}
 
               <button
                 type="submit"
-                disabled={waSaving}
-                className="px-4 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                disabled={savingStaff}
+                className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer"
               >
-                {waSaving ? 'Menyimpan...' : 'Simpan Konfigurasi WA'}
+                {savingStaff ? 'Menyimpan...' : 'Buat Akun Staf'}
               </button>
-            </div>
+            </form>
 
-            {waFeedback && (
-              <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
-                {waFeedback}
-              </p>
-            )}
-            {waError && (
-              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
-                {waError}
-              </p>
-            )}
-          </form>
+            {/* Staff directory */}
+            <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden flex flex-col">
+              <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  Struktur Akun Pemilik, Direktur &amp; Divisi
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Hierarki wewenang berjenjang: Pemilik → Direktur Operasional → Staf Divisi.
+                </p>
+              </div>
+
+              {editStaffTarget && (
+                <form
+                  onSubmit={handleSaveEditStaff}
+                  className="p-4 bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-200 dark:border-zinc-800 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                      Edit Akun: {editStaffTarget.displayName}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setEditStaffTarget(null)}
+                      className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      value={editStaffName}
+                      onChange={(e) => setEditStaffName(e.target.value)}
+                      placeholder="Nama Lengkap"
+                      className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    />
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={editStaffUsername}
+                      onChange={(e) => setEditStaffUsername(e.target.value)}
+                      placeholder="Username"
+                      className="px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    />
+                    <select
+                      value={editStaffRole}
+                      onChange={(e) => setEditStaffRole(e.target.value as DivisionRole)}
+                      className="px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    >
+                      {isOwner && <option value="DIREKTUR">Direktur Operasional</option>}
+                      <option value="KASIR">Divisi Kasir</option>
+                      <option value="GUDANG">Divisi Gudang &amp; Stok</option>
+                      <option value="PEMASOK">Mitra Pemasok</option>
+                      <option value="KURIR">Divisi Kurir Antar</option>
+                      <option value="KEUANGAN">Divisi Keuangan</option>
+                      {isOwner && <option value="PEMILIK">Pemilik / Wakil</option>}
+                    </select>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingEditStaff}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
+                    >
+                      {savingEditStaff ? 'Menyimpan...' : 'Simpan Profil Staf'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
+                      <th className="py-3 px-4 font-medium">Nama</th>
+                      <th className="py-3 px-4 font-medium">Username</th>
+                      <th className="py-3 px-4 font-medium">Jabatan &amp; Level</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-4 font-medium text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                    {staff.map((member) => {
+                      const lockedForDirector =
+                        !isOwner && (member.role === 'PEMILIK' || member.role === 'DIREKTUR');
+                      return (
+                        <tr key={member.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                          <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">{member.displayName}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-zinc-600 dark:text-zinc-400">
+                            {member.username}
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <p className="font-medium text-zinc-800 dark:text-zinc-200">{ROLE_LABELS[member.role]}</p>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              {ROLE_HIERARCHY_LEVEL[member.role]}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <span
+                              className={
+                                member.active ? 'text-[#14532D] dark:text-emerald-400 font-medium' : 'text-zinc-400 dark:text-zinc-500'
+                              }
+                            >
+                              {member.active ? 'Aktif' : 'Nonaktif'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {lockedForDirector ? (
+                              <span className="text-[11px] text-zinc-400 dark:text-zinc-500">Otoritas Pemilik</span>
+                            ) : resetTargetId === member.id ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <input
+                                  type="text"
+                                  minLength={6}
+                                  value={resetPassValue}
+                                  onChange={(e) => setResetPassValue(e.target.value)}
+                                  placeholder="Sandi baru (min 6)"
+                                  className="w-32 px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetStaffPasscode(member)}
+                                  className="px-2 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
+                                >
+                                  Simpan
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setResetTargetId(null);
+                                    setResetPassValue('');
+                                  }}
+                                  className="px-1.5 py-1 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditStaffTarget(member);
+                                    setEditStaffName(member.displayName);
+                                    setEditStaffUsername(member.username);
+                                    setEditStaffRole(member.role);
+                                    setStaffError('');
+                                  }}
+                                  title="Edit nama/jabatan staf"
+                                  className="p-1 text-zinc-500 dark:text-zinc-400 hover:text-[#14532D] dark:hover:text-emerald-400 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setResetTargetId(member.id);
+                                    setResetPassValue('');
+                                  }}
+                                  className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                                >
+                                  Sandi
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStaffActive(member)}
+                                  className="text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                                >
+                                  {member.active ? 'Nonaktifkan' : 'Aktifkan'}
+                                </button>
+                                {confirmDeleteStaffId === member.id ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteStaff(member.id)}
+                                      className="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Yakin Hapus?
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteStaffId(null)}
+                                      className="text-[11px] text-zinc-500 dark:text-zinc-400 cursor-pointer"
+                                    >
+                                      Batal
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    aria-label={`Hapus akun ${member.displayName}`}
+                                    onClick={() => setConfirmDeleteStaffId(member.id)}
+                                    className="p-1 text-zinc-400 dark:text-zinc-500 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     );
@@ -2269,7 +1590,7 @@ export function OwnerOverviewTab({
       {/* Print header */}
       <div className="hidden print:block border-b border-zinc-300 pb-3">
         <p className="text-lg font-bold text-zinc-900">
-          Laporan Kinerja &amp; Penjualan — Toko Dimas Jaya
+          Laporan Kinerja &amp; Penjualan — {settings.name}
         </p>
         <p className="text-xs text-zinc-600">
           Periode: {periodLabels.find((p) => p.id === period)?.label} · Dicetak{' '}

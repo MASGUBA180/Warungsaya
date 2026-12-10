@@ -4,7 +4,9 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Mail,
   MapPin,
+  Phone,
   Search,
   ShoppingBag,
   Store,
@@ -12,31 +14,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import {useState} from 'react';
-import {DEFAULT_STORE_GALLERY} from '../lib/storeData';
+import {normalizePhoneDigits, normalizeWhatsappNumber} from '../lib/qrisHelpers';
+import {DEFAULT_STORE_GALLERY, resolveStorefrontContent} from '../lib/storeData';
 import type {StoreSettings} from '../types/store';
 import {DeliveryMap} from './DeliveryMap';
 import {ResilientImage} from './ResilientImage';
 
-const ORDER_STEPS = [
-  {
-    step: '01.',
-    icon: ShoppingBag,
-    title: 'Pilih Barang di Katalog',
-    text: 'Masukkan beras, minyak, telur, galon, atau keperluan rumah tangga ke keranjang belanja.',
-  },
-  {
-    step: '02.',
-    icon: MapPin,
-    title: 'Isi Alamat Gang atau Patokan',
-    text: 'Pilih antar langsung ke rumah sekitar Gang Makam & Gunung Batin Udik, atau ambil sendiri di toko.',
-  },
-  {
-    step: '03.',
-    icon: Wallet,
-    title: 'Bayar Tunai saat Barang Tiba',
-    text: 'Pantau kode pesanan Anda lewat menu Lacak Pesanan lalu bayar tunai di tempat (COD) saat barang sampai.',
-  },
-];
+const STEP_ICONS = [ShoppingBag, MapPin, Wallet, Truck, Store];
 
 interface LocationSectionProps {
   settings: StoreSettings;
@@ -46,6 +30,12 @@ interface LocationSectionProps {
 
 export function LocationSection({settings, onOpenTracker, onSelectSection}: LocationSectionProps) {
   const [copied, setCopied] = useState(false);
+  const content = resolveStorefrontContent(settings.storefrontContent);
+
+  const displayPhone =
+    normalizePhoneDigits(settings.whatsappNumber || '6285769535733') || '085769535733';
+  const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
+  const storeEmail = (settings.email || 'pratamathomas929@gmail.com').trim();
 
   const galleryItems =
     settings.galleryImages && settings.galleryImages.length > 0
@@ -73,10 +63,12 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
           <div className="lg:col-span-6 space-y-5">
             <div>
               <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Lokasi Fisik &amp; Area Layanan
+                {content.locationBadge}
               </p>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1 [text-wrap:balance]">
-                Alamat {settings.name}
+                {content.locationTitle?.trim()
+                  ? content.locationTitle
+                  : `Alamat ${settings.name}`}
               </h2>
             </div>
 
@@ -112,6 +104,36 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
                     Pengantaran Lokal
                   </p>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">{settings.deliveryArea}</p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+                <Phone className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    Telepon, WhatsApp &amp; Email Toko
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-700 dark:text-zinc-300">
+                    <a
+                      href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
+                        `Halo ${settings.name}, saya mau tanya atau pesan barang.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-mono font-medium text-[#14532D] dark:text-emerald-400 hover:underline"
+                    >
+                      <span>{displayPhone}</span>
+                    </a>
+                    {storeEmail && (
+                      <a
+                        href={`mailto:${storeEmail}`}
+                        className="inline-flex items-center gap-1.5 text-zinc-700 dark:text-zinc-300 hover:text-[#14532D] dark:hover:text-emerald-400 hover:underline"
+                      >
+                        <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{storeEmail}</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -161,10 +183,10 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  Panduan Belanja Praktis
+                  {content.orderGuideBadge}
                 </p>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1 [text-wrap:balance]">
-                  Cara Pesan &amp; Lacak Pengiriman
+                  {content.orderGuideTitle}
                 </h2>
               </div>
 
@@ -178,31 +200,34 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
               </button>
             </div>
 
-            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900/60">
-              {ORDER_STEPS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div key={item.step} className="p-5 flex items-start gap-4">
-                    <span className="w-9 h-9 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0 mt-0.5">
-                      <Icon className="w-4 h-4" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
-                          {item.step}
-                        </span>
-                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                          {item.title}
-                        </h3>
+            {content.showOrderGuide && content.orderGuideSteps.length > 0 && (
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl bg-white dark:bg-zinc-900/60">
+                {content.orderGuideSteps.map((item, idx) => {
+                  const Icon = STEP_ICONS[idx % STEP_ICONS.length];
+                  const stepLabel = `${String(idx + 1).padStart(2, '0')}.`;
+                  return (
+                    <div key={item.id} className="p-5 flex items-start gap-4">
+                      <span className="w-9 h-9 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
+                            {stepLabel}
+                          </span>
+                          <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                            {item.title}
+                          </h3>
+                        </div>
+                        <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                          {item.text}
+                        </p>
                       </div>
-                      <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
-                        {item.text}
-                      </p>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
@@ -225,16 +250,16 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
         </div>
 
         {/* Store Completeness Photo Gallery (Owner-editable) */}
-        {galleryItems.length > 0 && (
+        {content.showGallery && galleryItems.length > 0 && (
           <div className="pt-8 border-t border-zinc-200 dark:border-zinc-800 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
                   <Store className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Kelengkapan Rak &amp; Etalase {settings.name}</span>
+                  <span>{content.galleryBadge}</span>
                 </p>
                 <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
-                  Foto Suasana &amp; Kelengkapan Stok Toko
+                  {content.galleryTitle}
                 </h3>
               </div>
               <button

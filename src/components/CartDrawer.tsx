@@ -23,8 +23,9 @@ import {
   buildCartWhatsappMessage,
   buildOrderConfirmationWhatsappMessage,
   formatDeliveryMethodLabel,
+  normalizeWhatsappNumber,
 } from '../lib/qrisHelpers';
-import {formatRupiah, getVariantStockGrams} from '../lib/storeData';
+import {formatRupiah, getVariantStockGrams, resolveStorefrontContent} from '../lib/storeData';
 import type {
   CustomerProfile,
   GeoPoint,
@@ -35,6 +36,7 @@ import type {
   QrisPaymentInfo,
   StoreSettings,
 } from '../types/store';
+import {CustomerLocationPicker} from './CustomerLocationPicker';
 import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 import {QrisCard} from './QrisCard';
 
@@ -127,7 +129,6 @@ export function CartDrawer({
   const [customerCoords, setCustomerCoords] = useState<GeoPoint | null>(
     customer?.savedCoords ?? null
   );
-  const [gpsStatus, setGpsStatus] = useState('');
 
   useEffect(() => {
     if (customer) {
@@ -169,7 +170,7 @@ export function CartDrawer({
       : 100;
   const deliveryFee = deliveryMethod === 'cod' && !freeDelivery ? settings.deliveryFee : 0;
   const grandTotal = subtotal + deliveryFee;
-  const waDigits = (settings.whatsappNumber || '6281279008899').replace(/\D/g, '');
+  const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
   const cartWhatsappHref = (() => {
     if (!waDigits || items.length === 0) return '';
     const msg = buildCartWhatsappMessage({
@@ -352,28 +353,6 @@ export function CartDrawer({
     }
   };
 
-  const handleCaptureGps = () => {
-    if (!navigator.geolocation) {
-      setGpsStatus('Browser tidak mendukung GPS. Alamat teks tetap bisa dipakai.');
-      return;
-    }
-    setGpsStatus('Mengambil titik GPS rumah Anda...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const pt: GeoPoint = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        };
-        setCustomerCoords(pt);
-        setGpsStatus(`Titik peta rumah tersimpan (${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)}).`);
-      },
-      () => {
-        setGpsStatus('Izin lokasi belum aktif. Kurir tetap dapat mengantar lewat patokan alamat.');
-      },
-      {enableHighAccuracy: true, timeout: 8000}
-    );
-  };
-
   const handleNewOrder = () => {
     setReceipt(null);
     setQrisError('');
@@ -383,7 +362,6 @@ export function CartDrawer({
     }
     setNotes('');
     setCustomerCoords(customer?.savedCoords ?? null);
-    setGpsStatus('');
     onClose();
   };
 
@@ -830,7 +808,7 @@ export function CartDrawer({
                     >
                       <p className="text-xs text-zinc-700 dark:text-zinc-300 font-medium tabular-price">
                         {freeDelivery
-                          ? 'Selamat! Gratis ongkir sekitar Gang Makam & Gunung Batin Udik aktif.'
+                          ? `Selamat! Gratis ongkir area layanan ${settings.name} aktif.`
                           : `Tambah belanja ${formatRupiah(freeDeliveryShortfall)} lagi untuk gratis ongkir (hemat ${formatRupiah(settings.deliveryFee)}).`}
                       </p>
                       <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
@@ -947,36 +925,21 @@ export function CartDrawer({
                       required
                       value={addressNote}
                       onChange={(e) => setAddressNote(e.target.value)}
-                      placeholder="Gang Makam RT ..., dekat ..."
+                      placeholder={
+                        resolveStorefrontContent(settings.storefrontContent).addressPlaceholder
+                      }
                       className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500 focus:ring-1 focus:ring-[#14532D] dark:focus:ring-emerald-500"
                     />
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={handleCaptureGps}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
-                      >
-                        <MapPin className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                        <span>
-                          {customerCoords
-                            ? 'Perbarui Pin Lokasi Saya'
-                            : 'Tandai Titik GPS Saya (Opsional)'}
-                        </span>
-                      </button>
-                      {customerCoords && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCustomerCoords(null);
-                            setGpsStatus('');
-                          }}
-                          className="text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-                        >
-                          Hapus Pin
-                        </button>
-                      )}
-                    </div>
-                    {gpsStatus && <p className="text-[11px] text-zinc-600 dark:text-zinc-400">{gpsStatus}</p>}
+                    <CustomerLocationPicker
+                      mapInstanceId="checkout-customer-pin-map"
+                      coords={customerCoords}
+                      onChangeCoords={setCustomerCoords}
+                      addressText={addressNote}
+                      customerLabel={customerName.trim() || 'Titik Rumah Anda'}
+                      storeName={settings.name}
+                      storeAddress={settings.fullAddress}
+                      storeCoords={settings.storeCoords}
+                    />
                   </div>
                 )}
 

@@ -113,7 +113,7 @@ interface CashierPosTabProps {
 
 const HELD_POS_KEY = 'tdj_pos_held_v1';
 
-function buildPosWhatsappReceiptLink(order: Order): string {
+function buildPosWhatsappReceiptLink(order: Order, storeName = 'Toko Dimas Jaya'): string {
   const digits = (order.phone || '').replace(/\D/g, '');
   const waPhone =
     digits.length >= 8
@@ -148,7 +148,7 @@ function buildPosWhatsappReceiptLink(order: Order): string {
     typeof window !== 'undefined' && window.location?.origin
       ? `\nLacak & belanja ulang di web: ${window.location.origin}/?lacak=${encodeURIComponent(order.orderNumber)}`
       : '';
-  const text = `Struk Belanja *Toko Dimas Jaya*\nNo: #${order.orderNumber}\nPembeli: ${order.customerName}\n\n${itemLines}${discountLine}\n*Total: ${formatRupiah(order.total)}* (${order.paymentMethod})\n\nTerima kasih sudah berbelanja di Toko Dimas Jaya.${webLink}`;
+  const text = `Struk Belanja *${storeName}*\nNo: #${order.orderNumber}\nPembeli: ${order.customerName}\n\n${itemLines}${discountLine}\n*Total: ${formatRupiah(order.total)}* (${order.paymentMethod})\n\nTerima kasih sudah berbelanja di ${storeName}.${webLink}`;
   return waPhone
     ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -498,8 +498,24 @@ export function CashierPosTab({
 
   const handleResumeTicket = (ticket: HeldReceiptTicket) => {
     const restored: PosBasketItem[] = [];
+    const usedResumedGrams = new Map<string, number>();
+    const skippedLabels: string[] = [];
+
     for (const item of ticket.items) {
       if (item.kind === 'WEIGHT') {
+        if (item.weighed.productId) {
+          const liveProd = products.find((p) => p.id === item.weighed.productId);
+          const primaryVar = liveProd?.variants[0];
+          if (liveProd && primaryVar) {
+            const availGrams = getVariantStockGrams(primaryVar);
+            const prevUsed = usedResumedGrams.get(liveProd.id) || 0;
+            if (availGrams < prevUsed + item.weighed.weightGrams) {
+              skippedLabels.push(`${item.weighed.productName} (${item.weighed.weightDisplay})`);
+              continue;
+            }
+            usedResumedGrams.set(liveProd.id, prevUsed + item.weighed.weightGrams);
+          }
+        }
         restored.push({
           kind: 'WEIGHT',
           key: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -510,13 +526,19 @@ export function CashierPosTab({
       const product = products.find((p) => p.id === item.productId);
       const variant = product?.variants.find((v) => v.id === item.variantId);
       if (product && variant && variant.stock > 0) {
+        const clampedQty = Math.min(item.quantity, variant.stock);
+        if (clampedQty < item.quantity) {
+          skippedLabels.push(`${product.name} disesuaikan ke ${clampedQty}`);
+        }
         restored.push({
           kind: 'UNIT',
           key: `${product.id}__${variant.id}`,
           product,
           variant,
-          quantity: Math.min(item.quantity, variant.stock),
+          quantity: clampedQty,
         });
+      } else if (product) {
+        skippedLabels.push(`${product.name} (stok habis)`);
       }
     }
     setBasket(restored);
@@ -528,7 +550,11 @@ export function CashierPosTab({
     setNotes(ticket.notes);
     setHeldTickets((prev) => prev.filter((t) => t.id !== ticket.id));
     setPosSuccess(`Struk ${ticket.customerName} dipanggil kembali.`);
-    setPosError('');
+    setPosError(
+      skippedLabels.length > 0
+        ? `Sebagian item ditunda disesuaikan karena stok berubah: ${skippedLabels.join(', ')}.`
+        : ''
+    );
   };
 
   const handleCheckoutPos = async (e: FormEvent) => {
@@ -687,6 +713,8 @@ export function CashierPosTab({
       } else {
         setOrderActionError(res.data.error || 'Gagal memverifikasi QRIS.');
       }
+    } catch {
+      setOrderActionError('Gagal terhubung ke server saat memverifikasi QRIS.');
     } finally {
       setConfirmingQrisId(null);
     }
@@ -712,6 +740,8 @@ export function CashierPosTab({
       } else {
         setOrderActionError(res.data.error || 'Gagal menugaskan kurir.');
       }
+    } catch {
+      setOrderActionError('Gagal terhubung ke server saat menugaskan kurir.');
     } finally {
       setAssigningCourierId(null);
     }
@@ -1348,6 +1378,7 @@ export function CashierPosTab({
           {posLeftView === 'SCALE' ? (
             <ScaleCalculatorPanel
               products={products}
+              usedGramsByProduct={weighedGramsByProduct}
               editingItem={editingWeighedItem}
               preselectedItem={preselectedScaleItem}
               onCancelEdit={() => setEditingWeighedItem(null)}
@@ -1997,7 +2028,7 @@ export function CashierPosTab({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-mono font-bold text-[#14532D] dark:text-emerald-400 print:text-black">
-                TOKO DIMAS JAYA · #{lastPosOrder.orderNumber}
+                {(settings?.name || 'Toko Dimas Jaya').toUpperCase()} · #{lastPosOrder.orderNumber}
               </p>
               <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 print:text-black">
                 {lastPosOrder.customerName} · {lastPosOrder.paymentMethod} ·{' '}
@@ -2019,7 +2050,7 @@ export function CashierPosTab({
                 </button>
               )}
               <a
-                href={buildPosWhatsappReceiptLink(lastPosOrder)}
+                href={buildPosWhatsappReceiptLink(lastPosOrder, settings?.name || 'Toko Dimas Jaya')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
@@ -2070,8 +2101,10 @@ export function CashierPosTab({
           )}
 
           <div className="hidden print:block text-center border-b border-dashed border-zinc-400 pb-2 text-[11px] leading-snug text-black">
-            <p className="font-bold text-xs tracking-wide">TOKO DIMAS JAYA</p>
-            <p>Gang Makam, Gunung Batin Udik, Lampung Tengah</p>
+            <p className="font-bold text-xs tracking-wide">
+              {(settings?.name || 'Toko Dimas Jaya').toUpperCase()}
+            </p>
+            <p>{settings?.fullAddress || 'Gang Makam, Gunung Batin Udik, Lampung Tengah'}</p>
             <p className="mt-1 font-mono">
               #{lastPosOrder.orderNumber} · {formatShortDate(lastPosOrder.createdAt)}
             </p>
@@ -2133,7 +2166,7 @@ export function CashierPosTab({
                 </>
               )}
               <p className="hidden print:block text-center text-[10px] pt-2 border-t border-dashed border-zinc-400 text-black">
-                Terima kasih telah berbelanja di Toko Dimas Jaya. Simpan struk ini untuk layanan retur.
+                Terima kasih telah berbelanja di {settings?.name || 'Toko Dimas Jaya'}. Simpan struk ini untuk layanan retur.
               </p>
             </div>
 
@@ -2460,7 +2493,7 @@ export function CashierPosTab({
                           </button>
                         )}
                         <a
-                          href={buildPosWhatsappReceiptLink(ord)}
+                          href={buildPosWhatsappReceiptLink(ord, settings?.name || 'Toko Dimas Jaya')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="px-2.5 py-1 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"

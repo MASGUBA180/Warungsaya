@@ -43,6 +43,7 @@ export interface WeighedBasketPayload {
 
 interface ScaleCalculatorPanelProps {
   products: Product[];
+  usedGramsByProduct?: Map<string, number>;
   editingItem?: WeighedBasketPayload | null;
   preselectedItem?: {
     productId: string;
@@ -99,6 +100,7 @@ function inferCatalogKgPrice(product: Product): number | null {
 
 export function ScaleCalculatorPanel({
   products,
+  usedGramsByProduct,
   editingItem = null,
   preselectedItem = null,
   onCancelEdit,
@@ -443,8 +445,12 @@ export function ScaleCalculatorPanel({
     if (!linkedCatalogProduct || !linkedCatalogProduct.sellByWeight || !linkedCatalogPrimaryVar) {
       return null;
     }
-    return getVariantStockGrams(linkedCatalogPrimaryVar);
-  }, [linkedCatalogProduct, linkedCatalogPrimaryVar]);
+    const baseGrams = getVariantStockGrams(linkedCatalogPrimaryVar);
+    const inBasketGrams = usedGramsByProduct?.get(linkedCatalogProduct.id) || 0;
+    const editingGrams =
+      editingItem?.productId === linkedCatalogProduct.id ? editingItem.weightGrams : 0;
+    return Math.max(0, baseGrams - Math.max(0, inBasketGrams - editingGrams));
+  }, [linkedCatalogProduct, linkedCatalogPrimaryVar, usedGramsByProduct, editingItem]);
   const exceedsLinkedCatalogStock =
     linkedCatalogAvailableGrams !== null &&
     activeReady &&

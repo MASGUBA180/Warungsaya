@@ -10,7 +10,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import {ChangeEvent, FormEvent, useCallback, useEffect, useState} from 'react';
+import {ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState} from 'react';
 import {apiFetch} from '../lib/apiClient';
 import {
   type BrowserNotificationPermissionState,
@@ -212,19 +212,28 @@ export function OrderTrackModal({
     [code, phoneLast4, customerToken, onOrderSynced, onCatalogChanged]
   );
 
+  const fetchTrackedOrderRef = useRef(fetchTrackedOrder);
+  fetchTrackedOrderRef.current = fetchTrackedOrder;
+  const lastInitialSyncRef = useRef<string>('');
+
   useEffect(() => {
-    if (initialCode) {
+    if (!isOpen) {
+      lastInitialSyncRef.current = '';
+      return;
+    }
+    const syncKey = `${initialCode}::${customerToken ?? ''}`;
+    if (initialCode && lastInitialSyncRef.current !== syncKey) {
+      lastInitialSyncRef.current = syncKey;
       setCode(initialCode);
       if (!customerToken) {
         setResult(null);
         setComplaints([]);
         setError('');
-      }
-      if (isOpen && customerToken) {
-        fetchTrackedOrder(initialCode);
+      } else {
+        fetchTrackedOrderRef.current(initialCode);
       }
     }
-  }, [initialCode, isOpen, customerToken, fetchTrackedOrder]);
+  }, [initialCode, isOpen, customerToken]);
 
   // Auto-poll live tracking & QRIS status every 12s while active
   useEffect(() => {
@@ -327,6 +336,8 @@ export function OrderTrackModal({
       setCmpDesc('');
       setCmpPhoto('');
       setShowComplaintForm(false);
+    } catch {
+      setCmpError('Gagal terhubung ke server saat mengirim komplain.');
     } finally {
       setCmpSaving(false);
     }
@@ -353,6 +364,8 @@ export function OrderTrackModal({
       } else {
         setError(res.data.error || 'Gagal membatalkan pesanan.');
       }
+    } catch {
+      setError('Gagal terhubung ke server saat membatalkan pesanan.');
     } finally {
       setCancelling(false);
     }
@@ -365,7 +378,7 @@ export function OrderTrackModal({
       PAYMENT_METHOD_LABELS[result.paymentMethod || (result.deliveryMethod === 'cod' ? 'COD' : 'TUNAI')] ||
       'Tunai';
     const lines = [
-      `Status Pesanan ${result.orderNumber} — Toko Dimas Jaya`,
+      `Status Pesanan ${result.orderNumber} — ${settings?.name || 'Toko Dimas Jaya'}`,
       `Status: ${ORDER_STATUS_LABELS[result.status]}`,
       `Pemesan: ${result.customerName}`,
       `Metode: ${methodLabel} (${paymentLabel})`,

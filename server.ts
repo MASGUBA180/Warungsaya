@@ -31,6 +31,8 @@ import {
 import {
   CATEGORY_FALLBACK_IMAGES,
   getVariantStockGrams,
+  resolveStorefrontContent,
+  sanitizeStorefrontContent,
   setVariantStockGrams,
   STORE_CATEGORIES,
 } from './src/lib/storeData.ts';
@@ -386,25 +388,42 @@ function isValidHttpOrHttpsUrl(rawUrl: string): boolean {
   }
 }
 
+function hasLedgerTag(description: string, tag: string): boolean {
+  if (!tag) return false;
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(?:^|[^A-Za-z0-9-])${escaped}(?:$|[^A-Za-z0-9-])`);
+  return regex.test(description);
+}
+
 function resolveRequestStoreUrl(req: express.Request, settings: StoreSettings): string {
   const configured = (settings.storeUrl || '').trim();
   if (configured && isValidHttpOrHttpsUrl(configured)) {
     return configured.replace(/\/+$/, '');
   }
-  const origin = String(req.headers.origin || '').trim();
-  if (origin && isValidHttpOrHttpsUrl(origin)) {
-    return origin.replace(/\/+$/, '');
+  const envAppUrl = String(process.env.APP_URL || '').trim();
+  if (envAppUrl && isValidHttpOrHttpsUrl(envAppUrl)) {
+    return envAppUrl.replace(/\/+$/, '');
   }
+  const reqHost = String(req.get('host') || '').trim();
+  const safeHostPattern = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/;
+  const origin = String(req.headers.origin || '').trim();
+  if (origin && isValidHttpOrHttpsUrl(origin) && reqHost && safeHostPattern.test(reqHost)) {
+    try {
+      const parsedOrigin = new URL(origin);
+      if (parsedOrigin.host.toLowerCase() === reqHost.toLowerCase()) {
+        return origin.replace(/\/+$/, '');
+      }
+    } catch {
+      // Ignore malformed Origin
+    }
+  }
+  if (!reqHost || !safeHostPattern.test(reqHost)) return '';
   const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
     .split(',')[0]
     .trim()
     .toLowerCase();
   const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-    .split(',')[0]
-    .trim();
-  if (!host || !/^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(host)) return '';
-  return `${proto}://${host}`.replace(/\/+$/, '');
+  return `${proto}://${reqHost}`.replace(/\/+$/, '');
 }
 
 function isPrivateOrBlockedHostname(rawHost: string): boolean {
@@ -1349,6 +1368,12 @@ async function startServer() {
           res.status(400).json({error: calc.error || `Berat timbangan ${product.name} tidak valid.`});
           return;
         }
+        if (calc.netGrams < 10 || calc.finalSubtotal < 100) {
+          res.status(400).json({
+            error: 'Minimal pembelian barang timbang online adalah 10 gram (min. subtotal Rp 100).',
+          });
+          return;
+        }
 
         const availableGrams = getVariantStockGrams(primaryVar);
         const weightKey = `${product.id}__${primaryVar.id}`;
@@ -1463,7 +1488,7 @@ async function startServer() {
       addressNote:
         deliveryMethod === 'cod'
           ? addressNote
-          : 'Ambil langsung di Toko Dimas Jaya (Gang Makam)',
+          : `Ambil langsung di ${db.settings.name} (${db.settings.streetAddress})`,
       notes,
       paymentMethod,
       paymentStatus: paymentMethod === 'QRIS' ? 'MENUNGGU_QRIS' : 'BELUM_BAYAR',
@@ -1480,7 +1505,7 @@ async function startServer() {
         deliveryMethod === 'cod'
           ? {
               checkpoint: 'PERSIAPAN_TOKO',
-              locationNote: 'Pesanan masuk, menunggu disiapkan di Toko Dimas Jaya',
+              locationNote: `Pesanan masuk, menunggu disiapkan di ${db.settings.name}`,
               progressPercent: 15,
               etaMinutes: 25,
               courierCoords: db.settings.storeCoords || null,
@@ -1561,7 +1586,7 @@ async function startServer() {
     order.paymentStatus = 'LUNAS';
     order.updatedAt = now;
 
-    if (!db.ledger.some((l) => l.description.includes(`#${order.orderNumber}`))) {
+    if (!db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`))) {
       db.ledger.unshift({
         id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
         type: 'MASUK',
@@ -2034,26 +2059,40 @@ async function startServer() {
           ? rawStoreUrl.replace(/\/+$/, '')
           : db.settings.storeUrl || '';
 
-      const hours = String(req.body?.hours || db.settings.hours).trim();
-      const daysOpen = String(req.body?.daysOpen || db.settings.daysOpen).trim();
-      const deliveryArea = String(
-        req.body?.deliveryArea || db.settings.deliveryArea
-      ).trim();
+      const hours = String(req.body?.hours || db.settings.hours).trim() || db.settings.hours;
+      const daysOpen = String(req.body?.daysOpen || db.settings.daysOpen).trim() || db.settings.daysOpen;
+      const deliveryArea =
+        String(req.body?.deliveryArea || db.settings.deliveryArea).trim() || db.settings.deliveryArea;
       const deliveryFee = Math.max(0, Number(req.body?.deliveryFee ?? db.settings.deliveryFee));
       const freeDeliveryMin = Math.max(
         0,
         Number(req.body?.freeDeliveryMin ?? db.settings.freeDeliveryMin)
       );
       const whatsappNumber = String(
-        req.body?.whatsappNumber ?? db.settings.whatsappNumber ?? '6281279008899'
+        req.body?.whatsappNumber ?? db.settings.whatsappNumber ?? '6285769535733'
       ).trim();
+      const rawEmail =
+        req.body?.email !== undefined
+          ? String(req.body.email).trim()
+          : db.settings.email || 'pratamathomas929@gmail.com';
+      if (
+        req.body?.email !== undefined &&
+        rawEmail !== '' &&
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+      ) {
+        res.status(400).json({error: 'Format alamat email/Gmail toko tidak valid.'});
+        return;
+      }
+      const email = rawEmail;
       const parsedCoords = parseGeoPoint(req.body?.storeCoords);
 
       const qrisMerchantName = isOwner
-        ? String(req.body?.qrisMerchantName ?? db.settings.qrisMerchantName ?? 'TOKO DIMAS JAYA').trim()
+        ? String(req.body?.qrisMerchantName ?? db.settings.qrisMerchantName ?? 'TOKO DIMAS JAYA').trim() ||
+          db.settings.qrisMerchantName
         : db.settings.qrisMerchantName;
       const qrisNmid = isOwner
-        ? String(req.body?.qrisNmid ?? db.settings.qrisNmid ?? 'ID1020260000188').trim()
+        ? String(req.body?.qrisNmid ?? db.settings.qrisNmid ?? 'ID1020260000188').trim() ||
+          db.settings.qrisNmid
         : db.settings.qrisNmid;
 
       const validCategories = new Set<string>(STORE_CATEGORIES);
@@ -2112,6 +2151,23 @@ async function startServer() {
         ? req.body.heroImage.trim()
         : db.settings.heroImage;
 
+      if (
+        req.body?.logoImage !== undefined &&
+        String(req.body.logoImage).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.logoImage)
+      ) {
+        res.status(400).json({error: 'Logo toko wajib berupa file gambar JPG, PNG, atau WebP.'});
+        return;
+      }
+      const nextLogoImage =
+        req.body?.logoImage !== undefined
+          ? String(req.body.logoImage).trim() === ''
+            ? ''
+            : isValidUploadedPhoto(req.body.logoImage)
+              ? req.body.logoImage.trim()
+              : db.settings.logoImage || ''
+          : db.settings.logoImage || '';
+
       let nextGalleryImages: StoreGalleryItem[] | undefined = db.settings.galleryImages;
       if (Array.isArray(req.body?.galleryImages)) {
         const sanitized: StoreGalleryItem[] = [];
@@ -2148,6 +2204,11 @@ async function startServer() {
         nextGalleryImages = sanitized;
       }
 
+      const nextStorefrontContent =
+        req.body?.storefrontContent !== undefined
+          ? sanitizeStorefrontContent(req.body.storefrontContent, db.settings.storefrontContent)
+          : resolveStorefrontContent(db.settings.storefrontContent);
+
       db.settings = {
         ...db.settings,
         name: name.length >= 2 ? name : db.settings.name,
@@ -2158,6 +2219,7 @@ async function startServer() {
         fullAddress: fullAddress || db.settings.fullAddress,
         mapsUrl: safeMapsUrl,
         storeUrl: safeStoreUrl,
+        logoImage: nextLogoImage,
         heroImage: nextHeroImage,
         galleryImages: nextGalleryImages,
         hours,
@@ -2168,9 +2230,11 @@ async function startServer() {
           ? freeDeliveryMin
           : db.settings.freeDeliveryMin,
         whatsappNumber,
+        email,
         qrisMerchantName,
         qrisNmid,
         promoBanner: nextPromoBanner,
+        storefrontContent: nextStorefrontContent,
         storeCoords:
           req.body?.storeCoords === null
             ? null
@@ -2181,7 +2245,7 @@ async function startServer() {
         req.user!,
         'UBAH_PENGATURAN',
         'StoreSettings',
-        `Perbarui profil, foto etalase, jam buka, ongkir, promo, koordinat & WA toko`
+        `Perbarui profil, logo, foto etalase, teks beranda, jam buka, ongkir, promo, koordinat, WA & email toko`
       );
       saveDatabase(db);
       res.json({settings: db.settings});
@@ -2378,14 +2442,32 @@ async function startServer() {
         return;
       }
 
-      if (typeof req.body?.active === 'boolean') {
-        if (target.id === req.user!.id && !req.body.active) {
-          res
-            .status(400)
-            .json({error: 'Tidak dapat menonaktifkan akun Anda yang sedang aktif.'});
+      const nextActive = typeof req.body?.active === 'boolean' ? req.body.active : target.active;
+      const nextRole =
+        req.body?.role && VALID_ROLES.includes(req.body.role)
+          ? (req.body.role as DivisionRole)
+          : target.role;
+      const activeOwnerCount = db.staff.filter((s) => s.role === 'PEMILIK' && s.active).length;
+
+      if (target.id === req.user!.id && !nextActive) {
+        res
+          .status(400)
+          .json({error: 'Tidak dapat menonaktifkan akun Anda yang sedang aktif.'});
+        return;
+      }
+      if (target.role === 'PEMILIK' && target.active && activeOwnerCount <= 1) {
+        if (!nextActive) {
+          res.status(400).json({error: 'Minimal satu akun Pemilik aktif harus tetap tersedia.'});
           return;
         }
-        target.active = req.body.active;
+        if (nextRole !== 'PEMILIK') {
+          res.status(400).json({error: 'Tidak dapat menurunkan divisi akun Pemilik aktif terakhir.'});
+          return;
+        }
+      }
+
+      if (typeof req.body?.active === 'boolean') {
+        target.active = nextActive;
       }
 
       if (req.body?.role && VALID_ROLES.includes(req.body.role)) {
@@ -2398,7 +2480,7 @@ async function startServer() {
           });
           return;
         }
-        target.role = req.body.role;
+        target.role = nextRole;
       }
 
       if (typeof req.body?.displayName === 'string') {
@@ -2579,6 +2661,13 @@ async function startServer() {
           if (fromNominalRupiah > 0 && finalSubtotal > fromNominalRupiah) {
             const downRounded = applyPriceRounding(calc.rawSubtotal, roundingStep, 'DOWN');
             finalSubtotal = downRounded <= fromNominalRupiah ? downRounded : calc.rawSubtotal;
+          }
+          if (finalSubtotal <= 0) {
+            finalSubtotal = calc.rawSubtotal;
+          }
+          if (finalSubtotal <= 0) {
+            res.status(400).json({error: 'Subtotal item timbang harus lebih dari Rp 0.'});
+            return;
           }
 
           const linkedProductId = String(raw?.productId || '').trim();
@@ -2952,7 +3041,7 @@ async function startServer() {
         if (nextStatus === 'DISIAPKAN') {
           order.tracking = {
             checkpoint: 'PERSIAPAN_TOKO',
-            locationNote: 'Barang sedang dikemas di Toko Dimas Jaya',
+            locationNote: `Barang sedang dikemas di ${db.settings.name}`,
             progressPercent: 25,
             etaMinutes: order.tracking?.etaMinutes ?? 20,
             courierCoords: order.tracking?.courierCoords ?? db.settings.storeCoords ?? null,
@@ -3033,8 +3122,13 @@ async function startServer() {
           order.paymentStatus = 'BELUM_BAYAR';
           const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
           if (
-            db.ledger.some((l) => l.type === 'MASUK' && l.description.includes(`#${order.orderNumber}`)) &&
-            !db.ledger.some((l) => l.description.includes(refundDesc))
+            db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)) &&
+            !db.ledger.some(
+              (l) =>
+                l.type === 'KELUAR' &&
+                l.category === 'Pembatalan Pesanan' &&
+                hasLedgerTag(l.description, `#${order.orderNumber}`)
+            )
           ) {
             db.ledger.unshift({
               id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
@@ -3085,8 +3179,8 @@ async function startServer() {
           order.qris.gatewayStatus = 'PAID';
           order.qris.paidAt = now;
         }
-        const alreadyLogged = db.ledger.some((l) =>
-          l.description.includes(`#${order.orderNumber}`)
+        const alreadyLogged = db.ledger.some(
+          (l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)
         );
         if (!alreadyLogged) {
           db.ledger.unshift({
@@ -3153,7 +3247,7 @@ async function startServer() {
       }
       order.updatedAt = now;
 
-      if (!db.ledger.some((l) => l.description.includes(`#${order.orderNumber}`))) {
+      if (!db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`))) {
         db.ledger.unshift({
           id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
           type: 'MASUK',
@@ -3312,7 +3406,7 @@ async function startServer() {
         SUDAH_TIBA: 100,
       };
       const defaultNotes: Record<DeliveryCheckpoint, string> = {
-        PERSIAPAN_TOKO: 'Pesanan sedang disiapkan di Toko Dimas Jaya',
+        PERSIAPAN_TOKO: `Pesanan sedang disiapkan di ${db.settings.name}`,
         MENUJU_LOKASI: 'Kurir sedang dalam perjalanan menuju alamat tujuan',
         DEKAT_TUJUAN: 'Kurir sudah dekat lokasi rumah pemesan',
         SUDAH_TIBA: 'Kurir sudah tiba di lokasi tujuan',
@@ -3454,7 +3548,7 @@ async function startServer() {
         sellByWeight: sellByWeight || undefined,
         pricePerKg: sellByWeight ? price : undefined,
         description:
-          description || `${name} tersedia segar setiap hari di Toko Dimas Jaya.`,
+          description || `${name} tersedia segar setiap hari di ${db.settings.name}.`,
         image: uploadedImage || imageByCategory[category] || imageByCategory.Sembako,
         imageAlt: name,
         variants: [
@@ -3525,6 +3619,8 @@ async function startServer() {
           product.pricePerKg = product.pricePerKg || product.variants[0].price;
           product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
           product.unitSummary = 'Pilih timbangan: 1 ons – 1 ton';
+        } else if (!product.sellByWeight) {
+          product.unitSummary = product.variants.map((v) => v.label).join(' · ');
         }
       }
       if (req.body?.pricePerKg !== undefined) {
@@ -3859,7 +3955,15 @@ async function startServer() {
         return;
       }
 
-      if (sourceVar.stock < sourceQty) {
+      if (typeof sourceVar.stockGrams === 'number') {
+        const availGrams = getVariantStockGrams(sourceVar);
+        if (availGrams < sourceQty * 1000) {
+          res.status(409).json({
+            error: `Stok ${sourceVar.label} hanya tersisa ${formatGramsSummary(availGrams).compactWeightLabel}, tidak cukup untuk dipecah.`,
+          });
+          return;
+        }
+      } else if (sourceVar.stock < sourceQty) {
         res.status(409).json({
           error: `Stok ${sourceVar.label} hanya tersisa ${sourceVar.stock}, tidak cukup untuk dipecah.`,
         });
@@ -4180,7 +4284,15 @@ async function startServer() {
         return;
       }
       if (delivery.paymentStatus === 'LUNAS') {
-        res.json({delivery});
+        res.status(409).json({error: 'Tagihan suplai ini sudah berstatus LUNAS.'});
+        return;
+      }
+      const validPayMethods = ['TUNAI', 'QRIS', 'TRANSFER'] as const;
+      const requestedMethod = String(req.body?.paymentMethod || 'TRANSFER')
+        .trim()
+        .toUpperCase();
+      if (!validPayMethods.includes(requestedMethod as (typeof validPayMethods)[number])) {
+        res.status(400).json({error: 'Metode pelunasan suplai harus TUNAI, QRIS, atau TRANSFER.'});
         return;
       }
       const totalBill = delivery.unitCost * delivery.quantity;
@@ -4194,7 +4306,7 @@ async function startServer() {
           category: 'Bayar Hutang Pemasok',
           description: `Pelunasan suplai ${delivery.supplierName}: ${delivery.productName} x${delivery.quantity}`,
           amount: totalBill,
-          paymentMethod: String(req.body?.paymentMethod || 'TRANSFER'),
+          paymentMethod: requestedMethod,
           actorName: req.user!.displayName,
           createdAt: now,
         });
@@ -4438,7 +4550,7 @@ async function startServer() {
       if (
         isFinalizingResolution &&
         complaint.requestedResolution === 'REFUND_DANA' &&
-        !db.ledger.some((l) => l.description.includes(complaint.complaintNumber))
+        !db.ledger.some((l) => hasLedgerTag(l.description, complaint.complaintNumber))
       ) {
         db.ledger.unshift({
           id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
@@ -4460,7 +4572,7 @@ async function startServer() {
       if (
         isFinalizingResolution &&
         complaint.requestedResolution === 'POTONG_TAGIHAN' &&
-        !db.ledger.some((l) => l.description.includes(complaint.complaintNumber))
+        !db.ledger.some((l) => hasLedgerTag(l.description, complaint.complaintNumber))
       ) {
         const cmpPhone = normalizePhoneDigits(complaint.phone);
         const openKasbon = db.kasbon.find((k) => {

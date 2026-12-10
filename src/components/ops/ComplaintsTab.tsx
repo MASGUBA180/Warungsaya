@@ -21,11 +21,12 @@ interface ComplaintsTabProps {
   complaints: ComplaintRecord[];
   products: Product[];
   orders?: Order[];
+  storeName?: string;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
 
-function buildComplaintWhatsappLink(c: ComplaintRecord): string {
+function buildComplaintWhatsappLink(c: ComplaintRecord, storeName = 'Toko Dimas Jaya'): string {
   const digits = (c.phone || '').replace(/\D+/g, '');
   if (!digits) return '';
   const waPhone = digits.startsWith('0')
@@ -37,7 +38,7 @@ function buildComplaintWhatsappLink(c: ComplaintRecord): string {
     typeof window !== 'undefined' && window.location?.origin
       ? `\nPantau status komplain di web: ${window.location.origin}/?lacak=${encodeURIComponent(c.orderNumber)}`
       : '';
-  const msg = `Halo ${c.customerName}, kami dari *Toko Dimas Jaya* menindaklanjuti laporan komplain *${c.complaintNumber}* untuk pesanan *#${c.orderNumber}*.${webLink}\n`;
+  const msg = `Halo ${c.customerName}, kami dari *${storeName}* menindaklanjuti laporan komplain *${c.complaintNumber}* untuk pesanan *#${c.orderNumber}*.${webLink}\n`;
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
 }
 
@@ -46,6 +47,7 @@ export function ComplaintsTab({
   complaints,
   products,
   orders = [],
+  storeName = 'Toko Dimas Jaya',
   authToken,
   onRefresh,
 }: ComplaintsTabProps) {
@@ -250,7 +252,7 @@ export function ComplaintsTab({
             const matchedOrder = orders.find(
               (o) => o.id === c.orderId || o.orderNumber === c.orderNumber
             );
-            const waLink = buildComplaintWhatsappLink(c);
+            const waLink = buildComplaintWhatsappLink(c, storeName);
             return (
               <div
                 key={c.id}

@@ -14,6 +14,7 @@ interface FinanceTabProps {
   ledger: LedgerEntry[];
   kasbon: KasbonRecord[];
   supplierDeliveries?: SupplierDelivery[];
+  storeName?: string;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
@@ -41,6 +42,7 @@ export function FinanceTab({
   ledger,
   kasbon,
   supplierDeliveries = [],
+  storeName = 'Toko Dimas Jaya',
   authToken,
   onRefresh,
 }: FinanceTabProps) {
@@ -385,6 +387,8 @@ export function FinanceTab({
       }
       setConfirmDeleteLedgerId(null);
       await onRefresh();
+    } catch {
+      setLedgerError('Gagal menghubungi server saat menghapus catatan kas.');
     } finally {
       setDeletingLedgerId(null);
     }
@@ -943,7 +947,7 @@ export function FinanceTab({
                   const dueState = remaining > 0 ? getDueStatus(k.dueDate) : null;
                   const waDigits = formatWaPhone(k.phone || '');
                   const waMessage = encodeURIComponent(
-                    `Halo ${k.customerName}, pengingat tagihan bon Toko Dimas Jaya sebesar ${formatRupiah(remaining)}${
+                    `Halo ${k.customerName}, pengingat tagihan bon ${storeName} sebesar ${formatRupiah(remaining)}${
                       k.dueDate ? ` (jatuh tempo ${k.dueDate})` : ''
                     }. Terima kasih.`
                   );
