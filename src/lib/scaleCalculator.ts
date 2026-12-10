@@ -11,12 +11,19 @@ export interface ScaleSettings {
   reverseGramStep: 1 | 5 | 10;
 }
 
+export const RETAIL_SCALE_MAX_GRAMS = 50_000; // 50 kg batas eceran online wajar
+
 export const DEFAULT_SCALE_SETTINGS: ScaleSettings = {
   ponGrams: 500,
   maxGrams: 1_000_000, // 1 ton (FR-1)
   roundingStep: '100',
   roundingDirection: 'NEAREST',
   reverseGramStep: 1,
+};
+
+export const RETAIL_SCALE_SETTINGS: ScaleSettings = {
+  ...DEFAULT_SCALE_SETTINGS,
+  maxGrams: RETAIL_SCALE_MAX_GRAMS,
 };
 
 export interface WeightPart {

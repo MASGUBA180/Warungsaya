@@ -13,6 +13,7 @@ import type {
   StoreHighlightItem,
   StoreOrderStepItem,
   StoreSettings,
+  StoreTestimonialItem,
 } from '../types/store';
 
 function daysFromNowIso(days: number): string {
@@ -26,7 +27,7 @@ export function toSafeCsvCell(value: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-export const CATALOG_SEED_VERSION = 6;
+export const CATALOG_SEED_VERSION = 7;
 
 export const DEPRECATED_BUNDLED_PRODUCT_IDS = [
   'sayur-hijau-harian',
@@ -126,6 +127,27 @@ export const DEFAULT_ORDER_STEPS_LIST: StoreOrderStepItem[] = [
   },
 ];
 
+export const DEFAULT_STORE_TESTIMONIALS: StoreTestimonialItem[] = [
+  {
+    id: 'testi-1',
+    customerName: 'Bu Sari',
+    areaOrNote: 'Warga Gang Makam',
+    quote: 'Beras, telur, dan gas LPG tinggal pesan lewat HP langsung diantar ke teras, tidak perlu antre kalau lagi masak.',
+  },
+  {
+    id: 'testi-2',
+    customerName: 'Pak Hendra',
+    areaOrNote: 'Pelanggan Tetap',
+    quote: 'Timbangan kopinya pas, bisa beli mulai 1 ons sampai kiloan. Harganya juga jelas dan ramah.',
+  },
+  {
+    id: 'testi-3',
+    customerName: 'Mbak Nita',
+    areaOrNote: 'Gunung Batin Udik',
+    quote: 'Praktis sekali buat belanja harian dan popok bayi. Bisa bayar COD di rumah atau langsung scan QRIS.',
+  },
+];
+
 export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
   heroKicker: 'Gang Makam · Gunung Batin Udik · Lampung Tengah',
   heroTitle: 'Belanja Sembako & Kebutuhan Harian Dekat Rumah',
@@ -150,11 +172,16 @@ export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
   orderGuideBadge: 'Panduan Belanja Praktis',
   orderGuideTitle: 'Cara Pesan & Lacak Pengiriman',
   orderGuideSteps: DEFAULT_ORDER_STEPS_LIST.map((s) => ({...s})),
+  returnPolicyNote: 'Komplain & retur maksimal 1 hari setelah barang diterima (sertakan foto bukti).',
+  showTestimonials: true,
+  testimonialsBadge: 'Kata Warga Sekitar',
+  testimonialsTitle: 'Testimoni Pelanggan Tetap',
+  testimonials: DEFAULT_STORE_TESTIMONIALS.map((t) => ({...t})),
   showGallery: true,
   galleryBadge: 'Kelengkapan Rak & Etalase Toko',
   galleryTitle: 'Foto Suasana & Kelengkapan Stok Toko',
   footerServiceNote: 'Melayani warga Gunung Batin Udik, Lampung Tengah.',
-  footerPaymentNote: 'Pembayaran Tunai, COD Antar Lokal & QRIS Dinamis',
+  footerPaymentNote: 'Pembayaran Tunai, COD, QRIS Dinamis, Transfer Bank & E-Wallet',
   addressPlaceholder: 'Contoh: Gang Makam RT 02, rumah pagar hijau',
 };
 
@@ -168,7 +195,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     'Gang Makam, Kampung Gunung Batin Udik, Kec. Terusan Nunyai, Kab. Lampung Tengah, Lampung',
   hours: '06.30 – 21.00 WIB',
   daysOpen: 'Buka Setiap Hari (Senin – Minggu)',
-  deliveryArea: 'Gratis antar sekitar Gang Makam & Gunung Batin Udik (min. belanja Rp 50.000)',
+  deliveryArea:
+    'Gratis antar sekitar Gang Makam & Gunung Batin Udik (min. belanja Rp 50.000; ongkir Rp 5.000 di bawah batas). Luar Gang Makam / antardusun menyesuaikan jarak.',
   deliveryFee: 5000,
   freeDeliveryMin: 50000,
   mapsUrl:
@@ -181,6 +209,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   email: 'pratamathomas929@gmail.com',
   qrisMerchantName: 'TOKO DIMAS JAYA',
   qrisNmid: 'ID1020260000188',
+  transferBankInfo:
+    'Transfer Bank BRI / BCA / Mandiri a.n. Toko Dimas Jaya — kirim bukti transfer ke WA 085769535733',
+  ewalletInfo: 'DANA / GoPay / ShopeePay / OVO a.n. Toko Dimas Jaya — 085769535733',
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',
@@ -294,6 +325,7 @@ export const SEED_VARIANT_COSTS: Record<string, number> = {
   'wafer-cokelat': 8000,
   'keripik-kentang': 9000,
   'galon-tukar': 16500,
+  'galon-isi-ulang-ro': 5000,
   'air-dus-24': 18500,
   'teh-dingin-6': 19500,
   'lpg-3kg-tukar': 19500,
@@ -311,6 +343,8 @@ export const SEED_VARIANT_COSTS: Record<string, number> = {
   'sikat-gigi-isi2': 12500,
   'sabun-piring-750': 11000,
   'deterjen-1500': 24500,
+  'deterjen-bubuk-800': 14500,
+  'minuman-sachet-1renceng': 11000,
   'pel-lantai-780': 12500,
   'pewangi-pakaian-800': 14500,
   'kayu-putih-60ml': 21000,
@@ -940,6 +974,20 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
       {id: 'teh-tubruk-3pcs', label: '3 Pak Teh Tubruk', sku: '8995007', price: 15000, stock: 20, minStock: 6, expiryDate: daysFromNowIso(260)},
     ],
   },
+  {
+    id: 'minuman-sachet-kopi',
+    name: 'Minuman Kopi Instan Sachet (1 Renceng)',
+    category: 'Kopi & Gula',
+    unitSummary: '1 Renceng (10 Sachet)',
+    availability: 'Stok Tersedia',
+    description:
+      'Minuman kopi instan sachet praktis siap seduh panas atau dingin, isi 1 renceng (10 sachet).',
+    image: CATEGORY_FALLBACK_IMAGES['Kopi & Gula'],
+    imageAlt: 'Minuman kopi instan sachet 1 renceng isi 10 sachet',
+    variants: [
+      {id: 'minuman-sachet-1renceng', label: '1 Renceng (10 Sachet)', sku: '8995008', price: 14000, stock: 28, minStock: 6, expiryDate: daysFromNowIso(240)},
+    ],
+  },
 
   // === SNACK & ROTI ===
   {
@@ -1018,14 +1066,15 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     id: 'air-mineral-galon',
     name: 'Air Mineral Galon 19 Liter',
     category: 'Galon & Minuman',
-    unitSummary: 'Tukar Galon 19 L',
+    unitSummary: 'Isi Ulang RO · Tukar Galon 19 L',
     availability: 'Siap Antar',
     description:
-      'Air mineral galon higienis segel pabrik siap antar ke rumah sekitar Gang Makam.',
+      'Tersedia isi ulang air galon depot RO higienis dan tukar galon mineral segel pabrik siap antar ke rumah sekitar Gang Makam.',
     image: CATEGORY_FALLBACK_IMAGES['Galon & Minuman'],
     imageAlt: 'Air mineral galon 19 liter',
     variants: [
-      {id: 'galon-tukar', label: 'Tukar Galon (19 L)', sku: '8997001', price: 20000, stock: 20, minStock: 6},
+      {id: 'galon-isi-ulang-ro', label: 'Isi Ulang Depot RO (19 L)', sku: '8997006', price: 7000, stock: 30, minStock: 8},
+      {id: 'galon-tukar', label: 'Tukar Galon Pabrik (19 L)', sku: '8997001', price: 20000, stock: 20, minStock: 6},
     ],
   },
   {
@@ -1244,6 +1293,20 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     imageAlt: 'Deterjen cair 1,5 Liter',
     variants: [
       {id: 'deterjen-1500', label: 'Pouch 1,5 Liter', sku: '8999102', price: 29000, stock: 14, minStock: 4},
+    ],
+  },
+  {
+    id: 'deterjen-bubuk-kiloan',
+    name: 'Deterjen Bubuk Bersih 800 gr',
+    category: 'Kebersihan',
+    unitSummary: 'Bungkus 800 gr',
+    availability: 'Stok Tersedia',
+    description:
+      'Deterjen bubuk konsentrat berbusa lembut angkat noda membandel dan wangi segar tahan lama.',
+    image: CATEGORY_FALLBACK_IMAGES.Kebersihan,
+    imageAlt: 'Deterjen bubuk pakaian 800 gram',
+    variants: [
+      {id: 'deterjen-bubuk-800', label: 'Bungkus 800 gr', sku: '8999108', price: 18000, stock: 22, minStock: 5},
     ],
   },
   {
@@ -1682,6 +1745,7 @@ export function resolveStorefrontContent(
       ...base,
       highlights: base.highlights.map((h) => ({...h})),
       orderGuideSteps: base.orderGuideSteps.map((s) => ({...s})),
+      testimonials: base.testimonials.map((t) => ({...t})),
     };
   }
   return {
@@ -1739,6 +1803,27 @@ export function resolveStorefrontContent(
             text: cleanText(s.text, '', 240, true),
           }))
       : base.orderGuideSteps.map((s) => ({...s})),
+    returnPolicyNote: cleanText(raw.returnPolicyNote, base.returnPolicyNote, 240),
+    showTestimonials:
+      raw.showTestimonials === undefined ? base.showTestimonials : Boolean(raw.showTestimonials),
+    testimonialsBadge: cleanText(raw.testimonialsBadge, base.testimonialsBadge, 100),
+    testimonialsTitle: cleanText(raw.testimonialsTitle, base.testimonialsTitle, 120),
+    testimonials: Array.isArray(raw.testimonials)
+      ? raw.testimonials
+          .slice(0, 6)
+          .filter((t): t is StoreTestimonialItem => Boolean(t && typeof t === 'object'))
+          .map((t, idx) => ({
+            id:
+              String(t.id || '')
+                .trim()
+                .replace(/[^a-zA-Z0-9_-]/g, '')
+                .slice(0, 40) || `testi-${idx + 1}`,
+            customerName: cleanText(t.customerName, `Warga ${idx + 1}`, 40),
+            areaOrNote: cleanText(t.areaOrNote, '', 60, true),
+            quote: cleanText(t.quote, '', 260, true),
+          }))
+          .filter((t) => t.quote.length > 0)
+      : base.testimonials.map((t) => ({...t})),
     showGallery: raw.showGallery === undefined ? base.showGallery : Boolean(raw.showGallery),
     galleryBadge: cleanText(raw.galleryBadge, base.galleryBadge, 100),
     galleryTitle: cleanText(raw.galleryTitle, base.galleryTitle, 140),
@@ -1790,6 +1875,23 @@ export function sanitizeStorefrontContent(
         .filter((s) => s.title.length > 0)
     : current.orderGuideSteps;
 
+  const nextTestimonials = Array.isArray(raw.testimonials)
+    ? raw.testimonials
+        .slice(0, 6)
+        .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+        .map((t, idx) => ({
+          id:
+            String(t.id || '')
+              .trim()
+              .replace(/[^a-zA-Z0-9_-]/g, '')
+              .slice(0, 40) || `testi-${idx + 1}`,
+          customerName: String(t.customerName || '').trim().slice(0, 40),
+          areaOrNote: String(t.areaOrNote || '').trim().slice(0, 60),
+          quote: String(t.quote || '').trim().slice(0, 260),
+        }))
+        .filter((t) => t.customerName.length > 0 && t.quote.length > 0)
+    : current.testimonials;
+
   return {
     heroKicker: cleanText(raw.heroKicker, current.heroKicker, 140),
     heroTitle: cleanText(raw.heroTitle, current.heroTitle, 140),
@@ -1831,6 +1933,14 @@ export function sanitizeStorefrontContent(
     orderGuideBadge: cleanText(raw.orderGuideBadge, current.orderGuideBadge, 100),
     orderGuideTitle: cleanText(raw.orderGuideTitle, current.orderGuideTitle, 120),
     orderGuideSteps: nextOrderSteps,
+    returnPolicyNote: cleanText(raw.returnPolicyNote, current.returnPolicyNote, 240),
+    showTestimonials:
+      raw.showTestimonials === undefined
+        ? current.showTestimonials
+        : Boolean(raw.showTestimonials),
+    testimonialsBadge: cleanText(raw.testimonialsBadge, current.testimonialsBadge, 100),
+    testimonialsTitle: cleanText(raw.testimonialsTitle, current.testimonialsTitle, 120),
+    testimonials: nextTestimonials,
     showGallery: raw.showGallery === undefined ? current.showGallery : Boolean(raw.showGallery),
     galleryBadge: cleanText(raw.galleryBadge, current.galleryBadge, 100),
     galleryTitle: cleanText(raw.galleryTitle, current.galleryTitle, 140),

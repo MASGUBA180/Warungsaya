@@ -1,0 +1,149 @@
+CATATAN PERBAIKAN WEBSITE - TOKO DIMAS JAYA
+Website: https://warungsaya.dimasjaya.workers.dev
+=====================================================
+
+1. LENGKAPI HARGA & UKURAN (PALING PENTING)
+-----------------------------------------------------
+[ ] Beras Pulen          | per kg          | Rp 14.000 | Stok: ____
+[ ] Minyak Goreng        | per ______      | Rp ______ | Stok: ____
+[ ] Telur Ayam           | per ______      | Rp ______ | Stok: ____
+[ ] Gula Pasir           | per ______      | Rp ______ | Stok: ____
+[ ] Gula Aren            | per ______      | Rp ______ | Stok: ____
+[ ] Kopi Robusta Lampung | per ______ gr   | Rp ______ | Stok: ____
+[ ] Mie Instan           | per ______      | Rp ______ | Stok: ____
+[ ] Kecap Manis          | per ______      | Rp ______ | Stok: ____
+[ ] Deterjen Bubuk       | per ______      | Rp ______ | Stok: ____
+[ ] Sabun Cuci Piring    | per ______      | Rp ______ | Stok: ____
+[ ] Sabun Mandi          | per ______      | Rp ______ | Stok: ____
+[ ] Pasta Gigi           | per ______      | Rp ______ | Stok: ____
+[ ] Isi Ulang Galon      | per galon       | Rp ______ | Stok: ____
+[ ] Air Mineral          | per ______      | Rp ______ | Stok: ____
+[ ] LPG 3 kg             | per tabung      | Rp ______ | Stok: ____
+
+2. PERBAIKI HAL KECIL
+-----------------------------------------------------
+[ ] Ganti "timbang 1 ons - 1 ton" jadi batas wajar (misal 1 ons - 50 kg)
+[ ] Tulis area antar yang jelas + ongkir kalau di luar Gang Makam
+[ ] Tambah metode bayar lain kalau bisa (transfer / e-wallet)
+[ ] Ganti link Maps dengan pin lokasi toko asli
+    (Google Maps > cari toko > Bagikan > salin link)
+[ ] Tulis aturan retur/komplain singkat
+    Contoh: "Komplain maks. 1 hari setelah barang diterima"
+
+3. TAMBAHAN BIAR LEBIH MEYAKINKAN
+-----------------------------------------------------
+[ ] Foto produk (pakai HP saja cukup)
+[ ] Foto depan toko
+[ ] 2-3 testimoni pelanggan tetap (nama depan saja)
+[ ] Pertimbangkan produk baru: tepung, garam, susu, snack,
+    minuman sachet, pembersih lantai
+
+4. TES SEBAGAI PELANGGAN (DARI HP)
+-----------------------------------------------------
+[ ] Masukkan barang ke keranjang
+[ ] Coba checkout COD
+[ ] Coba bayar QRIS
+[ ] Cek pesanan masuk ke WhatsApp / dashboard
+[ ] Coba fitur pelacakan pesanan
+[ ] Coba buat akun pelanggan
+[ ] Coba ajukan retur/komplain
+
+CATATAN TAMBAHAN
+-----------------------------------------------------
+Jam buka     : 06.30 - 21.00 WIB (setiap hari)
+Gratis antar : min. belanja Rp 50.000 (ongkir Rp 5.000 di bawahnya)
+WhatsApp     : 085769535733
+
+
+=====================================================
+ALUR AUDIT LENGKAP (URUTAN PENGECEKAN)
+=====================================================
+Cara pakai: kerjakan berurutan dari ALUR A sampai E.
+Tandai hasil di tiap baris:  [OK] berfungsi | [!] bermasalah | [X] tidak ada
+Kalau [!] atau [X], tulis catatan singkat di sebelahnya.
+
+Data pengaudit
+Nama       : ______________   Tanggal : ____________
+Perangkat  : ______________   Browser : ____________
+
+
+ALUR A - PELANGGAN BARU (dari buka web sampai pesan)
+-----------------------------------------------------
+A1.  Buka website lewat HP                    [ ]  Catatan: ______
+A2.  Halaman terbuka < 5 detik, ada gembok    [ ]  Catatan: ______
+A3.  Lihat katalog + harga + foto + stok      [ ]  Catatan: ______
+A4.  Pakai pencarian / kategori               [ ]  Catatan: ______
+A5.  Masukkan 3 barang ke keranjang           [ ]  Catatan: ______
+A6.  Ubah jumlah dan hapus 1 barang           [ ]  Catatan: ______
+A7.  Cek total harga benar                    [ ]  Catatan: ______
+A8.  Belanja di bawah Rp50.000 -> ongkir 5.000 [ ]  Catatan: ______
+A9.  Belanja Rp50.000 ke atas -> gratis ongkir [ ]  Catatan: ______
+A10. Daftar akun / masuk                      [ ]  Catatan: ______
+A11. Isi alamat dan nomor HP                  [ ]  Catatan: ______
+A12. Pilih metode: COD / Ambil di toko / QRIS [ ]  Catatan: ______
+A13. Konfirmasi pesanan muncul                [ ]  Catatan: ______
+
+
+ALUR B - PEMBAYARAN
+-----------------------------------------------------
+B1.  COD: pesanan tercatat                    [ ]  Catatan: ______
+B2.  Ambil di toko: pesanan tercatat          [ ]  Catatan: ______
+B3.  QRIS muncul dengan nominal otomatis      [ ]  Catatan: ______
+B4.  Bayar QRIS -> status berubah jadi lunas  [ ]  Catatan: ______
+B5.  Bukti / struk pesanan bisa dilihat       [ ]  Catatan: ______
+
+
+ALUR C - PASCA PESAN (PELANGGAN)
+-----------------------------------------------------
+C1.  Pesanan muncul di riwayat belanja        [ ]  Catatan: ______
+C2.  Status berubah: diproses -> diantar -> selesai [ ]  Catatan: ______
+C3.  Peta pengantaran tampil                  [ ]  Catatan: ______
+C4.  Pelanggan dapat notifikasi               [ ]  Catatan: ______
+C5.  Ajukan retur/komplain + unggah foto      [ ]  Catatan: ______
+C6.  Status komplain bisa dilihat             [ ]  Catatan: ______
+C7.  Lupa password berfungsi                  [ ]  Catatan: ______
+
+
+ALUR D - ADMIN / PEMILIK TOKO
+-----------------------------------------------------
+D1.  Masuk halaman admin (wajib password)     [ ]  Catatan: ______
+D2.  Pesanan tadi muncul di daftar masuk      [ ]  Catatan: ______
+D3.  Ada notifikasi pesanan baru              [ ]  Catatan: ______
+D4.  Ubah status pesanan -> pelanggan melihat [ ]  Catatan: ______
+D5.  Tambah produk baru                       [ ]  Catatan: ______
+D6.  Ubah harga produk                        [ ]  Catatan: ______
+D7.  Ubah stok -> tampil di katalog           [ ]  Catatan: ______
+D8.  Atur ongkir dan area antar               [ ]  Catatan: ______
+D9.  Tanggapi komplain pelanggan              [ ]  Catatan: ______
+D10. Lihat laporan penjualan                  [ ]  Catatan: ______
+D11. Catat kasbon / utang pelanggan           [ ]  Catatan: ______
+D12. Peringatan stok menipis                  [ ]  Catatan: ______
+
+
+ALUR E - KEAMANAN & KESTABILAN
+-----------------------------------------------------
+E1.  Halaman admin tidak bisa dibuka tanpa login   [ ]  Catatan: ______
+E2.  Pelanggan A tidak bisa lihat data pelanggan B [ ]  Catatan: ______
+E3.  Password tersembunyi saat diketik             [ ]  Catatan: ______
+E4.  Tampilan rapi di HP kecil                     [ ]  Catatan: ______
+E5.  Tombol mudah ditekan, tulisan terbaca         [ ]  Catatan: ______
+E6.  Koneksi lambat: web tetap bisa dipakai        [ ]  Catatan: ______
+
+
+TEMUAN MASALAH (isi saat audit)
+-----------------------------------------------------
+No | Kode alur | Masalah | Tingkat (Rendah/Sedang/Tinggi/Toko tak bisa jualan)
+1  | ________ | ____________________________ | ________
+2  | ________ | ____________________________ | ________
+3  | ________ | ____________________________ | ________
+4  | ________ | ____________________________ | ________
+5  | ________ | ____________________________ | ________
+
+
+KESIMPULAN
+-----------------------------------------------------
+Nilai keseluruhan (1-5): ____
+3 hal yang diperbaiki dulu:
+1. ______________________________
+2. ______________________________
+3. ______________________________

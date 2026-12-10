@@ -37,7 +37,7 @@ export type DeliveryCheckpoint =
   | 'DEKAT_TUJUAN'
   | 'SUDAH_TIBA';
 
-export type PaymentMethod = 'COD' | 'TUNAI' | 'QRIS' | 'KASBON';
+export type PaymentMethod = 'COD' | 'TUNAI' | 'QRIS' | 'TRANSFER' | 'EWALLET' | 'KASBON';
 
 export type PaymentStatus = 'BELUM_BAYAR' | 'MENUNGGU_QRIS' | 'LUNAS' | 'KASBON';
 
@@ -148,6 +148,13 @@ export interface StoreOrderStepItem {
   text: string;
 }
 
+export interface StoreTestimonialItem {
+  id: string;
+  customerName: string;
+  areaOrNote?: string;
+  quote: string;
+}
+
 export interface StorefrontContentConfig {
   heroKicker: string;
   heroTitle: string;
@@ -170,6 +177,11 @@ export interface StorefrontContentConfig {
   orderGuideBadge: string;
   orderGuideTitle: string;
   orderGuideSteps: StoreOrderStepItem[];
+  returnPolicyNote: string;
+  showTestimonials: boolean;
+  testimonialsBadge: string;
+  testimonialsTitle: string;
+  testimonials: StoreTestimonialItem[];
   showGallery: boolean;
   galleryBadge: string;
   galleryTitle: string;
@@ -200,6 +212,8 @@ export interface StoreSettings {
   email?: string;
   qrisMerchantName?: string;
   qrisNmid?: string;
+  transferBankInfo?: string;
+  ewalletInfo?: string;
   promoBanner?: PromotionalBannerConfig;
   storefrontContent?: StorefrontContentConfig;
 }

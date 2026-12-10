@@ -2,10 +2,13 @@ import {
   Camera,
   Check,
   Copy,
+  Landmark,
   MessageCircle,
   MessageSquareWarning,
   RefreshCw,
+  RotateCcw,
   Search,
+  Smartphone,
   Trash2,
   Truck,
   X,
@@ -26,6 +29,7 @@ import {
   formatShortDate,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
+  resolveStorefrontContent,
 } from '../lib/storeData';
 import type {
   ComplaintCategory,
@@ -104,6 +108,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   COD: 'Bayar di Tempat (COD)',
   TUNAI: 'Tunai di Toko',
   QRIS: 'QRIS Dinamis Otomatis',
+  TRANSFER: 'Transfer Bank',
+  EWALLET: 'E-Wallet',
   KASBON: 'Kasbon Pelanggan',
 };
 
@@ -612,6 +618,35 @@ export function OrderTrackModal({
                 </div>
               )}
 
+              {(result.paymentMethod === 'TRANSFER' || result.paymentMethod === 'EWALLET') &&
+                result.paymentStatus !== 'LUNAS' &&
+                result.status !== 'DIBATALKAN' && (
+                  <div className="p-4 sm:px-5 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs">
+                    <p className="font-bold text-[#14532D] dark:text-emerald-300 flex items-center gap-1.5">
+                      {result.paymentMethod === 'TRANSFER' ? (
+                        <Landmark className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {result.paymentMethod === 'TRANSFER'
+                          ? 'Menunggu Konfirmasi Transfer Bank'
+                          : 'Menunggu Konfirmasi E-Wallet'}
+                      </span>
+                    </p>
+                    <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                      {result.paymentMethod === 'TRANSFER'
+                        ? settings?.transferBankInfo ||
+                          'Hubungi WhatsApp toko untuk nomor rekening transfer bank.'
+                        : settings?.ewalletInfo ||
+                          'Hubungi WhatsApp toko untuk nomor E-Wallet resmi toko.'}
+                    </p>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                      Total tagihan: {formatRupiah(result.total)} · Kode: {result.orderNumber}
+                    </p>
+                  </div>
+                )}
+
               {/* Automated WhatsApp Notifications */}
               {result.whatsappNotifications && result.whatsappNotifications.length > 0 && (
                 <div className="p-4 sm:px-5 bg-emerald-50/70 dark:bg-emerald-950/30 border-b border-zinc-200 dark:border-zinc-800 space-y-2">
@@ -836,6 +871,10 @@ export function OrderTrackModal({
                     >
                       <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                         Ajukan Komplain / Retur untuk {result.orderNumber}
+                      </p>
+                      <p className="text-[11px] text-zinc-600 dark:text-zinc-400 flex items-start gap-1.5 bg-zinc-50 dark:bg-zinc-800/70 rounded-lg p-2.5 border border-zinc-200 dark:border-zinc-700">
+                        <RotateCcw className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{resolveStorefrontContent(settings?.storefrontContent).returnPolicyNote}</span>
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <select

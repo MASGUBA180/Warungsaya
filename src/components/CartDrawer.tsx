@@ -2,12 +2,14 @@ import {
   Check,
   Clock,
   Copy,
+  Landmark,
   MapPin,
   MessageCircle,
   Minus,
   Plus,
   QrCode,
   ShoppingBag,
+  Smartphone,
   Store,
   Trash2,
   Truck,
@@ -114,7 +116,9 @@ export function CartDrawer({
   const [customerName, setCustomerName] = useState(customer?.name || '');
   const [phone, setPhone] = useState(customer?.phone || '');
   const [deliveryMethod, setDeliveryMethod] = useState<'cod' | 'pickup'>('cod');
-  const [paymentChoice, setPaymentChoice] = useState<'PAY_ON_DELIVERY' | 'QRIS'>('PAY_ON_DELIVERY');
+  const [paymentChoice, setPaymentChoice] = useState<
+    'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET'
+  >('PAY_ON_DELIVERY');
   const [addressNote, setAddressNote] = useState(
     customer?.defaultAddress || 'Gang Makam, Gunung Batin Udik'
   );
@@ -244,9 +248,13 @@ export function CartDrawer({
             paymentMethod:
               paymentChoice === 'QRIS'
                 ? 'QRIS'
-                : deliveryMethod === 'cod'
-                  ? 'COD'
-                  : 'TUNAI',
+                : paymentChoice === 'TRANSFER'
+                  ? 'TRANSFER'
+                  : paymentChoice === 'EWALLET'
+                    ? 'EWALLET'
+                    : deliveryMethod === 'cod'
+                      ? 'COD'
+                      : 'TUNAI',
             addressNote:
               deliveryMethod === 'cod'
                 ? addressNote.trim()
@@ -326,11 +334,21 @@ export function CartDrawer({
       `Metode Pengiriman: ${formatDeliveryMethodLabel(receipt.deliveryMethod)}`,
       `Pembayaran: ${
         receipt.paymentMethod === 'QRIS'
-          ? `QRIS (${receipt.paymentStatus})`
-          : receipt.deliveryMethod === 'pickup'
-            ? 'Tunai di Toko'
-            : 'Bayar di Tempat (COD)'
+          ? `QRIS (${receipt.paymentStatus || 'BELUM_BAYAR'})`
+          : receipt.paymentMethod === 'TRANSFER'
+            ? `Transfer Bank (${receipt.paymentStatus || 'BELUM_BAYAR'})`
+            : receipt.paymentMethod === 'EWALLET'
+              ? `E-Wallet (${receipt.paymentStatus || 'BELUM_BAYAR'})`
+              : receipt.deliveryMethod === 'pickup'
+                ? 'Tunai di Toko'
+                : 'Bayar di Tempat (COD)'
       }`,
+      ...(receipt.paymentMethod === 'TRANSFER' && settings.transferBankInfo
+        ? [`Info Rekening: ${settings.transferBankInfo}`]
+        : []),
+      ...(receipt.paymentMethod === 'EWALLET' && settings.ewalletInfo
+        ? [`Info E-Wallet: ${settings.ewalletInfo}`]
+        : []),
       `${receipt.deliveryMethod === 'pickup' ? 'Lokasi Toko' : 'Alamat Antar'}: ${receipt.addressNote}`,
       ...(receipt.notes ? [`Catatan: ${receipt.notes}`] : []),
       '',
@@ -413,7 +431,11 @@ export function CartDrawer({
               <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {receipt.paymentMethod === 'QRIS' && receipt.paymentStatus !== 'LUNAS'
                   ? 'Scan kode QRIS dinamis di bawah ini agar kasir & kurir langsung memproses pesanan Anda.'
-                  : 'Pesanan Anda telah masuk ke sistem kasir & gudang Toko Dimas Jaya.'}
+                  : receipt.paymentMethod === 'TRANSFER' && receipt.paymentStatus !== 'LUNAS'
+                    ? 'Silakan transfer sesuai total belanja lalu kirim bukti transfer ke WhatsApp toko untuk verifikasi kasir.'
+                    : receipt.paymentMethod === 'EWALLET' && receipt.paymentStatus !== 'LUNAS'
+                      ? 'Silakan bayar melalui E-Wallet toko sesuai nominal lalu konfirmasi ke kasir via WhatsApp.'
+                      : 'Pesanan Anda telah masuk ke sistem kasir & gudang Toko Dimas Jaya.'}
               </p>
             </div>
 
@@ -447,6 +469,34 @@ export function CartDrawer({
                 confirming={confirmingQris}
               />
             )}
+
+            {(receipt.paymentMethod === 'TRANSFER' || receipt.paymentMethod === 'EWALLET') &&
+              receipt.paymentStatus !== 'LUNAS' && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 space-y-2 text-xs">
+                  <div className="flex items-center gap-2 font-bold text-[#14532D] dark:text-emerald-300">
+                    {receipt.paymentMethod === 'TRANSFER' ? (
+                      <Landmark className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>
+                      {receipt.paymentMethod === 'TRANSFER'
+                        ? 'Instruksi Transfer Bank Toko'
+                        : 'Instruksi Pembayaran E-Wallet'}
+                    </span>
+                  </div>
+                  <p className="text-zinc-800 dark:text-zinc-200 leading-relaxed whitespace-pre-line">
+                    {receipt.paymentMethod === 'TRANSFER'
+                      ? settings.transferBankInfo ||
+                        'Hubungi WhatsApp toko untuk nomor rekening Transfer Bank terbaru.'
+                      : settings.ewalletInfo ||
+                        'Hubungi WhatsApp toko untuk nomor E-Wallet (DANA/OVO/GoPay/ShopeePay).'}
+                  </p>
+                  <p className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                    Nominal pas: {formatRupiah(receipt.total)} · Berita: {receipt.orderNumber}
+                  </p>
+                </div>
+              )}
 
             <div className="space-y-3">
               <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
@@ -517,9 +567,17 @@ export function CartDrawer({
                       ? receipt.paymentStatus === 'LUNAS'
                         ? 'QRIS Lunas'
                         : 'QRIS Dinamis'
-                      : receipt.deliveryMethod === 'pickup'
-                        ? 'Tunai di Toko'
-                        : 'COD'}
+                      : receipt.paymentMethod === 'TRANSFER'
+                        ? receipt.paymentStatus === 'LUNAS'
+                          ? 'Transfer Lunas'
+                          : 'Transfer Bank'
+                        : receipt.paymentMethod === 'EWALLET'
+                          ? receipt.paymentStatus === 'LUNAS'
+                            ? 'E-Wallet Lunas'
+                            : 'E-Wallet'
+                          : receipt.deliveryMethod === 'pickup'
+                            ? 'Tunai di Toko'
+                            : 'COD'}
                     )
                   </span>
                   <span className="tabular-price">{formatRupiah(receipt.total)}</span>
@@ -875,7 +933,47 @@ export function CartDrawer({
                     <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>QRIS Dinamis</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentChoice('TRANSFER')}
+                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      paymentChoice === 'TRANSFER'
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Landmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Transfer Bank</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentChoice('EWALLET')}
+                    className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      paymentChoice === 'EWALLET'
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                        : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>E-Wallet</span>
+                  </button>
                 </div>
+                {(paymentChoice === 'TRANSFER' || paymentChoice === 'EWALLET') && (
+                  <div className="rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 text-xs text-zinc-700 dark:text-zinc-300 space-y-1">
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      {paymentChoice === 'TRANSFER'
+                        ? 'Tujuan Transfer Bank Toko'
+                        : 'Tujuan E-Wallet Toko'}
+                    </p>
+                    <p className="leading-relaxed">
+                      {paymentChoice === 'TRANSFER'
+                        ? settings.transferBankInfo ||
+                          'Nomor rekening akan dikonfirmasi oleh kasir via WhatsApp.'
+                        : settings.ewalletInfo ||
+                          'Nomor E-Wallet (DANA/OVO/GoPay) akan dikonfirmasi via WhatsApp.'}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-3">
@@ -994,7 +1092,11 @@ export function CartDrawer({
                   ? 'Mengirim Pesanan...'
                   : paymentChoice === 'QRIS'
                     ? `Buat Pesanan & Tampilkan QRIS (${formatDeliveryMethodLabel(deliveryMethod)})`
-                    : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Antar · COD' : 'Ambil di Toko'})`}
+                    : paymentChoice === 'TRANSFER'
+                      ? `Buat Pesanan · Transfer Bank (${formatDeliveryMethodLabel(deliveryMethod)})`
+                      : paymentChoice === 'EWALLET'
+                        ? `Buat Pesanan · E-Wallet (${formatDeliveryMethodLabel(deliveryMethod)})`
+                        : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Antar · COD' : 'Ambil di Toko'})`}
               </button>
               {cartWhatsappHref && (
                 <a

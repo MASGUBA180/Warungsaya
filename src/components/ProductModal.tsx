@@ -6,6 +6,7 @@ import {
   convertInputToGrams,
   formatGramsSummary,
   formatRupiahInt,
+  RETAIL_SCALE_MAX_GRAMS,
   SCALE_UNIT_SHORT,
   type ScaleUnit,
 } from '../lib/scaleCalculator';
@@ -145,6 +146,15 @@ export function ProductModal({
         weightDisplay: calc.weightDisplay,
         unitPrice: calc.finalSubtotal,
         error: 'Berat minimal pembelian online 10 gram (min. Rp 100).',
+      };
+    }
+    if (calc.netGrams > RETAIL_SCALE_MAX_GRAMS) {
+      return {
+        valid: false,
+        grams: calc.netGrams,
+        weightDisplay: calc.weightDisplay,
+        unitPrice: calc.finalSubtotal,
+        error: 'Pembelian timbangan online maksimal 50 kg per item.',
       };
     }
     if (calc.netGrams > remainingGrams) {
@@ -310,7 +320,7 @@ export function ProductModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
                         <Scale className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                        <span>Pilih Timbangan (Mulai 1 Ons = 100 g)</span>
+                        <span>Pilih Timbangan (1 Ons – Maks. 50 Kg)</span>
                       </p>
                       <span className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
                         {formatRupiah(Math.round(pricePerKg / 10))}/ons
@@ -484,8 +494,7 @@ export function ProductModal({
                                 <option value="ons">ons (100 g)</option>
                                 <option value="gram">gram (g)</option>
                                 <option value="pon">pon (500 g)</option>
-                                <option value="kg">kg (1.000 g)</option>
-                                <option value="kuintal">kuintal (100 kg)</option>
+                                <option value="kg">kg (maks. 50 kg)</option>
                               </select>
                             </div>
                           </div>

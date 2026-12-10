@@ -5,8 +5,10 @@ import {
   Clock,
   Eye,
   EyeOff,
+  KeyRound,
   LogOut,
   MapPin,
+  MessageCircle,
   MessageSquareWarning,
   Package,
   RefreshCw,
@@ -22,6 +24,7 @@ import {ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState} from 
 import {apiFetch} from '../lib/apiClient';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
+import {normalizeWhatsappNumber} from '../lib/qrisHelpers';
 import {
   COMPLAINT_CATEGORY_LABELS,
   COMPLAINT_RESOLUTION_LABELS,
@@ -30,6 +33,7 @@ import {
   formatShortDate,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
+  resolveStorefrontContent,
 } from '../lib/storeData';
 import type {
   ComplaintCategory,
@@ -75,13 +79,15 @@ export function CustomerAccountModal({
   onOpenOrderTracker,
   onReorderItems,
 }: CustomerAccountModalProps) {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [defaultAddress, setDefaultAddress] = useState('Gang Makam, Gunung Batin Udik');
   const [passcode, setPasscode] = useState('');
+  const [resetOrderCode, setResetOrderCode] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
 
   // Authenticated portal tabs
@@ -338,8 +344,30 @@ export function CustomerAccountModal({
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
+    setAuthSuccess('');
     setAuthLoading(true);
     try {
+      if (authMode === 'forgot') {
+        const res = await apiFetch<{reset?: boolean; error?: string}>('/api/customer/reset-password', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            phone: phone.trim(),
+            orderNumber: resetOrderCode.trim().toUpperCase(),
+            newPasscode: passcode,
+          }),
+        });
+        if (!res.ok || !res.data.reset) {
+          setAuthError(res.data.error || 'Gagal mereset kata sandi akun pelanggan.');
+          return;
+        }
+        setPasscode('');
+        setResetOrderCode('');
+        setAuthMode('login');
+        setAuthSuccess('Kata sandi baru berhasil disimpan. Silakan masuk dengan nomor HP dan kata sandi baru Anda.');
+        return;
+      }
+
       const endpoint =
         authMode === 'register' ? '/api/customer/register' : '/api/customer/login';
       const payload =
@@ -580,20 +608,22 @@ export function CustomerAccountModal({
                 onClick={() => {
                   setAuthMode('login');
                   setAuthError('');
+                  setAuthSuccess('');
                 }}
                 className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
-                  authMode === 'login'
+                  authMode === 'login' || authMode === 'forgot'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                Masuk Pelanggan
+                {authMode === 'forgot' ? 'Reset Kata Sandi' : 'Masuk Pelanggan'}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setAuthMode('register');
                   setAuthError('');
+                  setAuthSuccess('');
                 }}
                 className={`py-2 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                   authMode === 'register'
@@ -604,6 +634,15 @@ export function CustomerAccountModal({
                 Daftar Akun Baru
               </button>
             </div>
+
+            {authSuccess && (
+              <p
+                role="status"
+                className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-lg p-3"
+              >
+                {authSuccess}
+              </p>
+            )}
 
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               {authMode === 'register' && (
@@ -625,7 +664,7 @@ export function CustomerAccountModal({
 
               <div>
                 <label htmlFor="cust-phone" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Nomor HP / WhatsApp
+                  {authMode === 'forgot' ? 'Nomor HP Terdaftar' : 'Nomor HP / WhatsApp'}
                 </label>
                 <input
                   id="cust-phone"
@@ -637,6 +676,23 @@ export function CustomerAccountModal({
                   className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                 />
               </div>
+
+              {authMode === 'forgot' && (
+                <div>
+                  <label htmlFor="cust-reset-order" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Kode Pesanan Anda untuk Verifikasi (contoh: DJ-1001)
+                  </label>
+                  <input
+                    id="cust-reset-order"
+                    type="text"
+                    required
+                    value={resetOrderCode}
+                    onChange={(e) => setResetOrderCode(e.target.value)}
+                    placeholder="DJ-1001"
+                    className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                  />
+                </div>
+              )}
 
               {authMode === 'register' && (
                 <div>
@@ -656,9 +712,27 @@ export function CustomerAccountModal({
               )}
 
               <div>
-                <label htmlFor="cust-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Kata Sandi (Minimal 6 karakter)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="cust-pass" className="block text-xs text-zinc-600 dark:text-zinc-400">
+                    {authMode === 'forgot'
+                      ? 'Kata Sandi Baru (Minimal 6 karakter)'
+                      : 'Kata Sandi (Minimal 6 karakter)'}
+                  </label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('forgot');
+                        setAuthError('');
+                        setAuthSuccess('');
+                        setPasscode('');
+                      }}
+                      className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Lupa kata sandi?
+                    </button>
+                  )}
+                </div>
                 <div className="relative">
                   <input
                     id="cust-pass"
@@ -667,7 +741,7 @@ export function CustomerAccountModal({
                     minLength={6}
                     value={passcode}
                     onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Masukkan kata sandi"
+                    placeholder={authMode === 'forgot' ? 'Buat kata sandi baru' : 'Masukkan kata sandi'}
                     className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                   />
                   <button
@@ -699,8 +773,43 @@ export function CustomerAccountModal({
                   ? 'Memproses...'
                   : authMode === 'register'
                     ? 'Daftar Akun Pelanggan'
-                    : 'Masuk ke Akun Saya'}
+                    : authMode === 'forgot'
+                      ? 'Simpan Kata Sandi Baru'
+                      : 'Masuk ke Akun Saya'}
               </button>
+
+              {authMode === 'forgot' && (
+                <div className="pt-2 space-y-2.5 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthError('');
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Kembali ke Masuk</span>
+                    </button>
+                    <a
+                      href={`https://wa.me/${normalizeWhatsappNumber(
+                        settings?.whatsappNumber || '6285769535733'
+                      )}?text=${encodeURIComponent(
+                        `Halo ${settings?.name || 'Toko Dimas Jaya'}, saya lupa kata sandi akun pelanggan untuk nomor HP ${
+                          phone.trim() || '(isi nomor HP Anda)'
+                        }. Mohon bantu reset.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Belum punya kode pesanan? Hubungi Admin</span>
+                    </a>
+                  </div>
+                </div>
+              )}
             </form>
           </div>
         ) : (
@@ -1084,7 +1193,13 @@ export function CustomerAccountModal({
                                       : ord.deliveryMethod === 'pickup'
                                         ? 'Ambil di Toko'
                                         : 'Belanja di Toko'}{' '}
-                                    · {ord.paymentMethod} ·{' '}
+                                    ·{' '}
+                                    {ord.paymentMethod === 'TRANSFER'
+                                      ? 'Transfer Bank'
+                                      : ord.paymentMethod === 'EWALLET'
+                                        ? 'E-Wallet'
+                                        : ord.paymentMethod}{' '}
+                                    ·{' '}
                                     {ord.paymentStatus
                                       ? PAYMENT_STATUS_LABELS[ord.paymentStatus]
                                       : 'Tunai/COD'}
@@ -1176,7 +1291,7 @@ export function CustomerAccountModal({
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
                                 >
                                   <MapPin className="w-3.5 h-3.5" />
-                                  <span>Peta &amp; Detail QRIS</span>
+                                  <span>Lacak &amp; Detail Bayar</span>
                                 </button>
 
                                 <button
@@ -1254,6 +1369,10 @@ export function CustomerAccountModal({
                     <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       Ajukan Komplain / Retur Barang
                     </h3>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 flex items-start gap-2 bg-white dark:bg-zinc-800/70 rounded-lg p-3 border border-zinc-200 dark:border-zinc-700">
+                      <RotateCcw className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{resolveStorefrontContent(settings?.storefrontContent).returnPolicyNote}</span>
+                    </p>
 
                     {orders.length === 0 ? (
                       <p className="text-xs text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">

@@ -6,7 +6,9 @@ import {
   ExternalLink,
   Mail,
   MapPin,
+  MessageSquareQuote,
   Phone,
+  RotateCcw,
   Search,
   ShoppingBag,
   Store,
@@ -229,6 +231,23 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
               </div>
             )}
 
+            {content.returnPolicyNote && (
+              <div className="p-4 rounded-xl bg-[#F3F4F2] dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-start gap-3">
+                <RotateCcw
+                  className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="space-y-0.5 text-xs">
+                  <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                    Ketentuan Retur &amp; Komplain Barang
+                  </p>
+                  <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                    {content.returnPolicyNote}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
@@ -296,6 +315,45 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
                     )}
                   </div>
                 </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Neighborhood Customer Testimonials */}
+        {content.showTestimonials && content.testimonials.length > 0 && (
+          <div className="pt-8 border-t border-zinc-200 dark:border-zinc-800 space-y-5">
+            <div>
+              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1.5">
+                <MessageSquareQuote
+                  className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400"
+                  aria-hidden="true"
+                />
+                <span>{content.testimonialsBadge}</span>
+              </p>
+              <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
+                {content.testimonialsTitle}
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+              {content.testimonials.map((t) => (
+                <blockquote
+                  key={t.id}
+                  className="p-5 rounded-xl bg-[#F3F4F2] dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-4"
+                >
+                  <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                    “{t.quote}”
+                  </p>
+                  <footer className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      {t.customerName}
+                    </span>
+                    <span className="text-zinc-500 dark:text-zinc-400 text-right">
+                      {t.areaOrNote}
+                    </span>
+                  </footer>
+                </blockquote>
               ))}
             </div>
           </div>

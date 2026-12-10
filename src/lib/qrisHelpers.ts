@@ -138,7 +138,7 @@ export function buildCartWhatsappMessage(params: {
   deliveryMethod: 'cod' | 'pickup';
   addressNote?: string;
   storeAddress?: string;
-  paymentChoice: 'PAY_ON_DELIVERY' | 'QRIS';
+  paymentChoice: 'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET';
   items: {
     productName: string;
     variantLabel: string;
@@ -159,9 +159,13 @@ export function buildCartWhatsappMessage(params: {
   const paymentLabel =
     params.paymentChoice === 'QRIS'
       ? 'QRIS Dinamis'
-      : params.deliveryMethod === 'pickup'
-        ? 'Tunai di Toko'
-        : 'Bayar di Tempat (COD)';
+      : params.paymentChoice === 'TRANSFER'
+        ? 'Transfer Bank'
+        : params.paymentChoice === 'EWALLET'
+          ? 'E-Wallet (DANA / GoPay / OVO)'
+          : params.deliveryMethod === 'pickup'
+            ? 'Tunai di Toko'
+            : 'Bayar di Tempat (COD)';
 
   const lines: string[] = [
     `Halo *${params.storeName}*, saya ingin memesan:`,
@@ -233,9 +237,17 @@ export function buildOrderConfirmationWhatsappMessage(params: {
       ? params.paymentStatus === 'LUNAS'
         ? 'QRIS (Lunas)'
         : 'QRIS Dinamis'
-      : params.deliveryMethod === 'pickup'
-        ? 'Tunai di Toko'
-        : 'Bayar di Tempat (COD)';
+      : params.paymentMethod === 'TRANSFER'
+        ? params.paymentStatus === 'LUNAS'
+          ? 'Transfer Bank (Lunas)'
+          : 'Transfer Bank'
+        : params.paymentMethod === 'EWALLET'
+          ? params.paymentStatus === 'LUNAS'
+            ? 'E-Wallet (Lunas)'
+            : 'E-Wallet'
+          : params.deliveryMethod === 'pickup'
+            ? 'Tunai di Toko'
+            : 'Bayar di Tempat (COD)';
   const trackUrl = buildOrderTrackingUrl(params.storeUrl, params.orderNumber);
 
   const lines: string[] = [
@@ -372,8 +384,10 @@ export function buildCourierWhatsappMessage(params: {
   if (isPickup) {
     const payText =
       params.paymentStatus === 'LUNAS'
-        ? 'Status pembayaran: LUNAS (QRIS).'
-        : `Pembayaran tunai di kasir toko: ${totalStr}.`;
+        ? `Status pembayaran: LUNAS (${params.paymentMethod || 'Non-Tunai'}).`
+        : params.paymentMethod === 'TRANSFER' || params.paymentMethod === 'EWALLET'
+          ? `Menunggu konfirmasi ${params.paymentMethod === 'TRANSFER' ? 'Transfer Bank' : 'E-Wallet'}: ${totalStr}.`
+          : `Pembayaran tunai di kasir toko: ${totalStr}.`;
     return [
       `Halo ${params.customerName},`,
       `Pesanan *${params.orderNumber}* dari *${shopName}* sedang *DISIAPKAN* untuk diambil di toko.`,
@@ -390,8 +404,10 @@ export function buildCourierWhatsappMessage(params: {
       : 'Sedang dalam perjalanan menuju rumah Anda.';
   const payText =
     params.paymentStatus === 'LUNAS'
-      ? 'Status pembayaran: LUNAS (QRIS).'
-      : `Tagihan COD saat terima: ${totalStr}.`;
+      ? `Status pembayaran: LUNAS (${params.paymentMethod || 'Non-Tunai'}).`
+      : params.paymentMethod === 'TRANSFER' || params.paymentMethod === 'EWALLET'
+        ? `Menunggu konfirmasi ${params.paymentMethod === 'TRANSFER' ? 'Transfer Bank' : 'E-Wallet'}: ${totalStr}.`
+        : `Tagihan COD saat terima: ${totalStr}.`;
 
   return [
     `Halo ${params.customerName},`,
