@@ -3,10 +3,12 @@ import {
   ArrowUp,
   Camera,
   Check,
+  CreditCard,
   ExternalLink,
   Image as ImageIcon,
   LayoutTemplate,
   ListChecks,
+  Lock,
   MapPin,
   Navigation,
   Plus,
@@ -26,11 +28,13 @@ import {
   DEFAULT_STORE_HERO_IMAGE,
   DEFAULT_STORE_HIGHLIGHTS_LIST,
   DEFAULT_STORE_SETTINGS,
+  DEFAULT_STORE_TESTIMONIALS,
   DEFAULT_STOREFRONT_CONTENT,
   resolveStorefrontContent,
   STORE_CATEGORIES,
 } from '../../lib/storeData';
 import type {
+  DivisionRole,
   GeoPoint,
   ProductCategory,
   StorefrontContentConfig,
@@ -42,10 +46,17 @@ import type {
 import {DeliveryMap} from '../DeliveryMap';
 import {ResilientImage} from '../ResilientImage';
 
-type EditorSubTab = 'identitas' | 'beranda' | 'foto' | 'keunggulan' | 'promo';
+type EditorSubTab =
+  | 'identitas'
+  | 'beranda'
+  | 'foto'
+  | 'keunggulan'
+  | 'promo'
+  | 'pembayaran_testimoni';
 
 interface StorefrontEditorPanelProps {
   settings: StoreSettings;
+  currentUserRole?: DivisionRole;
   authToken: string;
   onRefresh: () => Promise<void>;
   onOpenWarehouseTab: () => void;
@@ -57,14 +68,17 @@ const SUB_TABS: {id: EditorSubTab; label: string; icon: typeof Store}[] = [
   {id: 'foto', label: 'Foto Sampul & Galeri', icon: ImageIcon},
   {id: 'keunggulan', label: 'Keunggulan, Cara Pesan & Footer', icon: ListChecks},
   {id: 'promo', label: 'Promo, Ongkir & Peta GPS', icon: Tag},
+  {id: 'pembayaran_testimoni', label: 'Rekening, Retur & Testimoni', icon: CreditCard},
 ];
 
 export function StorefrontEditorPanel({
   settings,
+  currentUserRole,
   authToken,
   onRefresh,
   onOpenWarehouseTab,
 }: StorefrontEditorPanelProps) {
+  const isOwner = currentUserRole === 'PEMILIK';
   const [activeSubTab, setActiveSubTab] = useState<EditorSubTab>('identitas');
 
   // Identity & Contact
@@ -86,8 +100,26 @@ export function StorefrontEditorPanel({
   const [deliveryArea, setDeliveryArea] = useState(settings.deliveryArea);
   const [deliveryFee, setDeliveryFee] = useState(String(settings.deliveryFee));
   const [freeDeliveryMin, setFreeDeliveryMin] = useState(String(settings.freeDeliveryMin));
+  const [outsideDeliveryFee, setOutsideDeliveryFee] = useState(
+    String(settings.outsideDeliveryFee ?? 10000)
+  );
+  const [outsideFreeDeliveryMin, setOutsideFreeDeliveryMin] = useState(
+    String(settings.outsideFreeDeliveryMin ?? 150000)
+  );
+  const [localDeliveryRadiusKm, setLocalDeliveryRadiusKm] = useState(
+    String(settings.localDeliveryRadiusKm ?? 1.5)
+  );
+  const [maxDeliveryRadiusKm, setMaxDeliveryRadiusKm] = useState(
+    String(settings.maxDeliveryRadiusKm ?? 7)
+  );
   const [storeCoords, setStoreCoords] = useState<GeoPoint | null>(settings.storeCoords ?? null);
   const [storeGpsNotice, setStoreGpsNotice] = useState('');
+  const [transferBankInfo, setTransferBankInfo] = useState(
+    settings.transferBankInfo || DEFAULT_STORE_SETTINGS.transferBankInfo || ''
+  );
+  const [ewalletInfo, setEwalletInfo] = useState(
+    settings.ewalletInfo || DEFAULT_STORE_SETTINGS.ewalletInfo || ''
+  );
 
   // Promo Banner
   const defaultPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
@@ -136,7 +168,13 @@ export function StorefrontEditorPanel({
     setDeliveryArea(settings.deliveryArea);
     setDeliveryFee(String(settings.deliveryFee));
     setFreeDeliveryMin(String(settings.freeDeliveryMin));
+    setOutsideDeliveryFee(String(settings.outsideDeliveryFee ?? 10000));
+    setOutsideFreeDeliveryMin(String(settings.outsideFreeDeliveryMin ?? 150000));
+    setLocalDeliveryRadiusKm(String(settings.localDeliveryRadiusKm ?? 1.5));
+    setMaxDeliveryRadiusKm(String(settings.maxDeliveryRadiusKm ?? 7));
     setStoreCoords(settings.storeCoords ?? null);
+    setTransferBankInfo(settings.transferBankInfo || DEFAULT_STORE_SETTINGS.transferBankInfo || '');
+    setEwalletInfo(settings.ewalletInfo || DEFAULT_STORE_SETTINGS.ewalletInfo || '');
 
     const syncedPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
     setPromoEnabled(syncedPromo.enabled);
@@ -340,8 +378,18 @@ export function StorefrontEditorPanel({
           deliveryArea: deliveryArea.trim(),
           deliveryFee: Number(deliveryFee),
           freeDeliveryMin: Number(freeDeliveryMin),
+          outsideDeliveryFee: Number(outsideDeliveryFee),
+          outsideFreeDeliveryMin: Number(outsideFreeDeliveryMin),
+          localDeliveryRadiusKm: Number(localDeliveryRadiusKm),
+          maxDeliveryRadiusKm: Number(maxDeliveryRadiusKm),
           whatsappNumber: whatsappNumber.trim(),
           email: email.trim(),
+          ...(isOwner
+            ? {
+                transferBankInfo: transferBankInfo.trim(),
+                ewalletInfo: ewalletInfo.trim(),
+              }
+            : {}),
           heroImage,
           galleryImages: cleanedGallery,
           promoBanner: {
@@ -1484,7 +1532,7 @@ export function StorefrontEditorPanel({
               </div>
               <div>
                 <label htmlFor="cms-minfree" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Min. Gratis Ongkir (Rp)
+                  Min. Gratis Ongkir Lokal (Rp)
                 </label>
                 <input
                   id="cms-minfree"
@@ -1492,6 +1540,60 @@ export function StorefrontEditorPanel({
                   min={0}
                   value={freeDeliveryMin}
                   onChange={(e) => setFreeDeliveryMin(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-outside-fee" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Ongkir Luar Gang Makam (Rp)
+                </label>
+                <input
+                  id="cms-outside-fee"
+                  type="number"
+                  min={0}
+                  value={outsideDeliveryFee}
+                  onChange={(e) => setOutsideDeliveryFee(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-outside-minfree" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Min. Gratis Ongkir Luar (Rp, 0 = berbayar)
+                </label>
+                <input
+                  id="cms-outside-minfree"
+                  type="number"
+                  min={0}
+                  value={outsideFreeDeliveryMin}
+                  onChange={(e) => setOutsideFreeDeliveryMin(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-local-radius" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Batas Radius Lokal (km)
+                </label>
+                <input
+                  id="cms-local-radius"
+                  type="number"
+                  min={0.2}
+                  step={0.1}
+                  value={localDeliveryRadiusKm}
+                  onChange={(e) => setLocalDeliveryRadiusKm(e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-max-radius" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Maks. Jarak Antar (km, 0 = bebas)
+                </label>
+                <input
+                  id="cms-max-radius"
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={maxDeliveryRadiusKm}
+                  onChange={(e) => setMaxDeliveryRadiusKm(e.target.value)}
                   className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
@@ -1677,6 +1779,290 @@ export function StorefrontEditorPanel({
               <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
                 {storeGpsNotice}
               </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: REKENING TRANSFER, E-WALLET, ATURAN RETUR & TESTIMONI */}
+      {activeSubTab === 'pembayaran_testimoni' && (
+        <div className="space-y-6">
+          {/* Bank & E-Wallet Settings */}
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Info Rekening Bank &amp; Dompet Elektronik Toko</span>
+                </h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Ditampilkan ke pelanggan saat memilih metode bayar Transfer Bank atau E-Wallet di keranjang belanja. Setiap perubahan dicatat di log keamanan.
+                </p>
+              </div>
+              {!isOwner && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Khusus Pemilik</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="cms-bank-info" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Info Rekening Transfer Bank {!isOwner && '(Dikunci)'}
+                </label>
+                <textarea
+                  id="cms-bank-info"
+                  rows={2}
+                  disabled={!isOwner}
+                  maxLength={240}
+                  value={transferBankInfo}
+                  onChange={(e) => {
+                    setTransferBankInfo(e.target.value);
+                    setSavedMsg('');
+                  }}
+                  placeholder="Contoh: BCA 1234567890 / BRI 0987654321 a.n. Dimas Jaya"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-ewallet-info" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Nomor Dompet Elektronik (DANA / OVO / GoPay / ShopeePay) {!isOwner && '(Dikunci)'}
+                </label>
+                <textarea
+                  id="cms-ewallet-info"
+                  rows={2}
+                  disabled={!isOwner}
+                  maxLength={240}
+                  value={ewalletInfo}
+                  onChange={(e) => {
+                    setEwalletInfo(e.target.value);
+                    setSavedMsg('');
+                  }}
+                  placeholder="Contoh: DANA / GoPay / OVO 0857-6953-5733 a.n. Toko Dimas Jaya"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500 dark:disabled:text-zinc-400"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Return & Refund Policy Text */}
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-3">
+            <div>
+              <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Aturan Retur &amp; Garansi Komplain Pelanggan
+              </h4>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Ditampilkan di bagian Panduan Belanja agar pelanggan mengetahui batas waktu dan syarat retur barang rusak/salah.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="cms-return-policy" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                Teks Kebijakan Retur Toko
+              </label>
+              <textarea
+                id="cms-return-policy"
+                rows={2}
+                maxLength={320}
+                value={content.returnPolicyNote}
+                onChange={(e) => updateContent('returnPolicyNote', e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+          </div>
+
+          {/* Testimonials Manager */}
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Testimoni Pelanggan Warung
+                </h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Tambah, edit, urutkan, atau sembunyikan ulasan warga sekitar yang tampil di beranda.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={content.showTestimonials}
+                    onChange={(e) => updateContent('showTestimonials', e.target.checked)}
+                    className="rounded border-zinc-300 dark:border-zinc-700 text-[#14532D] focus:ring-[#14532D]"
+                  />
+                  <span>Tampilkan Testimoni</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateContent(
+                      'testimonials',
+                      DEFAULT_STORE_TESTIMONIALS.map((t) => ({...t}))
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Reset Default</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="cms-testi-badge" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Label Kecil Testimoni
+                </label>
+                <input
+                  id="cms-testi-badge"
+                  type="text"
+                  maxLength={60}
+                  value={content.testimonialsBadge}
+                  onChange={(e) => updateContent('testimonialsBadge', e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cms-testi-title" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Judul Bagian Testimoni
+                </label>
+                <input
+                  id="cms-testi-title"
+                  type="text"
+                  maxLength={100}
+                  value={content.testimonialsTitle}
+                  onChange={(e) => updateContent('testimonialsTitle', e.target.value)}
+                  className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {content.testimonials.map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      Testimoni #{idx + 1}
+                    </span>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => {
+                          const next = [...content.testimonials];
+                          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                          updateContent('testimonials', next);
+                        }}
+                        aria-label="Naikkan urutan testimoni"
+                        className="p-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === content.testimonials.length - 1}
+                        onClick={() => {
+                          const next = [...content.testimonials];
+                          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                          updateContent('testimonials', next);
+                        }}
+                        aria-label="Turunkan urutan testimoni"
+                        className="p-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateContent(
+                            'testimonials',
+                            content.testimonials.filter((_, i) => i !== idx)
+                          )
+                        }
+                        aria-label="Hapus testimoni"
+                        className="p-1.5 rounded border border-red-200 dark:border-red-900 bg-white dark:bg-zinc-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                        Nama Pelanggan
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={item.customerName}
+                        onChange={(e) => {
+                          const next = [...content.testimonials];
+                          next[idx] = {...item, customerName: e.target.value};
+                          updateContent('testimonials', next);
+                        }}
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                        Area / Keterangan (contoh: Warga Gang Makam)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={item.areaOrNote}
+                        onChange={(e) => {
+                          const next = [...content.testimonials];
+                          next[idx] = {...item, areaOrNote: e.target.value};
+                          updateContent('testimonials', next);
+                        }}
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                      Isi Testimoni Pelanggan
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={240}
+                      value={item.quote}
+                      onChange={(e) => {
+                        const next = [...content.testimonials];
+                        next[idx] = {...item, quote: e.target.value};
+                        updateContent('testimonials', next);
+                      }}
+                      className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {content.testimonials.length < 10 && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateContent('testimonials', [
+                    ...content.testimonials,
+                    {
+                      id: `testi-${Date.now().toString(36)}`,
+                      customerName: 'Pelanggan Baru',
+                      areaOrNote: 'Warga Sekitar',
+                      quote: 'Belanja sembako cepat sampai dan timbangannya pas.',
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-dashed border-zinc-400 dark:border-zinc-600 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Tambah Testimoni Pelanggan</span>
+              </button>
             )}
           </div>
         </div>

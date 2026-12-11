@@ -54,6 +54,18 @@ export interface StoredWhatsappGateway {
   updatedAt?: string;
 }
 
+export interface CustomerResetOtpRecord {
+  id: string;
+  customerId: string;
+  phoneNorm: string;
+  otpHash: string;
+  expiresAt: string;
+  createdAt: string;
+  usedAt?: string;
+  failedAttempts: number;
+  lockedUntil?: string;
+}
+
 export interface TokoDatabase {
   catalogVersion?: number;
   settings: StoreSettings;
@@ -68,6 +80,7 @@ export interface TokoDatabase {
   shifts: CashierShift[];
   auditLogs: AuditLogEntry[];
   customers: StoredCustomer[];
+  customerResetOtps: CustomerResetOtpRecord[];
   staff: StoredStaff[];
   orderSeq: number;
   complaintSeq: number;
@@ -316,6 +329,7 @@ function createInitialDatabase(): TokoDatabase {
     shifts: [],
     auditLogs: [],
     customers: [],
+    customerResetOtps: [],
     staff: [],
     orderSeq: 1002,
     complaintSeq: 100,
@@ -339,6 +353,7 @@ export function loadDatabase(): TokoDatabase {
     if (!Array.isArray(parsed.shifts)) parsed.shifts = [];
     if (!Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
     if (!Array.isArray(parsed.customers)) parsed.customers = [];
+    if (!Array.isArray(parsed.customerResetOtps)) parsed.customerResetOtps = [];
     if (typeof parsed.complaintSeq !== 'number') parsed.complaintSeq = 100;
     if (!parsed.settings.qrisMerchantName) parsed.settings.qrisMerchantName = 'TOKO DIMAS JAYA';
     if (!parsed.settings.qrisNmid) parsed.settings.qrisNmid = 'ID1020260000188';
@@ -357,7 +372,37 @@ export function loadDatabase(): TokoDatabase {
     if (!parsed.settings.promoBanner && DEFAULT_STORE_SETTINGS.promoBanner) {
       parsed.settings.promoBanner = {...DEFAULT_STORE_SETTINGS.promoBanner};
     }
+    let needsSettingsBackfill = false;
+    if (typeof parsed.settings.outsideDeliveryFee !== 'number') {
+      parsed.settings.outsideDeliveryFee = DEFAULT_STORE_SETTINGS.outsideDeliveryFee ?? 10000;
+      needsSettingsBackfill = true;
+    }
+    if (typeof parsed.settings.outsideFreeDeliveryMin !== 'number') {
+      parsed.settings.outsideFreeDeliveryMin =
+        DEFAULT_STORE_SETTINGS.outsideFreeDeliveryMin ?? 150000;
+      needsSettingsBackfill = true;
+    }
+    if (typeof parsed.settings.localDeliveryRadiusKm !== 'number') {
+      parsed.settings.localDeliveryRadiusKm = DEFAULT_STORE_SETTINGS.localDeliveryRadiusKm ?? 1.5;
+      needsSettingsBackfill = true;
+    }
+    if (typeof parsed.settings.maxDeliveryRadiusKm !== 'number') {
+      parsed.settings.maxDeliveryRadiusKm = DEFAULT_STORE_SETTINGS.maxDeliveryRadiusKm ?? 7;
+      needsSettingsBackfill = true;
+    }
+    if (
+      !parsed.settings.deliveryArea ||
+      parsed.settings.deliveryArea ===
+        'Gratis antar sekitar Gang Makam & Gunung Batin Udik (min. belanja Rp 50.000)'
+    ) {
+      parsed.settings.deliveryArea = DEFAULT_STORE_SETTINGS.deliveryArea;
+      needsSettingsBackfill = true;
+    }
     parsed.settings.storefrontContent = resolveStorefrontContent(parsed.settings.storefrontContent);
+
+    if (needsSettingsBackfill && parsed.catalogVersion && parsed.catalogVersion >= CATALOG_SEED_VERSION) {
+      saveDatabase(parsed);
+    }
 
     if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
       const seededProducts = buildSeededProducts();

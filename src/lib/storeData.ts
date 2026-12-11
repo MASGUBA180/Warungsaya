@@ -3,7 +3,9 @@ import type {
   ComplaintResolution,
   ComplaintStatus,
   DeliveryCheckpoint,
+  DeliveryZone,
   DivisionRole,
+  GeoPoint,
   OrderStatus,
   PaymentStatus,
   Product,
@@ -196,9 +198,13 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   hours: '06.30 – 21.00 WIB',
   daysOpen: 'Buka Setiap Hari (Senin – Minggu)',
   deliveryArea:
-    'Gratis antar sekitar Gang Makam & Gunung Batin Udik (min. belanja Rp 50.000; ongkir Rp 5.000 di bawah batas). Luar Gang Makam / antardusun menyesuaikan jarak.',
+    'Gratis antar sekitar Gang Makam ≤ 1,5 km (min. belanja Rp 50.000; ongkir Rp 5.000 di bawah batas). Luar Gang Makam / antardusun (> 1,5–7 km): ongkir Rp 10.000 (gratis min. Rp 150.000).',
   deliveryFee: 5000,
   freeDeliveryMin: 50000,
+  outsideDeliveryFee: 10000,
+  outsideFreeDeliveryMin: 150000,
+  localDeliveryRadiusKm: 1.5,
+  maxDeliveryRadiusKm: 7,
   mapsUrl:
     'https://www.google.com/maps/search/?api=1&query=Gunung+Batin+Udik+Terusan+Nunyai+Lampung+Tengah',
   storeUrl: '',
@@ -1619,6 +1625,130 @@ export function formatRupiah(amount: number): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
   }).format(amount);
+}
+
+export function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export interface DeliveryFeeCalculation {
+  distanceKm: number | null;
+  effectiveZone: DeliveryZone;
+  forcedOutsideByDistance: boolean;
+  outOfRange: boolean;
+  localRadiusKm: number;
+  maxRadiusKm: number;
+  zoneBaseFee: number;
+  zoneFreeMin: number;
+  freeDelivery: boolean;
+  freeDeliveryShortfall: number;
+  freeDeliveryProgress: number;
+  deliveryFee: number;
+}
+
+export function computeDeliveryFeeSummary(params: {
+  deliveryMethod: 'cod' | 'pickup' | 'instore';
+  subtotal: number;
+  settings: Pick<
+    StoreSettings,
+    | 'deliveryFee'
+    | 'freeDeliveryMin'
+    | 'outsideDeliveryFee'
+    | 'outsideFreeDeliveryMin'
+    | 'localDeliveryRadiusKm'
+    | 'maxDeliveryRadiusKm'
+    | 'storeCoords'
+  >;
+  requestedZone?: DeliveryZone | string | null;
+  customerCoords?: GeoPoint | null;
+}): DeliveryFeeCalculation {
+  const localRadiusKm =
+    typeof params.settings.localDeliveryRadiusKm === 'number' &&
+    params.settings.localDeliveryRadiusKm > 0
+      ? params.settings.localDeliveryRadiusKm
+      : 1.5;
+  const maxRadiusKm =
+    typeof params.settings.maxDeliveryRadiusKm === 'number' &&
+    params.settings.maxDeliveryRadiusKm >= 0
+      ? params.settings.maxDeliveryRadiusKm
+      : 7;
+
+  const distanceKm =
+    params.settings.storeCoords && params.customerCoords
+      ? haversineDistanceKm(params.settings.storeCoords, params.customerCoords)
+      : null;
+
+  const forcedOutsideByDistance = distanceKm !== null && distanceKm > localRadiusKm;
+  const effectiveZone: DeliveryZone = forcedOutsideByDistance
+    ? 'LUAR_GANG_MAKAM'
+    : params.requestedZone === 'LUAR_GANG_MAKAM'
+      ? 'LUAR_GANG_MAKAM'
+      : 'SEKITAR_GANG_MAKAM';
+
+  const outOfRange =
+    params.deliveryMethod === 'cod' &&
+    maxRadiusKm > 0 &&
+    distanceKm !== null &&
+    distanceKm > maxRadiusKm;
+
+  const localFee = Math.max(0, Math.round(params.settings.deliveryFee ?? 5000));
+  const localFreeMin = Math.max(0, Math.round(params.settings.freeDeliveryMin ?? 50000));
+  const outsideFee = Math.max(
+    0,
+    Math.round(params.settings.outsideDeliveryFee ?? Math.max(localFee, 10000))
+  );
+  const outsideFreeMin = Math.max(
+    0,
+    Math.round(params.settings.outsideFreeDeliveryMin ?? 150000)
+  );
+
+  const zoneBaseFee = effectiveZone === 'LUAR_GANG_MAKAM' ? outsideFee : localFee;
+  const zoneFreeMin = effectiveZone === 'LUAR_GANG_MAKAM' ? outsideFreeMin : localFreeMin;
+
+  if (params.deliveryMethod !== 'cod') {
+    return {
+      distanceKm,
+      effectiveZone,
+      forcedOutsideByDistance,
+      outOfRange: false,
+      localRadiusKm,
+      maxRadiusKm,
+      zoneBaseFee: 0,
+      zoneFreeMin: 0,
+      freeDelivery: true,
+      freeDeliveryShortfall: 0,
+      freeDeliveryProgress: 100,
+      deliveryFee: 0,
+    };
+  }
+
+  const freeDelivery = zoneFreeMin > 0 && params.subtotal >= zoneFreeMin;
+  const freeDeliveryShortfall = zoneFreeMin > 0 ? Math.max(0, zoneFreeMin - params.subtotal) : 0;
+  const freeDeliveryProgress =
+    zoneFreeMin > 0 ? Math.min(100, Math.round((params.subtotal / zoneFreeMin) * 100)) : 0;
+
+  return {
+    distanceKm,
+    effectiveZone,
+    forcedOutsideByDistance,
+    outOfRange,
+    localRadiusKm,
+    maxRadiusKm,
+    zoneBaseFee,
+    zoneFreeMin,
+    freeDelivery,
+    freeDeliveryShortfall,
+    freeDeliveryProgress,
+    deliveryFee: freeDelivery ? 0 : zoneBaseFee,
+  };
 }
 
 export function formatShortDate(iso: string): string {

@@ -2,6 +2,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  Bell,
   Boxes,
   Calculator,
   Check,
@@ -39,6 +40,7 @@ import type {
   AuthUser,
   CashierShift,
   ComplaintRecord,
+  CustomerProfile,
   DivisionRole,
   KasbonRecord,
   LedgerEntry,
@@ -131,6 +133,38 @@ function getTabLabelForRole(tab: {id: OpsTab; label: string}, role: DivisionRole
 
 const LEGACY_STAFF_TOKEN_KEY = 'tdj_staff_token_v1';
 
+function playStaffOnlineOrderChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [
+      {freq: 880, start: 0, dur: 0.14},
+      {freq: 1174.66, start: 0.16, dur: 0.22},
+    ];
+    for (const t of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = t.freq;
+      gain.gain.setValueAtTime(0.14, now + t.start);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + t.start + t.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + t.start);
+      osc.stop(now + t.start + t.dur);
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 600);
+  } catch {
+    // ignore Web Audio block prior to user interaction
+  }
+}
+
 export function StaffPortal({
   staffToken,
   staffUser,
@@ -179,6 +213,7 @@ export function StaffPortal({
   const [shifts, setShifts] = useState<CashierShift[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [staff, setStaff] = useState<PublicStaffProfile[]>([]);
+  const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [couriers, setCouriers] = useState<PublicStaffProfile[]>([]);
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [whatsappAutoEnabled, setWhatsappAutoEnabled] = useState(false);
@@ -186,6 +221,8 @@ export function StaffPortal({
     useState<WhatsappGatewayPublicStatus | null>(null);
   const [stockNotifOpen, setStockNotifOpen] = useState(false);
   const [dismissedStockSignature, setDismissedStockSignature] = useState<string | null>(null);
+  const [dismissedOnlineSig, setDismissedOnlineSig] = useState<string | null>(null);
+  const seenOnlinePendingIdsRef = useRef<Set<string> | null>(null);
 
   // Self-service password change modal, user profile modal & mobile sidebar drawer state
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -245,6 +282,7 @@ export function StaffPortal({
           shifts?: CashierShift[];
           auditLogs?: AuditLogEntry[];
           staff?: PublicStaffProfile[];
+          customers?: CustomerProfile[];
           couriers?: PublicStaffProfile[];
           settings?: StoreSettings | null;
           whatsappAutoEnabled?: boolean;
@@ -289,6 +327,7 @@ export function StaffPortal({
         setShifts(data.shifts || []);
         setAuditLogs(data.auditLogs || []);
         setStaff(data.staff || []);
+        setCustomers(data.customers || []);
         setCouriers(data.couriers || []);
         setSettings(data.settings || null);
         setWhatsappAutoEnabled(Boolean(data.whatsappAutoEnabled));
@@ -325,6 +364,25 @@ export function StaffPortal({
       document.removeEventListener('visibilitychange', onFocus);
     };
   }, [authToken, user, loadOperationalData]);
+
+  useEffect(() => {
+    if (!authToken || !user) {
+      seenOnlinePendingIdsRef.current = null;
+      return;
+    }
+    const pendingIds = orders
+      .filter((o) => o.source === 'ONLINE' && o.status === 'MENUNGGU')
+      .map((o) => o.id);
+    if (seenOnlinePendingIdsRef.current === null) {
+      seenOnlinePendingIdsRef.current = new Set(pendingIds);
+      return;
+    }
+    const hasNewOrder = pendingIds.some((id) => !seenOnlinePendingIdsRef.current?.has(id));
+    if (hasNewOrder) {
+      playStaffOnlineOrderChime();
+    }
+    seenOnlinePendingIdsRef.current = new Set(pendingIds);
+  }, [orders, authToken, user]);
 
   const pickDefaultTabForRole = (role: DivisionRole): OpsTab => {
     const firstAllowed = TAB_CONFIG.find((t) => t.roles.includes(role));
@@ -705,6 +763,16 @@ export function StaffPortal({
     (d) => d.status === 'MENUNGGU_TERIMA'
   ).length;
   const activeCourierBadge = orders.filter((o) => o.status === 'DIANTAR').length;
+  const pendingOnlineOrders = orders.filter(
+    (o) => o.source === 'ONLINE' && o.status === 'MENUNGGU'
+  );
+  const activeOnlineBadge = orders.filter(
+    (o) => o.source === 'ONLINE' && (o.status === 'MENUNGGU' || o.status === 'DISIAPKAN')
+  ).length;
+  const pendingOnlineSig = pendingOnlineOrders.map((o) => `${o.id}:${o.status}`).join('|');
+  const showNewOnlineOrderBanner =
+    pendingOnlineOrders.length > 0 && dismissedOnlineSig !== pendingOnlineSig;
+
   const stockAlerts = computeStockAlerts(products, supplierDeliveries);
   const outOfStockAlertsCount = stockAlerts.filter((a) => a.severity === 'OUT_OF_STOCK').length;
   const lowStockOnlyAlertsCount = stockAlerts.filter((a) => a.severity === 'LOW_STOCK').length;
@@ -715,6 +783,7 @@ export function StaffPortal({
     dismissedStockSignature !== stockAlertSignature;
 
   const getTabBadgeCount = (tabId: OpsTab): number => {
+    if (tabId === 'kasir') return activeOnlineBadge;
     if (tabId === 'komplain') return openComplaintsBadge;
     if (tabId === 'pemasok') return pendingSupplierBadge;
     if (tabId === 'kurir') return activeCourierBadge;
@@ -1111,7 +1180,7 @@ export function StaffPortal({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {!overview || !settings ? (
             <div className="space-y-4 animate-pulse">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -1123,6 +1192,50 @@ export function StaffPortal({
             </div>
           ) : (
             <div className="space-y-6">
+              {showNewOnlineOrderBanner && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/90 dark:bg-emerald-950/45 text-emerald-950 dark:text-emerald-100 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Bell className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold">
+                        Pesanan Online Baru Masuk ({pendingOnlineOrders.length} Menunggu Diproses)
+                      </p>
+                      <p className="text-[11px] opacity-90 mt-0.5 truncate sm:whitespace-normal">
+                        {pendingOnlineOrders
+                          .slice(0, 3)
+                          .map((o) => `#${o.orderNumber} (${o.customerName} · ${formatRupiah(o.total)})`)
+                          .join(', ')}
+                        {pendingOnlineOrders.length > 3
+                          ? ` dan ${pendingOnlineOrders.length - 3} lainnya.`
+                          : '.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                    {allowedTabs.some((t) => t.id === 'kasir') && activeTab !== 'kasir' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectOpsTab('kasir')}
+                        className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 hover:bg-[#166534] dark:hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Buka Kasir &amp; Order
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDismissedOnlineSig(pendingOnlineSig)}
+                      aria-label="Sembunyikan sementara banner pesanan baru"
+                      className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {showPriorityStockBanner && (
                 <div
                   role="alert"
@@ -1200,6 +1313,7 @@ export function StaffPortal({
                   ledger={ledger}
                   products={products}
                   staff={staff}
+                  customers={customers}
                   shifts={shifts}
                   auditLogs={auditLogs}
                   settings={settings}
@@ -1213,6 +1327,7 @@ export function StaffPortal({
               {currentTabConfig?.id === 'kasir' && (
                 <CashierPosTab
                   role={user.role}
+                  currentUserId={user.id}
                   products={products}
                   orders={orders}
                   shifts={shifts}

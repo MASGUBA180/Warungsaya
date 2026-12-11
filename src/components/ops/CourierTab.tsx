@@ -1,4 +1,5 @@
 import {
+  Calculator,
   Camera,
   ExternalLink,
   MapPin,
@@ -18,6 +19,7 @@ import {
   DELIVERY_CHECKPOINT_LABELS,
   formatRupiah,
   formatShortDate,
+  haversineDistanceKm,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
 } from '../../lib/storeData';
@@ -110,10 +112,15 @@ export function CourierTab({
     return Number.isFinite(ts) && ts >= todayCutoff;
   });
   const codCashTodayTotal = completedToday
-    .filter((o) => o.paymentMethod !== 'QRIS')
+    .filter((o) => o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI')
     .reduce((sum, o) => sum + o.total, 0);
-  const qrisCodTodayTotal = completedToday
-    .filter((o) => o.paymentMethod === 'QRIS')
+  const nonCashCodTodayTotal = completedToday
+    .filter(
+      (o) =>
+        o.paymentMethod === 'QRIS' ||
+        o.paymentMethod === 'TRANSFER' ||
+        o.paymentMethod === 'EWALLET'
+    )
     .reduce((sum, o) => sum + o.total, 0);
 
   const [selectedOrderId, setSelectedOrderId] = useState<string>('');
@@ -132,6 +139,7 @@ export function CourierTab({
   const [savingTrack, setSavingTrack] = useState(false);
   const [sendingWaId, setSendingWaId] = useState<string | null>(null);
   const [waFeedbackMap, setWaFeedbackMap] = useState<Record<string, {ok: boolean; text: string}>>({});
+  const [codCashReceivedInput, setCodCashReceivedInput] = useState('');
 
   const lastAutoPushRef = useRef<number>(0);
   const trackingDraftRef = useRef({checkpoint, locationNote, etaMinutes});
@@ -157,6 +165,7 @@ export function CourierTab({
         : '10'
     );
     setCourierCoords(selectedOrder.tracking?.courierCoords ?? null);
+    setCodCashReceivedInput('');
     setGpsMessage('');
   }, [selectedOrder?.id, selectedOrder?.updatedAt]);
 
@@ -427,9 +436,9 @@ export function CourierTab({
           </p>
         </div>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">QRIS COD Lunas Hari Ini</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">QRIS / Non-Tunai COD Lunas</p>
           <p className="text-xl font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
-            {formatRupiah(qrisCodTodayTotal)}
+            {formatRupiah(nonCashCodTodayTotal)}
           </p>
         </div>
       </div>
@@ -655,6 +664,69 @@ export function CourierTab({
               >
                 {savingTrack ? 'Menyimpan Posisi...' : 'Simpan Posisi & Info Kurir'}
               </button>
+
+              {(selectedOrder.paymentMethod === 'COD' || selectedOrder.paymentMethod === 'TUNAI') &&
+                selectedOrder.paymentStatus !== 'LUNAS' && (() => {
+                  const cashVal = Number(codCashReceivedInput.replace(/\D/g, '') || 0);
+                  const changeVal = cashVal - selectedOrder.total;
+                  return (
+                    <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                          <Calculator className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                          <span>Hitung Kembalian Tunai COD</span>
+                        </span>
+                        <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
+                          Tagihan: {formatRupiah(selectedOrder.total)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          {label: 'Uang Pas', value: selectedOrder.total},
+                          {label: 'Rp 20rb', value: 20000},
+                          {label: 'Rp 50rb', value: 50000},
+                          {label: 'Rp 100rb', value: 100000},
+                        ].map((chip) => (
+                          <button
+                            key={chip.label}
+                            type="button"
+                            onClick={() => setCodCashReceivedInput(String(chip.value))}
+                            className="px-2.5 py-1 rounded-md border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer tabular-price"
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 items-center">
+                        <input
+                          type="number"
+                          min={0}
+                          step={500}
+                          value={codCashReceivedInput}
+                          onChange={(e) => setCodCashReceivedInput(e.target.value)}
+                          placeholder="Uang pembeli (Rp)"
+                          aria-label="Nominal uang tunai dari pembeli"
+                          className="w-full px-3 py-1.5 min-h-[36px] text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                        />
+                        <div className="text-right">
+                          {codCashReceivedInput === '' ? (
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Masukkan uang diterima
+                            </span>
+                          ) : changeVal >= 0 ? (
+                            <p className="text-xs font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+                              Kembalian: {formatRupiah(changeVal)}
+                            </p>
+                          ) : (
+                            <p className="text-xs font-bold text-red-700 dark:text-red-400 tabular-price">
+                              Kurang: {formatRupiah(Math.abs(changeVal))}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
             </form>
           </div>
         </div>
@@ -770,15 +842,28 @@ export function CourierTab({
                 etaMinutes: ord.tracking?.etaMinutes,
                 addressNote: ord.addressNote,
                 total: ord.total,
+                paymentMethod: ord.paymentMethod,
                 paymentStatus: ord.paymentStatus,
                 deliveryMethod: ord.deliveryMethod,
-                trigger: ord.status === 'SELESAI' ? 'SELESAI' : 'DIANTAR',
+                trigger:
+                  ord.status === 'SELESAI'
+                    ? 'SELESAI'
+                    : ord.status === 'DISIAPKAN'
+                      ? 'DISIAPKAN'
+                      : 'DIANTAR',
                 storeUrl: effectiveStoreUrl,
               }).waLink;
               const directWaLink =
                 latestWa?.waLink && /https?:\/\//i.test(latestWa.message || '')
                   ? latestWa.waLink
                   : generatedWaLink;
+              const distKm =
+                settings.storeCoords && ord.customerCoords
+                  ? haversineDistanceKm(settings.storeCoords, ord.customerCoords)
+                  : null;
+              const isOutsideGangMakam =
+                (distKm !== null && distKm > 1.5) ||
+                /luar\s+gang\s+makam|antardusun|dusun/i.test(ord.addressNote || '');
               return (
                 <div
                   key={ord.id}
@@ -818,6 +903,14 @@ export function CourierTab({
                         <MapPin className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0 mt-0.5" aria-hidden="true" />
                         <span>{ord.addressNote}</span>
                       </p>
+                      {(distKm !== null || isOutsideGangMakam) && (
+                        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          {isOutsideGangMakam
+                            ? 'Luar Gang Makam / Antardusun'
+                            : 'Radius Dekat'}
+                          {distKm !== null ? ` · ±${distKm.toFixed(1)} km dari toko` : ''}
+                        </p>
+                      )}
                       <p className="flex items-center gap-2">
                         <Phone className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
                         <span>{ord.phone}</span>

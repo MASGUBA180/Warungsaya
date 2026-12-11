@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import {useState} from 'react';
 import {normalizePhoneDigits, normalizeWhatsappNumber} from '../lib/qrisHelpers';
-import {DEFAULT_STORE_GALLERY, resolveStorefrontContent} from '../lib/storeData';
+import {DEFAULT_STORE_GALLERY, formatRupiah, resolveStorefrontContent} from '../lib/storeData';
 import type {StoreSettings} from '../types/store';
 import {DeliveryMap} from './DeliveryMap';
 import {ResilientImage} from './ResilientImage';
@@ -101,11 +101,37 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
 
               <div className="flex items-start gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                 <Truck className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
+                <div className="w-full space-y-2">
                   <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    Pengantaran Lokal
+                    Tarif Pengantaran Lokal (2 Zona)
                   </p>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">{settings.deliveryArea}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-2.5">
+                      <p className="font-semibold text-[#14532D] dark:text-emerald-400">
+                        Gang Makam (≤ {settings.localDeliveryRadiusKm ?? 1.5} km)
+                      </p>
+                      <p className="text-zinc-700 dark:text-zinc-300 mt-0.5 tabular-price">
+                        Ongkir {formatRupiah(settings.deliveryFee)}
+                        {settings.freeDeliveryMin > 0
+                          ? ` · Gratis min. ${formatRupiah(settings.freeDeliveryMin)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 p-2.5">
+                      <p className="font-semibold text-amber-800 dark:text-amber-300">
+                        Luar Gang Makam ({settings.localDeliveryRadiusKm ?? 1.5}–{settings.maxDeliveryRadiusKm ?? 7} km)
+                      </p>
+                      <p className="text-zinc-700 dark:text-zinc-300 mt-0.5 tabular-price">
+                        Ongkir {formatRupiah(settings.outsideDeliveryFee ?? 10000)}
+                        {(settings.outsideFreeDeliveryMin ?? 150000) > 0
+                          ? ` · Gratis min. ${formatRupiah(settings.outsideFreeDeliveryMin ?? 150000)}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                    {settings.deliveryArea}
+                  </p>
                 </div>
               </div>
 

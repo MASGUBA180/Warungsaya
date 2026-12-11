@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import {FormEvent, useEffect, useState} from 'react';
+import {FormEvent, useEffect, useRef, useState} from 'react';
 import {apiFetch} from '../lib/apiClient';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {
@@ -27,9 +27,15 @@ import {
   formatDeliveryMethodLabel,
   normalizeWhatsappNumber,
 } from '../lib/qrisHelpers';
-import {formatRupiah, getVariantStockGrams, resolveStorefrontContent} from '../lib/storeData';
+import {
+  computeDeliveryFeeSummary,
+  formatRupiah,
+  getVariantStockGrams,
+  resolveStorefrontContent,
+} from '../lib/storeData';
 import type {
   CustomerProfile,
+  DeliveryZone,
   GeoPoint,
   PaymentMethod,
   PaymentStatus,
@@ -57,6 +63,7 @@ interface OrderReceipt {
   orderNumber: string;
   customerName: string;
   deliveryMethod: 'cod' | 'pickup';
+  deliveryZone?: DeliveryZone;
   paymentMethod?: PaymentMethod;
   paymentStatus?: PaymentStatus;
   qris?: QrisPaymentInfo;
@@ -113,16 +120,46 @@ export function CartDrawer({
   onOrderCreated,
   onOpenTracker,
 }: CartDrawerProps) {
+  const CHECKOUT_DRAFT_KEY = 'tdj_checkout_draft_v1';
+  const loadDraft = (): {
+    deliveryMethod?: 'cod' | 'pickup';
+    paymentChoice?: 'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET';
+    areaZone?: 'SEKITAR_GANG_MAKAM' | 'LUAR_GANG_MAKAM';
+    addressNote?: string;
+    notes?: string;
+    customerCoords?: GeoPoint | null;
+  } => {
+    try {
+      const raw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const initialDraft = loadDraft();
+
   const [customerName, setCustomerName] = useState(customer?.name || '');
   const [phone, setPhone] = useState(customer?.phone || '');
-  const [deliveryMethod, setDeliveryMethod] = useState<'cod' | 'pickup'>('cod');
+  const [deliveryMethod, setDeliveryMethod] = useState<'cod' | 'pickup'>(
+    initialDraft.deliveryMethod === 'pickup' ? 'pickup' : 'cod'
+  );
   const [paymentChoice, setPaymentChoice] = useState<
     'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET'
-  >('PAY_ON_DELIVERY');
-  const [addressNote, setAddressNote] = useState(
-    customer?.defaultAddress || 'Gang Makam, Gunung Batin Udik'
+  >(
+    initialDraft.paymentChoice &&
+      ['PAY_ON_DELIVERY', 'QRIS', 'TRANSFER', 'EWALLET'].includes(initialDraft.paymentChoice)
+      ? initialDraft.paymentChoice
+      : 'PAY_ON_DELIVERY'
   );
-  const [notes, setNotes] = useState('');
+  const [areaZone, setAreaZone] = useState<'SEKITAR_GANG_MAKAM' | 'LUAR_GANG_MAKAM'>(
+    initialDraft.areaZone === 'LUAR_GANG_MAKAM' ? 'LUAR_GANG_MAKAM' : 'SEKITAR_GANG_MAKAM'
+  );
+  const [addressNote, setAddressNote] = useState(
+    initialDraft.addressNote || customer?.defaultAddress || 'Gang Makam, Gunung Batin Udik'
+  );
+  const [notes, setNotes] = useState(initialDraft.notes || '');
   const [submitting, setSubmitting] = useState(false);
   const [confirmingQris, setConfirmingQris] = useState(false);
   const [qrisError, setQrisError] = useState('');
@@ -131,8 +168,38 @@ export function CartDrawer({
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [customerCoords, setCustomerCoords] = useState<GeoPoint | null>(
-    customer?.savedCoords ?? null
+    initialDraft.customerCoords ?? customer?.savedCoords ?? null
   );
+  const generateIdempotencyKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `ck-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
+  const cartSignature = `${items
+    .map((i) => `${i.key}:${i.quantity}:${i.weightGrams || 0}`)
+    .join('|')}::${deliveryMethod}::${paymentChoice}::${areaZone}`;
+
+  useEffect(() => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
+  }, [cartSignature]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CHECKOUT_DRAFT_KEY,
+        JSON.stringify({
+          deliveryMethod,
+          paymentChoice,
+          areaZone,
+          addressNote,
+          notes,
+          customerCoords,
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [deliveryMethod, paymentChoice, areaZone, addressNote, notes, customerCoords]);
 
   useEffect(() => {
     if (customer) {
@@ -166,13 +233,17 @@ export function CartDrawer({
   if (!isOpen) return null;
 
   const subtotal = items.reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
-  const freeDelivery = subtotal >= settings.freeDeliveryMin;
-  const freeDeliveryShortfall = Math.max(0, settings.freeDeliveryMin - subtotal);
-  const freeDeliveryProgress =
-    settings.freeDeliveryMin > 0
-      ? Math.min(100, Math.round((subtotal / settings.freeDeliveryMin) * 100))
-      : 100;
-  const deliveryFee = deliveryMethod === 'cod' && !freeDelivery ? settings.deliveryFee : 0;
+  const feeInfo = computeDeliveryFeeSummary({
+    deliveryMethod,
+    subtotal,
+    settings,
+    requestedZone: areaZone,
+    customerCoords,
+  });
+  const freeDelivery = feeInfo.freeDelivery;
+  const freeDeliveryShortfall = feeInfo.freeDeliveryShortfall;
+  const freeDeliveryProgress = feeInfo.freeDeliveryProgress;
+  const deliveryFee = feeInfo.deliveryFee;
   const grandTotal = subtotal + deliveryFee;
   const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
   const cartWhatsappHref = (() => {
@@ -226,9 +297,23 @@ export function CartDrawer({
       return;
     }
     if (deliveryMethod === 'cod' && !addressNote.trim()) {
-      setFormError('Mohon lengkapi patokan alamat pengantaran di Gunung Batin Udik.');
+      setFormError('Mohon lengkapi alamat dan patokan rumah pengantaran.');
       return;
     }
+    if (feeInfo.outOfRange) {
+      setFormError(
+        `Jarak titik pengantaran (±${feeInfo.distanceKm?.toFixed(1)} km) melebihi batas jarak antar (${feeInfo.maxRadiusKm} km). Pilih Ambil di Toko atau hubungi WhatsApp toko.`
+      );
+      return;
+    }
+
+    const formattedAddressNote =
+      deliveryMethod === 'cod'
+        ? feeInfo.effectiveZone === 'LUAR_GANG_MAKAM' &&
+          !/luar\s+gang\s+makam|antardusun/i.test(addressNote.trim())
+          ? `[Luar Gang Makam] ${addressNote.trim()}`
+          : addressNote.trim()
+        : settings.streetAddress || 'Ambil langsung di Toko Dimas Jaya';
 
     setFormError('');
     setSubmitting(true);
@@ -245,6 +330,8 @@ export function CartDrawer({
             customerName: customerName.trim(),
             phone: phone.trim(),
             deliveryMethod,
+            deliveryZone: deliveryMethod === 'cod' ? feeInfo.effectiveZone : undefined,
+            idempotencyKey: idempotencyKeyRef.current,
             paymentMethod:
               paymentChoice === 'QRIS'
                 ? 'QRIS'
@@ -255,10 +342,7 @@ export function CartDrawer({
                     : deliveryMethod === 'cod'
                       ? 'COD'
                       : 'TUNAI',
-            addressNote:
-              deliveryMethod === 'cod'
-                ? addressNote.trim()
-                : settings.streetAddress || 'Ambil langsung di Toko Dimas Jaya',
+            addressNote: formattedAddressNote,
             notes: notes.trim(),
             customerCoords: deliveryMethod === 'cod' ? customerCoords : null,
             items: items.map((item) =>
@@ -285,6 +369,11 @@ export function CartDrawer({
       }
 
       setReceipt(res.data.order);
+      try {
+        localStorage.removeItem(CHECKOUT_DRAFT_KEY);
+      } catch {
+        // ignore storage errors
+      }
       onOrderCreated({
         orderNumber: res.data.order.orderNumber,
         phoneLast4: phone.replace(/\D/g, '').slice(-4),
@@ -331,7 +420,15 @@ export function CartDrawer({
     const lines = [
       `Pesanan ${receipt.orderNumber} — ${settings.name}`,
       `Pemesan: ${receipt.customerName}`,
-      `Metode Pengiriman: ${formatDeliveryMethodLabel(receipt.deliveryMethod)}`,
+      `Metode Pengiriman: ${formatDeliveryMethodLabel(receipt.deliveryMethod)}${
+        receipt.deliveryMethod === 'cod' && receipt.deliveryZone
+          ? ` (${
+              receipt.deliveryZone === 'LUAR_GANG_MAKAM'
+                ? 'Zona Luar Gang Makam'
+                : 'Zona Gang Makam'
+            })`
+          : ''
+      }`,
       `Pembayaran: ${
         receipt.paymentMethod === 'QRIS'
           ? `QRIS (${receipt.paymentStatus || 'BELUM_BAYAR'})`
@@ -359,6 +456,7 @@ export function CartDrawer({
           }) x${i.quantity} = ${formatRupiah(i.unitPrice * i.quantity)}`
       ),
       '',
+      `Subtotal: ${formatRupiah(receipt.subtotal)}`,
       `Ongkos Kirim: ${receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}`,
       `Total: ${formatRupiah(receipt.total)}`,
     ];
@@ -372,6 +470,7 @@ export function CartDrawer({
   };
 
   const handleNewOrder = () => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
     setReceipt(null);
     setQrisError('');
     if (!customer) {
@@ -513,6 +612,13 @@ export function CartDrawer({
                         <Truck className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
                       {formatDeliveryMethodLabel(receipt.deliveryMethod)}
+                      {receipt.deliveryMethod === 'cod' && receipt.deliveryZone
+                        ? ` · ${
+                            receipt.deliveryZone === 'LUAR_GANG_MAKAM'
+                              ? 'Luar Gang Makam'
+                              : 'Zona Gang Makam'
+                          }`
+                        : ''}
                     </span>
                   </div>
                   <div className="flex items-start justify-between gap-3">
@@ -555,7 +661,20 @@ export function CartDrawer({
                   </div>
                 ))}
                 <div className="p-3.5 flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
-                  <span>Ongkos Kirim</span>
+                  <span>Subtotal Barang</span>
+                  <span className="tabular-price">{formatRupiah(receipt.subtotal)}</span>
+                </div>
+                <div className="p-3.5 flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+                  <span>
+                    Ongkos Kirim
+                    {receipt.deliveryMethod === 'cod' && receipt.deliveryZone
+                      ? ` (${
+                          receipt.deliveryZone === 'LUAR_GANG_MAKAM'
+                            ? 'Luar Gang Makam'
+                            : 'Gang Makam'
+                        })`
+                      : ''}
+                  </span>
                   <span className="tabular-price">
                     {receipt.deliveryFee === 0 ? 'Gratis' : formatRupiah(receipt.deliveryFee)}
                   </span>
@@ -865,15 +984,78 @@ export function CartDrawer({
                       className="rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 space-y-1.5"
                     >
                       <p className="text-xs text-zinc-700 dark:text-zinc-300 font-medium tabular-price">
-                        {freeDelivery
-                          ? `Selamat! Gratis ongkir area layanan ${settings.name} aktif.`
-                          : `Tambah belanja ${formatRupiah(freeDeliveryShortfall)} lagi untuk gratis ongkir (hemat ${formatRupiah(settings.deliveryFee)}).`}
+                        {feeInfo.outOfRange
+                          ? `Lokasi ±${feeInfo.distanceKm?.toFixed(1)} km melewati batas antar ${feeInfo.maxRadiusKm} km.`
+                          : freeDelivery
+                            ? `Selamat! Gratis ongkir zona ${
+                                feeInfo.effectiveZone === 'LUAR_GANG_MAKAM'
+                                  ? 'Luar Gang Makam'
+                                  : 'Gang Makam'
+                              } aktif.`
+                            : feeInfo.zoneFreeMin > 0
+                              ? `Tambah belanja ${formatRupiah(freeDeliveryShortfall)} lagi untuk gratis ongkir zona ini (hemat ${formatRupiah(feeInfo.zoneBaseFee)}).`
+                              : `Ongkir tetap zona ini: ${formatRupiah(feeInfo.zoneBaseFee)}.`}
                       </p>
                       <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
                         <div
                           className="h-full bg-[#14532D] dark:bg-emerald-500 transition-[width] duration-300"
                           style={{width: `${freeDeliveryProgress}%`}}
                         />
+                      </div>
+                      <div className="pt-1.5 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                        <p className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
+                          Area Pengantaran:
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={feeInfo.forcedOutsideByDistance}
+                            onClick={() => setAreaZone('SEKITAR_GANG_MAKAM')}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors ${
+                              feeInfo.effectiveZone === 'SEKITAR_GANG_MAKAM'
+                                ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                                : 'bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700'
+                            } ${feeInfo.forcedOutsideByDistance ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            <span className="block font-semibold">Gang Makam &amp; Sekitar</span>
+                            <span className="block text-[10px] opacity-85 tabular-price">
+                              {formatRupiah(settings.deliveryFee)} (gratis ≥ {formatRupiah(settings.freeDeliveryMin)})
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAreaZone('LUAR_GANG_MAKAM')}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left cursor-pointer transition-colors ${
+                              feeInfo.effectiveZone === 'LUAR_GANG_MAKAM'
+                                ? 'bg-amber-700 dark:bg-amber-600 text-white border-amber-700 dark:border-amber-600'
+                                : 'bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700'
+                            }`}
+                          >
+                            <span className="block font-semibold">Luar Gang Makam / Dusun</span>
+                            <span className="block text-[10px] opacity-85 tabular-price">
+                              {formatRupiah(settings.outsideDeliveryFee ?? 10000)}
+                              {(settings.outsideFreeDeliveryMin ?? 150000) > 0
+                                ? ` (gratis ≥ ${formatRupiah(settings.outsideFreeDeliveryMin ?? 150000)})`
+                                : ''}
+                            </span>
+                          </button>
+                        </div>
+                        {feeInfo.outOfRange ? (
+                          <p className="text-[11px] font-medium text-red-700 dark:text-red-300 leading-relaxed">
+                            Jarak titik rumah (±{feeInfo.distanceKm?.toFixed(1)} km) melebihi batas antar maksimal ({feeInfo.maxRadiusKm} km). Silakan pilih Ambil di Toko atau hubungi WA toko.
+                          </p>
+                        ) : feeInfo.effectiveZone === 'LUAR_GANG_MAKAM' ? (
+                          <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                            {feeInfo.distanceKm !== null
+                              ? `Jarak perkiraan ±${feeInfo.distanceKm.toFixed(1)} km dari toko${feeInfo.forcedOutsideByDistance ? ` (> ${feeInfo.localRadiusKm} km otomatis masuk Zona Luar)` : ''}. `
+                              : ''}
+                            Tarif Zona Luar Gang Makam sudah masuk ke total tagihan.
+                          </p>
+                        ) : feeInfo.distanceKm !== null ? (
+                          <p className="text-[11px] text-[#14532D] dark:text-emerald-400">
+                            Perkiraan jarak titik rumah: ±{feeInfo.distanceKm.toFixed(1)} km (Radius lokal ≤ {feeInfo.localRadiusKm} km).
+                          </p>
+                        ) : null}
                       </div>
                     </motion.div>
                   ) : (
@@ -1085,7 +1267,7 @@ export function CartDrawer({
               </div>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || feeInfo.outOfRange}
                 className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {submitting

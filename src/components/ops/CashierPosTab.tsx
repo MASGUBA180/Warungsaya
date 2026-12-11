@@ -107,6 +107,7 @@ interface CashierPosTabProps {
     todayEstimatedProfit?: number;
   } | null;
   whatsappAutoEnabled?: boolean;
+  currentUserId?: string;
   authToken: string;
   onRefresh: () => Promise<void>;
 }
@@ -196,11 +197,15 @@ export function CashierPosTab({
   settings = null,
   overview = null,
   whatsappAutoEnabled = false,
+  currentUserId,
   authToken,
   onRefresh,
 }: CashierPosTabProps) {
   const isLeader = role === 'PEMILIK' || role === 'DIREKTUR';
-  const openShift = shifts.find((s) => s.status === 'TERBUKA') || null;
+  const openShift =
+    shifts.find((s) => s.status === 'TERBUKA' && (!currentUserId || s.cashierId === currentUserId)) ||
+    (isLeader ? shifts.find((s) => s.status === 'TERBUKA') : null) ||
+    null;
 
   const [fastPosMode, setFastPosMode] = useState(false);
   const [posLeftView, setPosLeftView] = useState<'CATALOG' | 'SCALE'>('CATALOG');
@@ -289,6 +294,9 @@ export function CashierPosTab({
 
   const [confirmingQrisId, setConfirmingQrisId] = useState<string | null>(null);
   const [assigningCourierId, setAssigningCourierId] = useState<string | null>(null);
+  const [editingFeeOrderId, setEditingFeeOrderId] = useState<string | null>(null);
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState('');
+  const [savingDeliveryFee, setSavingDeliveryFee] = useState(false);
 
   const filteredProducts = products.filter((p) => {
     if (posCategory !== 'Semua' && p.category !== posCategory) return false;
@@ -654,7 +662,11 @@ export function CashierPosTab({
       const payload =
         showShiftModal === 'open'
           ? {openingCash: Number(shiftCashInput || 0), note: shiftNoteInput.trim()}
-          : {countedCash: Number(shiftCashInput || 0), note: shiftNoteInput.trim()};
+          : {
+              shiftId: openShift?.id,
+              countedCash: Number(shiftCashInput || 0),
+              note: shiftNoteInput.trim(),
+            };
 
       const res = await apiFetch<{shift?: CashierShift; error?: string}>(endpoint, {
         method: 'POST',
@@ -704,17 +716,17 @@ export function CashierPosTab({
     setOrderActionError('');
     setConfirmingQrisId(orderId);
     try {
-      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/qris-confirm`, {
+      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/confirm-payment`, {
         method: 'PATCH',
         headers: {Authorization: `Bearer ${authToken}`},
       });
       if (res.ok) {
         await onRefresh();
       } else {
-        setOrderActionError(res.data.error || 'Gagal memverifikasi QRIS.');
+        setOrderActionError(res.data.error || 'Gagal memverifikasi pembayaran non-tunai.');
       }
     } catch {
-      setOrderActionError('Gagal terhubung ke server saat memverifikasi QRIS.');
+      setOrderActionError('Gagal terhubung ke server saat memverifikasi pembayaran non-tunai.');
     } finally {
       setConfirmingQrisId(null);
     }
@@ -744,6 +756,33 @@ export function CashierPosTab({
       setOrderActionError('Gagal terhubung ke server saat menugaskan kurir.');
     } finally {
       setAssigningCourierId(null);
+    }
+  };
+
+  const handleAdjustDeliveryFee = async (orderId: string) => {
+    setOrderActionError('');
+    const nextFee = Math.round(Number(deliveryFeeInput.replace(/\D/g, '') || 0));
+    setSavingDeliveryFee(true);
+    try {
+      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/delivery-fee`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({deliveryFee: nextFee}),
+      });
+      if (res.ok) {
+        setEditingFeeOrderId(null);
+        setDeliveryFeeInput('');
+        await onRefresh();
+      } else {
+        setOrderActionError(res.data.error || 'Gagal menyesuaikan ongkos kirim.');
+      }
+    } catch {
+      setOrderActionError('Gagal terhubung ke server saat mengubah ongkos kirim.');
+    } finally {
+      setSavingDeliveryFee(false);
     }
   };
 
@@ -1000,7 +1039,7 @@ export function CashierPosTab({
                 <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
                   Modal awal {formatRupiah(openShift.openingCash)} · Perkiraan kas tunai{' '}
                   <strong className="text-zinc-900 dark:text-zinc-100">{formatRupiah(openShift.expectedCash)}</strong> ·
-                  QRIS {formatRupiah(openShift.qrisSalesTotal)}
+                  Non-Tunai {formatRupiah(openShift.qrisSalesTotal)}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1259,7 +1298,7 @@ export function CashierPosTab({
                 </p>
               </div>
               <div className="p-2.5 rounded-lg bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Masuk QRIS Hari Ini</p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Masuk Non-Tunai Hari Ini</p>
                 <p className="font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
                   {formatRupiah(closingQrisSales)}
                 </p>
@@ -1791,6 +1830,8 @@ export function CashierPosTab({
                     >
                       <option value="TUNAI">Tunai Laci</option>
                       <option value="QRIS">QRIS Dinamis</option>
+                      <option value="TRANSFER">Transfer Bank</option>
+                      <option value="EWALLET">E-Wallet (DANA/OVO/GoPay)</option>
                       <option value="KASBON">Bon / Kasbon</option>
                     </select>
                   </div>
@@ -2267,6 +2308,15 @@ export function CashierPosTab({
                         {ord.customerName} · {ord.phone}
                       </p>
                       <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">{ord.addressNote}</p>
+                      {ord.deliveryMethod === 'cod' && (
+                        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 mt-0.5 tabular-price">
+                          {ord.deliveryZone === 'LUAR_GANG_MAKAM'
+                            ? 'Zona Luar Gang Makam'
+                            : 'Zona Gang Makam'}
+                          {' · '}
+                          Ongkir: {ord.deliveryFee === 0 ? 'Gratis' : formatRupiah(ord.deliveryFee)}
+                        </p>
+                      )}
                       {ord.notes && (
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Catatan: {ord.notes}</p>
                       )}
@@ -2287,7 +2337,9 @@ export function CashierPosTab({
                           className={`text-[11px] mt-0.5 ${
                             ord.paymentStatus === 'LUNAS'
                               ? 'text-[#14532D] dark:text-emerald-400 font-semibold'
-                              : ord.paymentMethod === 'QRIS'
+                              : ord.paymentMethod === 'QRIS' ||
+                                  ord.paymentMethod === 'TRANSFER' ||
+                                  ord.paymentMethod === 'EWALLET'
                                 ? 'text-amber-700 dark:text-amber-400 font-semibold'
                                 : 'text-zinc-500 dark:text-zinc-400'
                           }`}
@@ -2326,12 +2378,61 @@ export function CashierPosTab({
                         </p>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold tabular-price text-xs text-zinc-900 dark:text-zinc-100">
-                      {formatRupiah(ord.total)}
+                    <td className="py-3 px-4 text-right font-semibold tabular-price text-xs text-zinc-900 dark:text-zinc-100 space-y-1">
+                      <div>{formatRupiah(ord.total)}</div>
+                      {ord.deliveryMethod === 'cod' &&
+                        ord.paymentStatus !== 'LUNAS' &&
+                        ord.status !== 'SELESAI' &&
+                        ord.status !== 'DIBATALKAN' && (
+                          editingFeeOrderId === ord.id ? (
+                            <div className="inline-flex flex-col items-end gap-1 pt-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={250000}
+                                step={500}
+                                value={deliveryFeeInput}
+                                onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                                aria-label={`Ongkir baru untuk ${ord.orderNumber}`}
+                                className="w-24 px-2 py-1 text-[11px] text-right tabular-price bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded"
+                              />
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={savingDeliveryFee}
+                                  onClick={() => handleAdjustDeliveryFee(ord.id)}
+                                  className="px-2 py-0.5 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-[10px] font-medium cursor-pointer"
+                                >
+                                  {savingDeliveryFee ? '...' : 'Simpan'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingFeeOrderId(null)}
+                                  className="px-2 py-0.5 rounded border border-zinc-300 dark:border-zinc-700 text-[10px] font-medium text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingFeeOrderId(ord.id);
+                                setDeliveryFeeInput(String(ord.deliveryFee));
+                              }}
+                              className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              Ubah Ongkir
+                            </button>
+                          )
+                        )}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex flex-wrap justify-end gap-1.5 items-center">
-                        {ord.paymentMethod === 'QRIS' &&
+                        {(ord.paymentMethod === 'QRIS' ||
+                          ord.paymentMethod === 'TRANSFER' ||
+                          ord.paymentMethod === 'EWALLET') &&
                           ord.paymentStatus !== 'LUNAS' &&
                           ord.status !== 'DIBATALKAN' && (
                             <button
@@ -2342,16 +2443,34 @@ export function CashierPosTab({
                             >
                               <QrCode className="w-3 h-3" aria-hidden="true" />
                               <span>
-                                {confirmingQrisId === ord.id ? 'Cek...' : 'Konfirmasi QRIS Lunas'}
+                                {confirmingQrisId === ord.id
+                                  ? 'Cek...'
+                                  : `Konfirmasi ${
+                                      ord.paymentMethod === 'QRIS'
+                                        ? 'QRIS'
+                                        : ord.paymentMethod === 'TRANSFER'
+                                          ? 'Transfer'
+                                          : 'E-Wallet'
+                                    } Lunas`}
                               </span>
                             </button>
                           )}
-                        {ord.paymentStatus === 'LUNAS' && ord.paymentMethod === 'QRIS' && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-[#14532D] dark:text-emerald-400 font-semibold px-1.5">
-                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                            <span>QRIS Lunas</span>
-                          </span>
-                        )}
+                        {ord.paymentStatus === 'LUNAS' &&
+                          (ord.paymentMethod === 'QRIS' ||
+                            ord.paymentMethod === 'TRANSFER' ||
+                            ord.paymentMethod === 'EWALLET') && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[#14532D] dark:text-emerald-400 font-semibold px-1.5">
+                              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                              <span>
+                                {ord.paymentMethod === 'QRIS'
+                                  ? 'QRIS'
+                                  : ord.paymentMethod === 'TRANSFER'
+                                    ? 'Transfer'
+                                    : 'E-Wallet'}{' '}
+                                Lunas
+                              </span>
+                            </span>
+                          )}
                         {ord.status === 'MENUNGGU' && (
                           <button
                             type="button"

@@ -388,10 +388,8 @@ function AppContent() {
 
     for (const watched of activeWatched.slice(0, 4)) {
       try {
-        const params = new URLSearchParams({
-          code: watched.orderNumber,
-          phone: watched.phoneLast4,
-        });
+        const headers: Record<string, string> = {'Content-Type': 'application/json'};
+        if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
         const res = await apiFetch<{
           order?: {
             orderNumber: string;
@@ -400,7 +398,14 @@ function AppContent() {
             courierName?: string;
             updatedAt: string;
           };
-        }>(`/api/public/orders/track?${params.toString()}`);
+        }>('/api/public/orders/track', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            code: watched.orderNumber,
+            phoneLast4: watched.phoneLast4,
+          }),
+        });
         if (res.ok && res.data.order) {
           processOrderStatusUpdates([res.data.order]);
         }
@@ -693,91 +698,93 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors pb-16 lg:pb-0">
-      {quotaBanner}
-      <Header
-        storeName={settings.name}
-        logoImage={settings.logoImage}
-        cartCount={totalCartCount}
-        customer={customer}
-        activeSection={activeSection}
-        whatsappHref={storeWaDigits ? floatingWaHref : undefined}
-        onSelectSection={navigateSection}
-        onOpenCart={() => setIsCartOpen(true)}
-        onOpenTracker={() => {
-          setTrackerInitialCode('');
-          setIsTrackerOpen(true);
-        }}
-        onOpenAccount={() => setIsAccountOpen(true)}
-        onOpenPortal={() => setViewMode('portal')}
-      />
+      <div className={`flex-1 flex flex-col ${isTrackerOpen ? 'print:hidden' : ''}`}>
+        {quotaBanner}
+        <Header
+          storeName={settings.name}
+          logoImage={settings.logoImage}
+          cartCount={totalCartCount}
+          customer={customer}
+          activeSection={activeSection}
+          whatsappHref={storeWaDigits ? floatingWaHref : undefined}
+          onSelectSection={navigateSection}
+          onOpenCart={() => setIsCartOpen(true)}
+          onOpenTracker={() => {
+            setTrackerInitialCode('');
+            setIsTrackerOpen(true);
+          }}
+          onOpenAccount={() => setIsAccountOpen(true)}
+          onOpenPortal={() => setViewMode('portal')}
+        />
 
-      <main className="flex-1">
-        {activeSection === 'beranda' && (
-          <>
-            <PromotionalBanner
-              promoBanner={settings.promoBanner}
-              dismissed={isPromoDismissed}
-              onDismiss={() => setPromoDismissedKey(promoSignature)}
-              onAction={(targetCategory) => {
-                setSelectedCategory(targetCategory || 'Semua');
-                navigateSection('katalog');
-              }}
-            />
-            <HeroSection
+        <main className="flex-1">
+          {activeSection === 'beranda' && (
+            <>
+              <PromotionalBanner
+                promoBanner={settings.promoBanner}
+                dismissed={isPromoDismissed}
+                onDismiss={() => setPromoDismissedKey(promoSignature)}
+                onAction={(targetCategory) => {
+                  setSelectedCategory(targetCategory || 'Semua');
+                  navigateSection('katalog');
+                }}
+              />
+              <HeroSection
+                settings={settings}
+                onSelectSection={navigateSection}
+                onOpenCategoryCatalog={(category, initialQuery) => {
+                  setSelectedCategory(category);
+                  setSearchQuery(initialQuery || '');
+                  navigateSection('katalog');
+                }}
+              />
+            </>
+          )}
+
+          {activeSection === 'katalog' && (
+            <ProductCatalog
+              products={products}
+              loading={catalogLoading}
+              selectedCategory={selectedCategory}
+              onSelectCategory={setSelectedCategory}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onSelectProduct={(product) => setSelectedProduct(product)}
+              onQuickAdd={(product, variant) => handleAddToCart(product, variant, 1)}
+              onQuickAddWeighed={(product, grams, display, price) =>
+                handleAddWeighedToCart(product, grams, display, price, 1)
+              }
+              cartQuantities={cartQuantities}
+              onUpdateCartQuantity={handleUpdateQuantity}
               settings={settings}
-              onSelectSection={navigateSection}
-              onOpenCategoryCatalog={(category, initialQuery) => {
-                setSelectedCategory(category);
-                setSearchQuery(initialQuery || '');
-                navigateSection('katalog');
-              }}
             />
-          </>
-        )}
+          )}
 
-        {activeSection === 'katalog' && (
-          <ProductCatalog
-            products={products}
-            loading={catalogLoading}
-            selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onSelectProduct={(product) => setSelectedProduct(product)}
-            onQuickAdd={(product, variant) => handleAddToCart(product, variant, 1)}
-            onQuickAddWeighed={(product, grams, display, price) =>
-              handleAddWeighedToCart(product, grams, display, price, 1)
-            }
-            cartQuantities={cartQuantities}
-            onUpdateCartQuantity={handleUpdateQuantity}
-            settings={settings}
-          />
-        )}
+          {activeSection === 'lokasi' && (
+            <LocationSection
+              settings={settings}
+              onOpenTracker={() => {
+                setTrackerInitialCode('');
+                setIsTrackerOpen(true);
+              }}
+              onSelectSection={navigateSection}
+            />
+          )}
+        </main>
 
-        {activeSection === 'lokasi' && (
-          <LocationSection
-            settings={settings}
-            onOpenTracker={() => {
-              setTrackerInitialCode('');
-              setIsTrackerOpen(true);
-            }}
-            onSelectSection={navigateSection}
-          />
-        )}
-      </main>
-
-      <Footer
-        settings={settings}
-        activeSection={activeSection}
-        whatsappHref={storeWaDigits ? floatingWaHref : undefined}
-        onSelectSection={navigateSection}
-        onOpenTracker={() => {
-          setTrackerInitialCode('');
-          setIsTrackerOpen(true);
-        }}
-        onOpenAccount={() => setIsAccountOpen(true)}
-        onOpenPortal={() => setViewMode('portal')}
-      />
+        <Footer
+          settings={settings}
+          activeSection={activeSection}
+          whatsappHref={storeWaDigits ? floatingWaHref : undefined}
+          onSelectSection={navigateSection}
+          onOpenTracker={() => {
+            setTrackerInitialCode('');
+            setIsTrackerOpen(true);
+          }}
+          onOpenAccount={() => setIsAccountOpen(true)}
+          onOpenPortal={() => setViewMode('portal')}
+        />
+      </div>
 
       <ProductModal
         product={selectedProduct}
@@ -866,7 +873,7 @@ function AppContent() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-18 lg:bottom-20 left-4 right-4 sm:left-auto sm:right-5 z-40 sm:max-w-sm bg-zinc-900 dark:bg-zinc-800 border border-zinc-800 dark:border-zinc-700 text-white px-4 py-3 rounded-lg shadow-lg flex items-center justify-between sm:justify-start gap-3 text-sm"
+          className="fixed bottom-18 lg:bottom-20 left-4 right-4 sm:left-auto sm:right-5 z-40 sm:max-w-sm bg-zinc-900 dark:bg-zinc-800 border border-zinc-800 dark:border-zinc-700 text-white px-4 py-3 rounded-lg shadow-lg flex items-center justify-between sm:justify-start gap-3 text-sm print:hidden"
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -894,25 +901,27 @@ function AppContent() {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Pesan langsung lewat WhatsApp ${settings.name}`}
-          className="hidden lg:inline-flex fixed bottom-5 right-5 z-30 items-center gap-2 px-4 py-3 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold shadow-lg hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors"
+          className="hidden lg:inline-flex fixed bottom-5 right-5 z-30 items-center gap-2 px-4 py-3 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold shadow-lg hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors print:hidden"
         >
           <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Pesan via WA</span>
         </a>
       )}
 
-      <MobileBottomNav
-        activeSection={activeSection}
-        cartCount={totalCartCount}
-        hasCustomer={Boolean(customer && customerToken)}
-        onSelectSection={navigateSection}
-        onOpenCart={() => setIsCartOpen(true)}
-        onOpenTracker={() => {
-          setTrackerInitialCode('');
-          setIsTrackerOpen(true);
-        }}
-        onOpenAccount={() => setIsAccountOpen(true)}
-      />
+      <div className="print:hidden">
+        <MobileBottomNav
+          activeSection={activeSection}
+          cartCount={totalCartCount}
+          hasCustomer={Boolean(customer && customerToken)}
+          onSelectSection={navigateSection}
+          onOpenCart={() => setIsCartOpen(true)}
+          onOpenTracker={() => {
+            setTrackerInitialCode('');
+            setIsTrackerOpen(true);
+          }}
+          onOpenAccount={() => setIsAccountOpen(true)}
+        />
+      </div>
     </div>
   );
 }

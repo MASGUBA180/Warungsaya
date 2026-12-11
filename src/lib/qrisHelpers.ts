@@ -311,12 +311,17 @@ export function buildCourierWhatsappMessage(params: {
   const shopName = params.storeName?.trim() || 'Toko Dimas Jaya';
 
   if (params.trigger === 'POS_STRUK') {
+    const payStatusSuffix = params.paymentStatus === 'LUNAS' ? 'Lunas' : 'Menunggu';
     const payLabel =
       params.paymentStatus === 'KASBON'
         ? 'Kasbon / Tempo'
         : params.paymentMethod === 'QRIS'
-          ? `QRIS (${params.paymentStatus === 'LUNAS' ? 'Lunas' : 'Menunggu'})`
-          : `Tunai (${params.paymentStatus === 'LUNAS' ? 'Lunas' : 'Selesai'})`;
+          ? `QRIS (${payStatusSuffix})`
+          : params.paymentMethod === 'TRANSFER'
+            ? `Transfer Bank (${payStatusSuffix})`
+            : params.paymentMethod === 'EWALLET'
+              ? `E-Wallet (${payStatusSuffix})`
+              : `Tunai (${params.paymentStatus === 'LUNAS' ? 'Lunas' : 'Selesai'})`;
     const lines: string[] = [
       `Halo ${params.customerName},`,
       `Berikut struk digital belanja Anda di *${shopName}*:`,

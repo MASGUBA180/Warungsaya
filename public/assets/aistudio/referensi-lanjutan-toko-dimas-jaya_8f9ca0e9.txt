@@ -1,0 +1,121 @@
+REFERENSI LANJUTAN PENGERJAAN - TOKO DIMAS JAYA
+Website: https://warungsaya.dimasjaya.workers.dev
+=====================================================
+Fungsi dokumen ini: panduan untuk menyelesaikan sisa pekerjaan
+(sekitar 45%) dan bahan audit akhir. Tempel bagian "PROMPT SIAP
+TEMPEL" di paling bawah ke pembuat program.
+
+
+A. STATUS SAAT INI
+-----------------------------------------------------
+SUDAH SELESAI (tampilan & data):
+- Katalog baru, varian, stok, produk tambahan
+- Batas timbang 1 ons - 50 kg (tampilan)
+- Area antar & ongkir lebih jelas
+- Opsi Transfer Bank & Dompet Elektronik (tampilan)
+- Aturan retur/komplain, testimoni, foto toko
+- Formulir lupa kata sandi (tampilan)
+
+BELUM SELESAI (server, admin, uji):
+- Proses di server untuk transfer/e-wallet, reset sandi, batas 50 kg
+- Pemberitahuan pesanan baru di portal staf
+- Editor toko (rekening, e-wallet, aturan retur, testimoni)
+- Audit & simulasi akhir Alur A-E
+
+
+B. URUTAN PENGERJAAN (PRIORITAS)
+-----------------------------------------------------
+1. Pemberitahuan pesanan baru
+   - Banner peringatan + angka lencana + bunyi di semua tab portal staf
+   - Tambahan: kirim notifikasi ke WhatsApp pemilik, supaya tetap
+     masuk walau portal sedang tidak dibuka
+2. Validasi di SERVER
+   - Maks. 50 kg per barang (tolak kalau lebih, jangan hanya di tampilan)
+   - Harga, total, dan ongkir dihitung ulang di server, bukan percaya
+     angka dari tampilan
+3. Pembayaran Transfer Bank & E-Wallet
+   - Pesanan masuk dengan status "Menunggu pembayaran"
+   - Kasir/Keuangan konfirmasi lunas manual
+   - Setelah lunas, otomatis masuk pembukuan (kas/laba)
+4. Reset kata sandi yang aman
+   - Ganti metode "nomor HP + kode pesanan terakhir" (lemah)
+   - Pilihan aman: kode OTP ke WhatsApp, ATAU reset oleh Pemilik
+   - Batasi percobaan (maks. 5 kali, lalu tunggu 15 menit)
+   - Catat siapa yang mereset (log)
+5. Editor Toko (Pemilik)
+   - Ubah info rekening bank dan nomor e-wallet
+   - Ubah teks aturan retur
+   - Tambah / ubah / hapus testimoni
+6. Perbaikan label batas 50 kg di tab Gudang
+7. Audit & simulasi akhir Alur A-E
+
+
+C. ATURAN KEAMANAN (WAJIB)
+-----------------------------------------------------
+[ ] Semua perhitungan harga & batas jumlah dicek di server
+[ ] Halaman admin/staf hanya bisa dibuka setelah login sesuai peran
+[ ] Peran dibatasi: kurir tidak bisa lihat keuangan, kasir tidak
+    bisa ubah rekening toko
+[ ] Pelanggan hanya bisa melihat pesanan dan data miliknya sendiri
+[ ] Kata sandi disimpan terenkripsi (hash), tidak pernah ditampilkan
+[ ] Kode reset/OTP berlaku singkat (maks. 10 menit) dan sekali pakai
+[ ] Perubahan rekening bank toko tercatat di log (cegah penipuan)
+[ ] Tidak ada data pelanggan di alamat web (URL)
+
+
+D. KRITERIA SELESAI (UNTUK TIAP ITEM)
+-----------------------------------------------------
+Item dianggap selesai kalau:
+1. Fungsi jalan dari awal sampai akhir di HP
+2. Kasus gagal ditangani (input salah, koneksi putus, stok habis)
+3. Tidak ada tombol/menu yang tampil tapi belum berfungsi
+4. Sudah dites dengan akun pelanggan DAN akun staf
+
+
+E. SKENARIO UJI TAMBAHAN (DI LUAR ALUR A-E)
+-----------------------------------------------------
+[ ] Beli 51 kg lewat tampilan -> ditolak
+[ ] Ubah harga lewat alat pengembang browser -> server tetap pakai
+    harga asli
+[ ] Pesan Transfer Bank -> status "Menunggu pembayaran" -> kasir
+    konfirmasi -> masuk pembukuan sekali saja (tidak ganda)
+[ ] Pesan stok terakhir oleh dua pelanggan hampir bersamaan -> hanya
+    satu yang berhasil
+[ ] Reset sandi 6 kali salah -> terkunci sementara
+[ ] Login kurir lalu coba buka halaman keuangan -> ditolak
+[ ] Putus internet saat checkout -> pesanan tidak ganda
+[ ] Dua kasir buka shift bersamaan -> tidak bentrok
+
+
+F. YANG MASIH PERLU DIPUTUSKAN PEMILIK
+-----------------------------------------------------
+[ ] Metode reset sandi: OTP WhatsApp atau reset oleh Pemilik?
+[ ] Berapa lama pesanan transfer ditunggu sebelum dibatalkan otomatis?
+    (usul: 24 jam)
+[ ] Nomor rekening dan e-wallet toko: ______________________
+[ ] Pin lokasi toko asli di Google Maps (ganti link pencarian wilayah)
+[ ] Produk tambahan: tepung, garam, susu, snack, pembersih lantai?
+
+
+G. PROMPT SIAP TEMPEL
+-----------------------------------------------------
+Lanjut. Selesaikan sisa pekerjaan sesuai urutan berikut:
+1) Pemberitahuan pesanan baru di semua tab portal staf (banner,
+lencana, bunyi) dan notifikasi WhatsApp ke pemilik.
+2) Validasi di server: maksimal 50 kg per barang, serta hitung ulang
+harga, total, dan ongkir di server.
+3) Pembayaran Transfer Bank dan Dompet Elektronik: status "Menunggu
+pembayaran", konfirmasi lunas oleh kasir/keuangan, lalu otomatis
+masuk pembukuan tanpa ganda.
+4) Ganti reset kata sandi dengan metode yang lebih aman (OTP WhatsApp
+atau reset oleh Pemilik), batasi percobaan, dan catat log reset.
+5) Editor Toko: ubah rekening bank, nomor e-wallet, aturan retur, dan
+kelola testimoni.
+6) Perbaiki label batas 50 kg di tab Gudang.
+7) Audit dan simulasi akhir Alur A sampai E, plus skenario uji
+tambahan (51 kg, manipulasi harga, stok terakhir, reset sandi
+berulang, pembatasan peran, putus koneksi).
+
+Aturan: jangan menampilkan fitur yang belum berfungsi. Terapkan
+semua aturan keamanan di dokumen referensi. Setelah selesai, laporkan
+hasil tiap item: berhasil, gagal, dan yang masih perlu keputusan saya.

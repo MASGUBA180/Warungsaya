@@ -94,7 +94,7 @@ export function Header({
           {/* Zone 2: Concise single-line desktop nav links with crisp icons & active underline */}
           <nav
             aria-label="Navigasi utama"
-            className="hidden lg:flex items-center gap-5 text-sm font-medium text-zinc-600 dark:text-zinc-300"
+            className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-sm font-medium text-zinc-600 dark:text-zinc-300"
           >
             <button
               type="button"
@@ -240,6 +240,7 @@ export function Header({
 
               <button
                 type="button"
+                aria-current={activeSection === 'beranda' ? 'page' : undefined}
                 onClick={() => handleSelectSection('beranda')}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
                   activeSection === 'beranda'
@@ -273,6 +274,7 @@ export function Header({
 
               <button
                 type="button"
+                aria-current={activeSection === 'katalog' ? 'page' : undefined}
                 onClick={() => handleSelectSection('katalog')}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
                   activeSection === 'katalog'
@@ -306,6 +308,7 @@ export function Header({
 
               <button
                 type="button"
+                aria-current={activeSection === 'lokasi' ? 'page' : undefined}
                 onClick={() => handleSelectSection('lokasi')}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
                   activeSection === 'lokasi'

@@ -56,7 +56,7 @@ export function FinanceTab({
   const [payingKasbonId, setPayingKasbonId] = useState<string | null>(null);
   const [payingKasbonSavingId, setPayingKasbonSavingId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
-  const [kasbonPayMethod, setKasbonPayMethod] = useState<'TUNAI' | 'QRIS' | 'TRANSFER'>('TUNAI');
+  const [kasbonPayMethod, setKasbonPayMethod] = useState<'TUNAI' | 'QRIS' | 'TRANSFER' | 'EWALLET'>('TUNAI');
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
   const [financeActionError, setFinanceActionError] = useState('');
   const [supplierPayMethods, setSupplierPayMethods] = useState<
@@ -104,10 +104,22 @@ export function FinanceTab({
     .filter((l) => l.type === 'KELUAR')
     .reduce((sum, l) => sum + l.amount, 0);
   const masukTunai = dateFilteredLedger
-    .filter((l) => l.type === 'MASUK' && l.paymentMethod !== 'QRIS' && l.paymentMethod !== 'TRANSFER')
+    .filter(
+      (l) =>
+        l.type === 'MASUK' &&
+        l.paymentMethod !== 'QRIS' &&
+        l.paymentMethod !== 'TRANSFER' &&
+        l.paymentMethod !== 'EWALLET'
+    )
     .reduce((sum, l) => sum + l.amount, 0);
   const masukNonTunai = dateFilteredLedger
-    .filter((l) => l.type === 'MASUK' && (l.paymentMethod === 'QRIS' || l.paymentMethod === 'TRANSFER'))
+    .filter(
+      (l) =>
+        l.type === 'MASUK' &&
+        (l.paymentMethod === 'QRIS' ||
+          l.paymentMethod === 'TRANSFER' ||
+          l.paymentMethod === 'EWALLET')
+    )
     .reduce((sum, l) => sum + l.amount, 0);
 
   // Structured P&L Breakdown for the active period
@@ -148,7 +160,8 @@ export function FinanceTab({
     if (
       filterMethod === 'NON_TUNAI' &&
       entry.paymentMethod !== 'QRIS' &&
-      entry.paymentMethod !== 'TRANSFER'
+      entry.paymentMethod !== 'TRANSFER' &&
+      entry.paymentMethod !== 'EWALLET'
     ) {
       return false;
     }
@@ -614,7 +627,9 @@ export function FinanceTab({
               className="px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
             >
               <option value="TUNAI">Kas Tunai Laci</option>
-              <option value="TRANSFER">Transfer Bank / QRIS</option>
+              <option value="TRANSFER">Transfer Bank</option>
+              <option value="QRIS">QRIS Dinamis</option>
+              <option value="EWALLET">E-Wallet (DANA/OVO/GoPay)</option>
             </select>
 
             <button
@@ -1027,13 +1042,16 @@ export function FinanceTab({
                                   aria-label="Metode bayar kasbon"
                                   value={kasbonPayMethod}
                                   onChange={(e) =>
-                                    setKasbonPayMethod(e.target.value as 'TUNAI' | 'QRIS' | 'TRANSFER')
+                                    setKasbonPayMethod(
+                                      e.target.value as 'TUNAI' | 'QRIS' | 'TRANSFER' | 'EWALLET'
+                                    )
                                   }
                                   className="px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
                                 >
                                   <option value="TUNAI">Tunai</option>
                                   <option value="QRIS">QRIS</option>
                                   <option value="TRANSFER">Transfer</option>
+                                  <option value="EWALLET">E-Wallet</option>
                                 </select>
                                 <button
                                   type="button"
@@ -1141,7 +1159,7 @@ export function FinanceTab({
               >
                 <option value="ALL">Semua Metode</option>
                 <option value="TUNAI">Tunai</option>
-                <option value="NON_TUNAI">QRIS / Transfer</option>
+                <option value="NON_TUNAI">QRIS / Transfer / E-Wallet</option>
               </select>
               <button
                 type="button"

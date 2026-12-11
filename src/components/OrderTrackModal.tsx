@@ -5,6 +5,7 @@ import {
   Landmark,
   MessageCircle,
   MessageSquareWarning,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -36,6 +37,7 @@ import type {
   ComplaintRecord,
   ComplaintResolution,
   DeliveryTrackingInfo,
+  DeliveryZone,
   GeoPoint,
   OrderStatus,
   PaymentMethod,
@@ -52,6 +54,7 @@ interface TrackedOrder {
   orderNumber: string;
   customerName: string;
   deliveryMethod: 'cod' | 'pickup' | 'instore';
+  deliveryZone?: DeliveryZone;
   paymentMethod?: PaymentMethod;
   paymentStatus?: PaymentStatus;
   qris?: QrisPaymentInfo;
@@ -166,18 +169,21 @@ export function OrderTrackModal({
         setLoading(true);
       }
       try {
-        const params = new URLSearchParams({
-          code: lookupCode,
-          phone: phoneLast4.trim(),
-        });
-        const headers: Record<string, string> = {};
+        const headers: Record<string, string> = {'Content-Type': 'application/json'};
         if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
         const res = await apiFetch<{
           order?: TrackedOrder;
           complaints?: ComplaintRecord[];
           storeCoords?: GeoPoint | null;
           error?: string;
-        }>(`/api/public/orders/track?${params.toString()}`, {headers});
+        }>('/api/public/orders/track', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            code: lookupCode,
+            phone: phoneLast4.trim(),
+          }),
+        });
         if (!res.ok || !res.data.order) {
           if (!silent) {
             setResult(null);
@@ -387,7 +393,15 @@ export function OrderTrackModal({
       `Status Pesanan ${result.orderNumber} — ${settings?.name || 'Toko Dimas Jaya'}`,
       `Status: ${ORDER_STATUS_LABELS[result.status]}`,
       `Pemesan: ${result.customerName}`,
-      `Metode: ${methodLabel} (${paymentLabel})`,
+      `Metode: ${methodLabel}${
+        result.deliveryMethod === 'cod' && result.deliveryZone
+          ? ` — ${
+              result.deliveryZone === 'LUAR_GANG_MAKAM'
+                ? 'Zona Luar Gang Makam'
+                : 'Zona Gang Makam'
+            }`
+          : ''
+      } (${paymentLabel})`,
       `Alamat: ${result.addressNote}`,
       ...(result.notes ? [`Catatan: ${result.notes}`] : []),
       '',
@@ -399,7 +413,15 @@ export function OrderTrackModal({
       ),
       '',
       `Subtotal: ${formatRupiah(result.subtotal)}`,
-      `Ongkos Antar: ${result.deliveryFee === 0 ? 'Gratis' : formatRupiah(result.deliveryFee)}`,
+      `Ongkos Antar${
+        result.deliveryMethod === 'cod' && result.deliveryZone
+          ? ` (${
+              result.deliveryZone === 'LUAR_GANG_MAKAM'
+                ? 'Luar Gang Makam'
+                : 'Gang Makam'
+            })`
+          : ''
+      }: ${result.deliveryFee === 0 ? 'Gratis' : formatRupiah(result.deliveryFee)}`,
       `Total Bayar: ${formatRupiah(result.total)}`,
     ];
     try {
@@ -420,11 +442,11 @@ export function OrderTrackModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="track-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] print:static print:inset-auto print:block print:p-0 print:bg-white print:backdrop-blur-none"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-zinc-950 w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden"
+        className="bg-white dark:bg-zinc-950 w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden print:max-w-none print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:rounded-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0">
@@ -439,7 +461,7 @@ export function OrderTrackModal({
               >
                 Lacak Status Pesanan
               </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 print:hidden">
                 {customerToken
                   ? 'Masukkan kode pesanan Anda (4 digit HP otomatis terverifikasi dari akun)'
                   : 'Masukkan kode pesanan (contoh: DJ-1001) dan 4 digit akhir nomor HP'}
@@ -450,14 +472,14 @@ export function OrderTrackModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup pelacakan pesanan"
-            className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0"
+            className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer shrink-0 print:hidden"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 overflow-y-auto">
-          <form onSubmit={handleTrack} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div className="p-6 space-y-5 overflow-y-auto print:overflow-visible print:p-0 print:pt-4">
+          <form onSubmit={handleTrack} className="grid grid-cols-1 sm:grid-cols-12 gap-3 print:hidden">
             <div className={customerToken ? 'sm:col-span-9' : 'sm:col-span-5'}>
               <label htmlFor="track-code" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 Kode Pesanan
@@ -533,7 +555,7 @@ export function OrderTrackModal({
                     type="button"
                     onClick={() => fetchTrackedOrder()}
                     disabled={loading}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 disabled:opacity-60 cursor-pointer print:hidden"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -586,7 +608,7 @@ export function OrderTrackModal({
               {notificationPermission !== undefined &&
                 onRequestNotificationPermission &&
                 result.status !== 'DIBATALKAN' && (
-                  <div className="p-4 sm:px-5 bg-zinc-50 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800">
+                  <div className="p-4 sm:px-5 bg-zinc-50 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800 print:hidden">
                     <OrderNotificationOptIn
                       compact
                       permission={notificationPermission}
@@ -675,6 +697,13 @@ export function OrderTrackModal({
                   <p className="text-zinc-500 dark:text-zinc-400">Pemesan &amp; Pengambilan</p>
                   <p className="font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
                     {result.customerName} · {DELIVERY_METHOD_LABELS[result.deliveryMethod]}
+                    {result.deliveryMethod === 'cod' && result.deliveryZone
+                      ? ` (${
+                          result.deliveryZone === 'LUAR_GANG_MAKAM'
+                            ? 'Luar Gang Makam'
+                            : 'Zona Gang Makam'
+                        })`
+                      : ''}
                   </p>
                   <p className="text-zinc-600 dark:text-zinc-400 mt-0.5">{result.addressNote}</p>
                 </div>
@@ -743,20 +772,22 @@ export function OrderTrackModal({
                     </div>
                   </div>
 
-                  <DeliveryMap
-                    mapInstanceId={`track-map-${result.orderNumber}`}
-                    storeName={settings?.name || 'Toko Dimas Jaya'}
-                    storeAddress={settings?.fullAddress}
-                    storeCoords={storeCoords ?? settings?.storeCoords}
-                    customerLabel={result.customerName}
-                    customerAddress={result.addressNote}
-                    customerCoords={result.customerCoords}
-                    courierName={result.courierName || 'Kurir Gang Makam'}
-                    orderStatus={result.status}
-                    tracking={result.tracking}
-                    mapsUrl={settings?.mapsUrl}
-                    heightClass="h-56"
-                  />
+                  <div className="print:hidden">
+                    <DeliveryMap
+                      mapInstanceId={`track-map-${result.orderNumber}`}
+                      storeName={settings?.name || 'Toko Dimas Jaya'}
+                      storeAddress={settings?.fullAddress}
+                      storeCoords={storeCoords ?? settings?.storeCoords}
+                      customerLabel={result.customerName}
+                      customerAddress={result.addressNote}
+                      customerCoords={result.customerCoords}
+                      courierName={result.courierName || 'Kurir Gang Makam'}
+                      orderStatus={result.status}
+                      tracking={result.tracking}
+                      mapsUrl={settings?.mapsUrl}
+                      heightClass="h-56"
+                    />
+                  </div>
 
                   {(result.tracking?.proofNote || result.tracking?.proofPhoto) && (
                     <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 p-3 flex flex-wrap items-start gap-3 text-xs text-emerald-950 dark:text-emerald-100">
@@ -811,7 +842,16 @@ export function OrderTrackModal({
                 </div>
 
                 <div className="px-4 sm:px-5 py-2.5 bg-white dark:bg-zinc-900 flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
-                  <span>Ongkos Antar</span>
+                  <span>
+                    Ongkos Antar
+                    {result.deliveryMethod === 'cod' && result.deliveryZone
+                      ? ` (${
+                          result.deliveryZone === 'LUAR_GANG_MAKAM'
+                            ? 'Zona Luar Gang Makam'
+                            : 'Zona Gang Makam'
+                        })`
+                      : ''}
+                  </span>
                   <span className="tabular-price">
                     {result.deliveryFee === 0 ? 'Gratis' : formatRupiah(result.deliveryFee)}
                   </span>
@@ -967,7 +1007,7 @@ export function OrderTrackModal({
                 </div>
               )}
 
-              <div className="px-4 sm:px-5 py-3 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-4 sm:px-5 py-3 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 print:hidden">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1012,23 +1052,34 @@ export function OrderTrackModal({
                     ))}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleCopySummary}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                      <span>Disalin</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Salin Info</span>
-                    </>
-                  )}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Cetak Bukti</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopySummary}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                        <span>Disalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Salin Info</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           )}

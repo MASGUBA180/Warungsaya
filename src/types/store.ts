@@ -190,6 +190,8 @@ export interface StorefrontContentConfig {
   addressPlaceholder: string;
 }
 
+export type DeliveryZone = 'SEKITAR_GANG_MAKAM' | 'LUAR_GANG_MAKAM';
+
 export interface StoreSettings {
   name: string;
   tagline: string;
@@ -202,6 +204,10 @@ export interface StoreSettings {
   deliveryArea: string;
   deliveryFee: number;
   freeDeliveryMin: number;
+  outsideDeliveryFee?: number;
+  outsideFreeDeliveryMin?: number;
+  localDeliveryRadiusKm?: number;
+  maxDeliveryRadiusKm?: number;
   mapsUrl: string;
   storeUrl?: string;
   logoImage?: string;
@@ -241,6 +247,7 @@ export interface Order {
   customerName: string;
   phone: string;
   deliveryMethod: 'cod' | 'pickup' | 'instore';
+  deliveryZone?: DeliveryZone;
   addressNote: string;
   notes: string;
   paymentMethod: PaymentMethod;
@@ -259,6 +266,7 @@ export interface Order {
   customerCoords?: GeoPoint | null;
   tracking?: DeliveryTrackingInfo;
   whatsappNotifications?: WhatsappNotification[];
+  clientRequestId?: string;
   createdAt: string;
   updatedAt: string;
 }

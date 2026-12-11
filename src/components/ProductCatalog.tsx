@@ -254,6 +254,7 @@ export function ProductCatalog({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
+                aria-pressed={inStockOnly}
                 onClick={() => setInStockOnly((v) => !v)}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   inStockOnly

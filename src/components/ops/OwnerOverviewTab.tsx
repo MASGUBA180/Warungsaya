@@ -3,6 +3,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  KeyRound,
   MessageCircle,
   Printer,
   QrCode,
@@ -26,6 +27,7 @@ import {
 import type {
   AuditLogEntry,
   CashierShift,
+  CustomerProfile,
   DivisionRole,
   LedgerEntry,
   Order,
@@ -65,6 +67,7 @@ interface OwnerOverviewTabProps {
   ledger?: LedgerEntry[];
   products: Product[];
   staff: PublicStaffProfile[];
+  customers?: CustomerProfile[];
   shifts: CashierShift[];
   auditLogs: AuditLogEntry[];
   settings: StoreSettings;
@@ -97,6 +100,7 @@ export function OwnerOverviewTab({
   ledger = [],
   products,
   staff,
+  customers = [],
   shifts,
   auditLogs,
   settings,
@@ -135,6 +139,22 @@ export function OwnerOverviewTab({
   const [editStaffRole, setEditStaffRole] = useState<DivisionRole>('KASIR');
   const [savingEditStaff, setSavingEditStaff] = useState(false);
   const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<string | null>(null);
+
+  // Customer password & OTP reset helper state
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerOtpResult, setCustomerOtpResult] = useState<{
+    customerId: string;
+    customerName: string;
+    phone: string;
+    otpCode: string;
+    expiresAt: string;
+    waSent: boolean;
+  } | null>(null);
+  const [customerResetTargetId, setCustomerResetTargetId] = useState<string | null>(null);
+  const [customerResetPass, setCustomerResetPass] = useState('');
+  const [customerActionBusyId, setCustomerActionBusyId] = useState<string | null>(null);
+  const [customerActionMsg, setCustomerActionMsg] = useState('');
+  const [customerActionError, setCustomerActionError] = useState('');
 
   // Admin sub-navigation & QRIS settings state
   const [adminSubTab, setAdminSubTab] = useState<'etalase' | 'qris_wa' | 'staf'>('etalase');
@@ -350,7 +370,12 @@ export function OwnerOverviewTab({
       .filter((o) => o.paymentMethod === 'TUNAI')
       .reduce((s, o) => s + o.total, 0);
     const qrisTotal = validOrders
-      .filter((o) => o.paymentMethod === 'QRIS')
+      .filter(
+        (o) =>
+          o.paymentMethod === 'QRIS' ||
+          o.paymentMethod === 'TRANSFER' ||
+          o.paymentMethod === 'EWALLET'
+      )
       .reduce((s, o) => s + o.total, 0);
     const kasbonTotal = validOrders
       .filter((o) => o.paymentMethod === 'KASBON')
@@ -511,7 +536,11 @@ export function OwnerOverviewTab({
       } else if (ord.status === 'SELESAI' && ord.deliveryMethod === 'cod') {
         entry.completedCount += 1;
         entry.totalDelivered += ord.total;
-        if (ord.paymentMethod === 'QRIS') {
+        if (
+          ord.paymentMethod === 'QRIS' ||
+          ord.paymentMethod === 'TRANSFER' ||
+          ord.paymentMethod === 'EWALLET'
+        ) {
           entry.qrisDeliveredValue += ord.total;
         } else if (ord.paymentMethod === 'COD' || ord.paymentMethod === 'TUNAI') {
           entry.codCashCollected += ord.total;
@@ -941,6 +970,82 @@ export function OwnerOverviewTab({
     }
   };
 
+  const handleIssueCustomerOtp = async (cust: CustomerProfile) => {
+    setCustomerActionError('');
+    setCustomerActionMsg('');
+    setCustomerActionBusyId(cust.id);
+    try {
+      const res = await apiFetch<{
+        otpCode?: string;
+        expiresAt?: string;
+        waSent?: boolean;
+        customerName?: string;
+        phone?: string;
+        error?: string;
+      }>(`/api/ops/customers/${cust.id}/issue-otp`, {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${authToken}`},
+      });
+      if (!res.ok || !res.data.otpCode) {
+        setCustomerActionError(res.data.error || 'Gagal membuat kode OTP pelanggan.');
+        return;
+      }
+      setCustomerOtpResult({
+        customerId: cust.id,
+        customerName: res.data.customerName || cust.name,
+        phone: res.data.phone || cust.phone,
+        otpCode: res.data.otpCode,
+        expiresAt: res.data.expiresAt || new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        waSent: Boolean(res.data.waSent),
+      });
+      setCustomerActionMsg(
+        `Kode OTP 6 digit untuk ${cust.name} dibuat (berlaku 10 menit, 1x pakai).`
+      );
+      await onRefresh();
+    } catch {
+      setCustomerActionError('Gagal menghubungi server saat membuat OTP pelanggan.');
+    } finally {
+      setCustomerActionBusyId(null);
+    }
+  };
+
+  const handleResetCustomerPassword = async (cust: CustomerProfile) => {
+    if (customerResetPass.trim().length < 6) {
+      setCustomerActionError('Kata sandi baru pelanggan minimal 6 karakter.');
+      return;
+    }
+    setCustomerActionError('');
+    setCustomerActionMsg('');
+    setCustomerActionBusyId(cust.id);
+    try {
+      const res = await apiFetch<{reset?: boolean; customerName?: string; error?: string}>(
+        `/api/ops/customers/${cust.id}/reset-password`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({newPasscode: customerResetPass.trim()}),
+        }
+      );
+      if (!res.ok) {
+        setCustomerActionError(res.data.error || 'Gagal mereset kata sandi pelanggan.');
+        return;
+      }
+      setCustomerActionMsg(
+        `Kata sandi akun ${res.data.customerName || cust.name} (${cust.phone}) berhasil direset.`
+      );
+      setCustomerResetTargetId(null);
+      setCustomerResetPass('');
+      await onRefresh();
+    } catch {
+      setCustomerActionError('Gagal menghubungi server saat mereset kata sandi pelanggan.');
+    } finally {
+      setCustomerActionBusyId(null);
+    }
+  };
+
   const roleCount = (r: DivisionRole) =>
     staff.filter((s) => s.role === r && s.active).length;
 
@@ -980,6 +1085,7 @@ export function OwnerOverviewTab({
         {adminSubTab === 'etalase' && (
           <StorefrontEditorPanel
             settings={settings}
+            currentUserRole={currentUserRole}
             authToken={authToken}
             onRefresh={onRefresh}
             onOpenWarehouseTab={() => onNavigateTab('gudang')}
@@ -1568,6 +1674,185 @@ export function OwnerOverviewTab({
                 </table>
               </div>
             </div>
+
+            {/* Bantuan Reset Sandi & OTP Pelanggan */}
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Bantuan Reset Sandi &amp; OTP Pelanggan ({customers.length})</span>
+                  </h4>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    {isOwner
+                      ? 'Terbitkan kode OTP 6 digit (berlaku 10 menit) untuk dikirim ke WhatsApp pelanggan, atau reset sandi langsung.'
+                      : 'Reset kata sandi pelanggan yang lupa akses. Pembuatan kode OTP 6 digit khusus wewenang Pemilik.'}
+                  </p>
+                </div>
+                <input
+                  type="search"
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder="Cari nama atau no. HP pelanggan..."
+                  className="px-3 py-1.5 min-h-[36px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg w-full sm:w-64"
+                />
+              </div>
+
+              {(customerActionMsg || customerActionError) && (
+                <div className="px-5 pt-3">
+                  {customerActionError ? (
+                    <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                      {customerActionError}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+                      {customerActionMsg}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {customerOtpResult && (
+                <div className="mx-5 mt-3 p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      OTP Pelanggan: {customerOtpResult.customerName} ({customerOtpResult.phone})
+                    </p>
+                    <p className="text-lg font-mono font-bold tracking-widest text-[#14532D] dark:text-emerald-400 mt-0.5">
+                      {customerOtpResult.otpCode}
+                    </p>
+                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                      {customerOtpResult.waSent
+                        ? 'Terkirim otomatis via WhatsApp Gateway.'
+                        : 'Kirim kode ini via WhatsApp pelanggan agar dipakai di form Lupa Sandi (1x pakai, 10 menit).'}
+                    </p>
+                  </div>
+                  <a
+                    href={`https://wa.me/${
+                      customerOtpResult.phone.replace(/\D/g, '').startsWith('0')
+                        ? `62${customerOtpResult.phone.replace(/\D/g, '').slice(1)}`
+                        : customerOtpResult.phone.replace(/\D/g, '')
+                    }?text=${encodeURIComponent(
+                      `Halo ${customerOtpResult.customerName}, ini kode OTP 6 digit untuk reset kata sandi akun Toko Dimas Jaya Anda: *${customerOtpResult.otpCode}* (berlaku 10 menit, jangan bagikan ke siapa pun).`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Kirim OTP via WA</span>
+                  </a>
+                </div>
+              )}
+
+              <div className="overflow-x-auto mt-2">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs text-zinc-500 dark:text-zinc-400">
+                      <th className="py-3 px-4 font-medium">Nama Pelanggan</th>
+                      <th className="py-3 px-4 font-medium">No. HP / WhatsApp</th>
+                      <th className="py-3 px-4 font-medium">Terdaftar</th>
+                      <th className="py-3 px-4 font-medium text-right">Bantuan Akses</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">
+                    {customers.filter((c) => {
+                      const q = customerSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q)
+                      );
+                    }).length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-6 px-4 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                          {customers.length === 0
+                            ? 'Belum ada akun pelanggan terdaftar.'
+                            : 'Tidak ada pelanggan sesuai pencarian.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      customers
+                        .filter((c) => {
+                          const q = customerSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((cust) => (
+                          <tr key={cust.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                            <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">
+                              {cust.name}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                              {cust.phone}
+                            </td>
+                            <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+                              {formatShortDate(cust.createdAt)}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              {customerResetTargetId === cust.id ? (
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <input
+                                    type="text"
+                                    minLength={6}
+                                    value={customerResetPass}
+                                    onChange={(e) => setCustomerResetPass(e.target.value)}
+                                    placeholder="Sandi baru (min 6)"
+                                    className="w-36 px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={customerActionBusyId === cust.id}
+                                    onClick={() => handleResetCustomerPassword(cust)}
+                                    className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-medium cursor-pointer"
+                                  >
+                                    Simpan
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomerResetTargetId(null);
+                                      setCustomerResetPass('');
+                                    }}
+                                    className="px-1.5 py-1 text-xs text-zinc-500 dark:text-zinc-400 cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-2">
+                                  {isOwner && (
+                                    <button
+                                      type="button"
+                                      disabled={customerActionBusyId === cust.id}
+                                      onClick={() => handleIssueCustomerOtp(cust)}
+                                      className="px-2.5 py-1 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 cursor-pointer whitespace-nowrap"
+                                    >
+                                      Buat OTP 6 Digit
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCustomerResetTargetId(cust.id);
+                                      setCustomerResetPass('');
+                                      setCustomerActionError('');
+                                    }}
+                                    className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                                  >
+                                    Reset Sandi
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -1820,7 +2105,7 @@ export function OwnerOverviewTab({
                   <th className="py-2.5 px-4 font-medium text-right">Sedang Diantar</th>
                   <th className="py-2.5 px-4 font-medium text-right">Pengantaran Selesai</th>
                   <th className="py-2.5 px-4 font-medium text-right">Setoran COD Tunai</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Pengantaran QRIS</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Pengantaran Non-Tunai</th>
                   <th className="py-2.5 px-4 font-medium text-right">Total Nilai Antar</th>
                 </tr>
               </thead>
@@ -1928,7 +2213,7 @@ export function OwnerOverviewTab({
           </p>
         </div>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet QRIS Dinamis</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Omzet QRIS / Transfer / E-Wallet</p>
           <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 tabular-price mt-1">
             {formatRupiah(analytics.qrisTotal)}
           </p>
@@ -2064,7 +2349,8 @@ export function OwnerOverviewTab({
               Ringkasan Penjualan &amp; Stok per Kategori Minimarket
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Sebaran stok aktif, nilai etalase, dan perputaran penjualan di 11 kategori Toko Dimas Jaya.
+              Sebaran stok aktif, nilai etalase, dan perputaran penjualan di{' '}
+              {STORE_CATEGORIES.length - 1} kategori Toko Dimas Jaya.
             </p>
           </div>
           <button
@@ -2427,7 +2713,7 @@ export function OwnerOverviewTab({
                     <p className="font-semibold text-zinc-900 dark:text-zinc-100">
                       Tunai {formatRupiah(sh.expectedCash)}
                     </p>
-                    <p className="text-zinc-500 dark:text-zinc-400">QRIS {formatRupiah(sh.qrisSalesTotal)}</p>
+                    <p className="text-zinc-500 dark:text-zinc-400">Non-Tunai {formatRupiah(sh.qrisSalesTotal)}</p>
                     {sh.status === 'DITUTUP' && sh.discrepancy !== undefined && (
                       <p
                         className={`text-[11px] font-semibold mt-0.5 ${

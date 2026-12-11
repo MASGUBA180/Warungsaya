@@ -25,11 +25,14 @@ import {
   calculatePriceFromGrams,
   DEFAULT_SCALE_SETTINGS,
   formatGramsSummary,
+  RETAIL_SCALE_MAX_GRAMS,
+  RETAIL_SCALE_SETTINGS,
   type RoundingDirection,
   type RoundingStep,
 } from './src/lib/scaleCalculator.ts';
 import {
   CATEGORY_FALLBACK_IMAGES,
+  computeDeliveryFeeSummary,
   getVariantStockGrams,
   resolveStorefrontContent,
   sanitizeStorefrontContent,
@@ -288,6 +291,7 @@ function sanitizeOrderForPublic(order: Order) {
     orderNumber: order.orderNumber,
     customerName: order.customerName,
     deliveryMethod: order.deliveryMethod,
+    deliveryZone: order.deliveryZone,
     paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus || (order.paymentMethod === 'QRIS' ? 'MENUNGGU_QRIS' : 'BELUM_BAYAR'),
     qris: order.qris,
@@ -849,6 +853,24 @@ function releaseExpiredQrisLocks(db: TokoDatabase): boolean {
   return changed;
 }
 
+function isNonCashPayment(method: string): boolean {
+  return method === 'QRIS' || method === 'TRANSFER' || method === 'EWALLET';
+}
+
+function findActorOpenShift(db: TokoDatabase, userId: string): CashierShift | undefined {
+  return (
+    db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === userId) ||
+    db.shifts.find((s) => s.status === 'TERBUKA')
+  );
+}
+
+function hashResetOtp(phoneNorm: string, otpCode: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${phoneNorm}:${otpCode}:${SESSION_SECRET}`, 'utf8')
+    .digest('hex');
+}
+
 function computeTodayClosingBreakdown(db: TokoDatabase): {
   todayCashSales: number;
   todayQrisSales: number;
@@ -874,7 +896,7 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
 
     if (ord.paymentMethod === 'KASBON') {
       todayKasbonSales += ord.total;
-    } else if (ord.paymentMethod === 'QRIS') {
+    } else if (isNonCashPayment(ord.paymentMethod)) {
       if (ord.paymentStatus === 'LUNAS' || ord.source === 'POS') {
         todayQrisSales += ord.total;
       }
@@ -1270,6 +1292,169 @@ async function startServer() {
     }
   );
 
+  // Customer Password Reset: Request 6-digit WhatsApp OTP (10m expiry, rate-limited, no OTP leak)
+  app.post('/api/customer/request-reset-otp', async (req, res) => {
+    const phoneNorm = normalizePhoneDigits(String(req.body?.phone || ''));
+    if (phoneNorm.length < 8) {
+      res.status(400).json({error: 'Masukkan nomor HP/WhatsApp yang valid (minimal 8 digit).'});
+      return;
+    }
+
+    const db = loadDatabase();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const activeLock = db.customerResetOtps.find(
+      (r) => r.phoneNorm === phoneNorm && r.lockedUntil && Date.parse(r.lockedUntil) > nowMs
+    );
+    if (activeLock) {
+      res.status(429).json({
+        error:
+          'Permintaan reset sandi untuk nomor ini sedang dibatasi sementara (15 menit) karena percobaan salah berulang.',
+      });
+      return;
+    }
+
+    const recentRequestsCount = db.customerResetOtps.filter(
+      (r) => r.phoneNorm === phoneNorm && nowMs - Date.parse(r.createdAt) < 10 * 60 * 1000
+    ).length;
+    if (recentRequestsCount >= 5) {
+      res.status(429).json({
+        error: 'Terlalu banyak permintaan kode OTP dalam 10 menit. Tunggu sebentar atau hubungi Pemilik Toko.',
+      });
+      return;
+    }
+
+    const customer = db.customers.find((c) => normalizePhoneDigits(c.phone) === phoneNorm);
+    let waSent = false;
+    if (customer) {
+      for (const prev of db.customerResetOtps) {
+        if (prev.phoneNorm === phoneNorm && !prev.usedAt) {
+          prev.usedAt = nowIso;
+        }
+      }
+      const otpCode = String(crypto.randomInt(100000, 1000000));
+      const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString();
+      db.customerResetOtps.unshift({
+        id: `otp-${crypto.randomUUID().slice(0, 8)}`,
+        customerId: customer.id,
+        phoneNorm,
+        otpHash: hashResetOtp(phoneNorm, otpCode),
+        expiresAt,
+        createdAt: nowIso,
+        failedAttempts: 0,
+      });
+      if (db.customerResetOtps.length > 100) {
+        db.customerResetOtps = db.customerResetOtps.slice(0, 100);
+      }
+
+      const waRes = await sendOfficialWhatsappViaApi(db, {
+        to: customer.phone,
+        customerName: customer.name,
+        message: `[${db.settings.name}] Kode OTP reset kata sandi akun Anda: ${otpCode}. Berlaku 10 menit dan hanya untuk 1 kali pakai. Jangan bagikan ke siapa pun.`,
+      });
+      waSent = waRes.sent;
+      saveDatabase(db);
+    }
+
+    res.json({
+      requested: true,
+      expiresInMinutes: 10,
+      waSent,
+      message: waSent
+        ? 'Kode OTP 6 digit telah dikirim ke WhatsApp Anda (berlaku 10 menit).'
+        : 'Permintaan OTP dicatat (berlaku 10 menit). Jika Gateway WA belum aktif otomatis, hubungi WhatsApp Pemilik Toko untuk menerima kode OTP 6 digit.',
+    });
+  });
+
+  // Customer Password Reset: Verify 6-digit OTP & set new passcode (single-use, max 5 failed -> 15m lockout)
+  app.post('/api/customer/reset-password', (req, res) => {
+    const phoneNorm = normalizePhoneDigits(String(req.body?.phone || ''));
+    const otpCode = String(req.body?.otpCode || '').trim();
+    const newPasscode = String(req.body?.newPasscode || '');
+
+    if (phoneNorm.length < 8) {
+      res.status(400).json({error: 'Masukkan nomor HP terdaftar yang valid.'});
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode)) {
+      res.status(400).json({error: 'Masukkan kode OTP 6 digit angka.'});
+      return;
+    }
+    if (newPasscode.length < 6) {
+      res.status(400).json({error: 'Kata sandi baru minimal 6 karakter.'});
+      return;
+    }
+
+    const db = loadDatabase();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    const activeLock = db.customerResetOtps.find(
+      (r) => r.phoneNorm === phoneNorm && r.lockedUntil && Date.parse(r.lockedUntil) > nowMs
+    );
+    if (activeLock) {
+      res.status(429).json({
+        error:
+          'Terlalu banyak percobaan OTP salah. Akun dikunci sementara selama 15 menit atau minta Pemilik mereset.',
+      });
+      return;
+    }
+
+    const otpRecord = db.customerResetOtps.find(
+      (r) => r.phoneNorm === phoneNorm && !r.usedAt
+    );
+    if (!otpRecord || Date.parse(otpRecord.expiresAt) < nowMs) {
+      res.status(400).json({
+        error: 'Kode OTP tidak ditemukan atau sudah kedaluwarsa (maks. 10 menit). Minta kode OTP baru.',
+      });
+      return;
+    }
+
+    const candidateHash = hashResetOtp(phoneNorm, otpCode);
+    const matches = crypto.timingSafeEqual(
+      Buffer.from(candidateHash, 'hex'),
+      Buffer.from(otpRecord.otpHash, 'hex')
+    );
+
+    if (!matches) {
+      otpRecord.failedAttempts += 1;
+      if (otpRecord.failedAttempts >= 5) {
+        otpRecord.lockedUntil = new Date(nowMs + 15 * 60 * 1000).toISOString();
+        otpRecord.usedAt = nowIso;
+        saveDatabase(db);
+        res.status(429).json({
+          error:
+            'Terlalu banyak percobaan OTP salah (5x). Silakan tunggu 15 menit atau hubungi Pemilik Toko.',
+        });
+        return;
+      }
+      saveDatabase(db);
+      res.status(401).json({
+        error: `Kode OTP salah. Sisa percobaan sebelum terkunci: ${5 - otpRecord.failedAttempts} kali.`,
+      });
+      return;
+    }
+
+    const customer = db.customers.find((c) => c.id === otpRecord.customerId);
+    if (!customer) {
+      res.status(404).json({error: 'Akun pelanggan tidak ditemukan.'});
+      return;
+    }
+
+    customer.passcodeHash = hashPasscode(newPasscode);
+    otpRecord.usedAt = nowIso;
+    recordAuditLog(
+      db,
+      {id: customer.id, displayName: customer.name, role: 'PELANGGAN'},
+      'RESET_SANDI_PELANGGAN_OTP',
+      customer.phone,
+      `Pelanggan mereset kata sandi akun via verifikasi OTP WhatsApp`
+    );
+    saveDatabase(db);
+    res.json({reset: true});
+  });
+
   // --- PUBLIC STOREFRONT ROUTES ---
   app.get('/api/public/store', (_req, res) => {
     const db = loadDatabase();
@@ -1282,11 +1467,26 @@ async function startServer() {
     });
   });
 
-  app.post('/api/public/orders', (req, res) => {
+  app.post('/api/public/orders', async (req, res) => {
     const db = loadDatabase();
     if (releaseExpiredQrisLocks(db)) {
       saveDatabase(db);
     }
+    const idempotencyKey = String(req.body?.idempotencyKey || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 80);
+    if (idempotencyKey.length >= 8) {
+      const existingOrder = db.orders.find((o) => o.clientRequestId === idempotencyKey);
+      if (existingOrder) {
+        res.status(200).json({
+          order: sanitizeOrderForPublic(existingOrder),
+          deduplicated: true,
+        });
+        return;
+      }
+    }
+
     const loggedInCustomer = extractCustomerFromHeader(req, db);
 
     const customerName = String(req.body?.customerName || loggedInCustomer?.name || '').trim();
@@ -1294,16 +1494,22 @@ async function startServer() {
     const deliveryMethod =
       req.body?.deliveryMethod === 'pickup' ? 'pickup' : 'cod';
     const addressNote = String(
-      req.body?.addressNote || (deliveryMethod === 'cod' ? loggedInCustomer?.defaultAddress : '') || ''
+      req.body?.addressNote ||
+        (deliveryMethod === 'cod' ? loggedInCustomer?.defaultAddress : '') ||
+        ''
     ).trim();
     const notes = String(req.body?.notes || '').trim();
     const requestedPayment = req.body?.paymentMethod;
     const paymentMethod: PaymentMethod =
       requestedPayment === 'QRIS'
         ? 'QRIS'
-        : deliveryMethod === 'cod'
-          ? 'COD'
-          : 'TUNAI';
+        : requestedPayment === 'TRANSFER'
+          ? 'TRANSFER'
+          : requestedPayment === 'EWALLET'
+            ? 'EWALLET'
+            : deliveryMethod === 'cod'
+              ? 'COD'
+              : 'TUNAI';
 
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
 
@@ -1357,11 +1563,17 @@ async function startServer() {
           res.status(400).json({error: `Produk ${product.name} tidak valid untuk pesanan timbang.`});
           return;
         }
+        if (!Number.isFinite(weightGrams) || weightGrams <= 0 || weightGrams > RETAIL_SCALE_MAX_GRAMS) {
+          res.status(400).json({
+            error: `Berat timbangan ${product.name} maksimal ${RETAIL_SCALE_MAX_GRAMS / 1000} kg per item untuk belanja online.`,
+          });
+          return;
+        }
 
         const calc = calculatePriceFromGrams({
           grossGrams: weightGrams,
           pricePerKg,
-          settings: DEFAULT_SCALE_SETTINGS,
+          settings: RETAIL_SCALE_SETTINGS,
         });
 
         if (!calc.ok) {
@@ -1432,6 +1644,26 @@ async function startServer() {
       });
     }
 
+    const subtotal = verifiedItems.reduce(
+      (sum, item) => sum + item.unitPrice * item.quantity,
+      0
+    );
+    const customerCoords = parseGeoPoint(req.body?.customerCoords);
+    const feeInfo = computeDeliveryFeeSummary({
+      deliveryMethod,
+      subtotal,
+      settings: db.settings,
+      requestedZone: req.body?.deliveryZone,
+      customerCoords,
+    });
+
+    if (feeInfo.outOfRange) {
+      res.status(400).json({
+        error: `Lokasi pengantaran berjarak ±${feeInfo.distanceKm?.toFixed(1)} km, melebihi batas jarak antar toko (${feeInfo.maxRadiusKm} km). Silakan pilih metode Ambil di Toko atau hubungi WhatsApp toko.`,
+      });
+      return;
+    }
+
     const now = new Date().toISOString();
     for (const item of verifiedItems) {
       const product = db.products.find((p) => p.id === item.productId)!;
@@ -1454,17 +1686,9 @@ async function startServer() {
 
     db.orderSeq += 1;
     const orderNumber = `DJ-${db.orderSeq}`;
-    const subtotal = verifiedItems.reduce(
-      (sum, item) => sum + item.unitPrice * item.quantity,
-      0
-    );
-    const deliveryFee =
-      deliveryMethod === 'cod' && subtotal < db.settings.freeDeliveryMin
-        ? db.settings.deliveryFee
-        : 0;
+    const deliveryFee = feeInfo.deliveryFee;
     const grandTotal = subtotal + deliveryFee;
 
-    const customerCoords = parseGeoPoint(req.body?.customerCoords);
     const qris =
       paymentMethod === 'QRIS'
         ? buildOrderQrisInfo({
@@ -1485,6 +1709,7 @@ async function startServer() {
       customerName,
       phone,
       deliveryMethod,
+      deliveryZone: deliveryMethod === 'cod' ? feeInfo.effectiveZone : undefined,
       addressNote:
         deliveryMethod === 'cod'
           ? addressNote
@@ -1513,6 +1738,7 @@ async function startServer() {
             }
           : undefined,
       whatsappNotifications: [],
+      clientRequestId: idempotencyKey.length >= 8 ? idempotencyKey : undefined,
       createdAt: now,
       updatedAt: now,
     };
@@ -1520,8 +1746,26 @@ async function startServer() {
     db.orders.unshift(newOrder);
     saveDatabase(db);
 
+    // Fire-and-forget Owner WhatsApp alert when gateway is configured
+    let ownerNotified = false;
+    const ownerWaTarget = (db.settings.whatsappNumber || '6285769535733').trim();
+    if (ownerWaTarget.replace(/\D/g, '').length >= 8) {
+      try {
+        const ownerRes = await sendOfficialWhatsappViaApi(db, {
+          to: ownerWaTarget,
+          orderNumber: newOrder.orderNumber,
+          customerName: newOrder.customerName,
+          message: `[${db.settings.name}] Pesanan Baru #${newOrder.orderNumber} a/n ${newOrder.customerName} (${newOrder.deliveryMethod === 'cod' ? 'Antar COD' : 'Ambil Toko'}) Total Rp ${newOrder.total.toLocaleString('id-ID')} (${newOrder.paymentMethod}). Segera cek Portal Staf.`,
+        });
+        ownerNotified = ownerRes.sent;
+      } catch {
+        ownerNotified = false;
+      }
+    }
+
     res.status(201).json({
       order: sanitizeOrderForPublic(newOrder),
+      ownerNotified,
     });
   });
 
@@ -1623,13 +1867,18 @@ async function startServer() {
     res.json({order: sanitizeOrderForPublic(order)});
   });
 
-  app.get('/api/public/orders/track', (req, res) => {
+  function handlePublicTrackOrder(
+    req: express.Request,
+    res: express.Response,
+    codeRaw: unknown,
+    phoneRaw: unknown
+  ) {
     const db = loadDatabase();
     if (releaseExpiredQrisLocks(db)) {
       saveDatabase(db);
     }
-    const code = String(req.query?.code || '').trim().toUpperCase();
-    const phoneSuffix = String(req.query?.phone || '')
+    const code = String(codeRaw || '').trim().toUpperCase();
+    const phoneSuffix = String(phoneRaw || '')
       .replace(/\D/g, '')
       .slice(-4);
     const loggedInCustomer = extractCustomerFromHeader(req, db);
@@ -1660,6 +1909,14 @@ async function startServer() {
       order: sanitizeOrderForPublic(order),
       complaints,
     });
+  }
+
+  app.get('/api/public/orders/track', (req, res) => {
+    handlePublicTrackOrder(req, res, req.query?.code, req.query?.phone);
+  });
+
+  app.post('/api/public/orders/track', (req, res) => {
+    handlePublicTrackOrder(req, res, req.body?.code, req.body?.phoneLast4 ?? req.body?.phone);
   });
 
   // Public order cancellation (only while status is MENUNGGU)
@@ -2022,6 +2279,16 @@ async function startServer() {
             createdAt: s.createdAt,
           }))
         : [],
+      customers: isLeadership
+        ? db.customers.map((c) => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            defaultAddress: c.defaultAddress,
+            savedCoords: c.savedCoords ?? null,
+            createdAt: c.createdAt,
+          }))
+        : [],
     });
   });
 
@@ -2068,6 +2335,22 @@ async function startServer() {
         0,
         Number(req.body?.freeDeliveryMin ?? db.settings.freeDeliveryMin)
       );
+      const outsideDeliveryFee = Math.max(
+        0,
+        Number(req.body?.outsideDeliveryFee ?? db.settings.outsideDeliveryFee ?? 10000)
+      );
+      const outsideFreeDeliveryMin = Math.max(
+        0,
+        Number(req.body?.outsideFreeDeliveryMin ?? db.settings.outsideFreeDeliveryMin ?? 150000)
+      );
+      const localDeliveryRadiusKm = Math.max(
+        0.2,
+        Number(req.body?.localDeliveryRadiusKm ?? db.settings.localDeliveryRadiusKm ?? 1.5)
+      );
+      const maxDeliveryRadiusKm = Math.max(
+        0,
+        Number(req.body?.maxDeliveryRadiusKm ?? db.settings.maxDeliveryRadiusKm ?? 7)
+      );
       const whatsappNumber = String(
         req.body?.whatsappNumber ?? db.settings.whatsappNumber ?? '6285769535733'
       ).trim();
@@ -2095,6 +2378,41 @@ async function startServer() {
           db.settings.qrisNmid
         : db.settings.qrisNmid;
 
+      const requestedTransferBank =
+        req.body?.transferBankInfo !== undefined
+          ? String(req.body.transferBankInfo).trim().slice(0, 220)
+          : undefined;
+      const requestedEwallet =
+        req.body?.ewalletInfo !== undefined
+          ? String(req.body.ewalletInfo).trim().slice(0, 220)
+          : undefined;
+
+      if (
+        !isOwner &&
+        ((requestedTransferBank !== undefined &&
+          requestedTransferBank !== (db.settings.transferBankInfo || '')) ||
+          (requestedEwallet !== undefined &&
+            requestedEwallet !== (db.settings.ewalletInfo || '')))
+      ) {
+        res.status(403).json({
+          error: 'Informasi rekening bank dan e-wallet toko hanya dapat diubah oleh Pemilik.',
+        });
+        return;
+      }
+
+      const prevBankInfo = db.settings.transferBankInfo || '';
+      const prevEwalletInfo = db.settings.ewalletInfo || '';
+      const transferBankInfo = isOwner
+        ? requestedTransferBank !== undefined
+          ? requestedTransferBank
+          : prevBankInfo
+        : prevBankInfo;
+      const ewalletInfo = isOwner
+        ? requestedEwallet !== undefined
+          ? requestedEwallet
+          : prevEwalletInfo
+        : prevEwalletInfo;
+
       const validCategories = new Set<string>(STORE_CATEGORIES);
       const rawPromo = req.body?.promoBanner;
       const existingPromo = db.settings.promoBanner ?? {
@@ -2102,7 +2420,7 @@ async function startServer() {
         badge: 'Promo Hari Ini',
         title: 'Gratis Ongkir Gang Makam & Hemat Sembako Harian',
         description:
-          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus stok segar timbang 1 ons s.d. 1 ton setiap hari.',
+          'Belanja minimal Rp 50.000 langsung diantar gratis ke rumah, plus stok segar timbang 1 ons s.d. 50 kg setiap hari.',
         ctaLabel: 'Lihat Promo Sembako',
         targetCategory: 'Sembako' as const,
       };
@@ -2229,10 +2547,24 @@ async function startServer() {
         freeDeliveryMin: Number.isFinite(freeDeliveryMin)
           ? freeDeliveryMin
           : db.settings.freeDeliveryMin,
+        outsideDeliveryFee: Number.isFinite(outsideDeliveryFee)
+          ? outsideDeliveryFee
+          : db.settings.outsideDeliveryFee ?? 10000,
+        outsideFreeDeliveryMin: Number.isFinite(outsideFreeDeliveryMin)
+          ? outsideFreeDeliveryMin
+          : db.settings.outsideFreeDeliveryMin ?? 150000,
+        localDeliveryRadiusKm: Number.isFinite(localDeliveryRadiusKm)
+          ? Number(localDeliveryRadiusKm.toFixed(1))
+          : db.settings.localDeliveryRadiusKm ?? 1.5,
+        maxDeliveryRadiusKm: Number.isFinite(maxDeliveryRadiusKm)
+          ? Number(maxDeliveryRadiusKm.toFixed(1))
+          : db.settings.maxDeliveryRadiusKm ?? 7,
         whatsappNumber,
         email,
         qrisMerchantName,
         qrisNmid,
+        transferBankInfo,
+        ewalletInfo,
         promoBanner: nextPromoBanner,
         storefrontContent: nextStorefrontContent,
         storeCoords:
@@ -2240,6 +2572,15 @@ async function startServer() {
             ? null
             : parsedCoords ?? db.settings.storeCoords ?? null,
       };
+      if (isOwner && (transferBankInfo !== prevBankInfo || ewalletInfo !== prevEwalletInfo)) {
+        recordAuditLog(
+          db,
+          req.user!,
+          'UBAH_REKENING_TOKO',
+          'StoreSettings',
+          `Pemilik memperbarui informasi rekening transfer / e-wallet toko`
+        );
+      }
       recordAuditLog(
         db,
         req.user!,
@@ -2588,7 +2929,7 @@ async function startServer() {
       const customerName = String(req.body?.customerName || 'Pembeli Toko').trim();
       const phone = String(req.body?.phone || '-').trim();
       const paymentMethod = (
-        ['TUNAI', 'QRIS', 'KASBON'].includes(req.body?.paymentMethod)
+        ['TUNAI', 'QRIS', 'TRANSFER', 'EWALLET', 'KASBON'].includes(req.body?.paymentMethod)
           ? req.body.paymentMethod
           : 'TUNAI'
       ) as PaymentMethod;
@@ -2862,11 +3203,9 @@ async function startServer() {
         });
 
         // Update currently open shift
-        const activeShift =
-          db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === req.user!.id) ||
-          db.shifts.find((s) => s.status === 'TERBUKA');
+        const activeShift = findActorOpenShift(db, req.user!.id);
         if (activeShift) {
-          if (paymentMethod === 'QRIS') {
+          if (isNonCashPayment(paymentMethod)) {
             activeShift.qrisSalesTotal += total;
           } else {
             activeShift.expectedCash += total;
@@ -2879,7 +3218,7 @@ async function startServer() {
     }
   );
 
-  // Cashier Shift Open / Close
+  // Cashier Shift Open / Close (per-cashier concurrent shifts supported)
   app.post(
     '/api/ops/shifts/open',
     requireAuth,
@@ -2889,9 +3228,9 @@ async function startServer() {
       const note = String(req.body?.note || '').trim();
       const db = loadDatabase();
 
-      if (db.shifts.some((s) => s.status === 'TERBUKA')) {
+      if (db.shifts.some((s) => s.status === 'TERBUKA' && s.cashierId === req.user!.id)) {
         res.status(409).json({
-          error: 'Masih ada shift kasir yang terbuka. Tutup shift sebelumnya terlebih dahulu.',
+          error: 'Anda masih memiliki shift kasir yang terbuka. Tutup shift Anda terlebih dahulu.',
         });
         return;
       }
@@ -2927,9 +3266,19 @@ async function startServer() {
     requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR']),
     (req: AuthenticatedRequest, res) => {
       const db = loadDatabase();
-      const shift = db.shifts.find((s) => s.status === 'TERBUKA');
+      const requestedShiftId = String(req.body?.shiftId || '').trim();
+      const isLeadership = req.user!.role === 'PEMILIK' || req.user!.role === 'DIREKTUR';
+      const shift = requestedShiftId
+        ? db.shifts.find((s) => s.id === requestedShiftId && s.status === 'TERBUKA')
+        : db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === req.user!.id) ||
+          (isLeadership ? db.shifts.find((s) => s.status === 'TERBUKA') : undefined);
+
       if (!shift) {
-        res.status(404).json({error: 'Tidak ada shift kasir yang sedang terbuka.'});
+        res.status(404).json({error: 'Tidak ada shift kasir Anda yang sedang terbuka.'});
+        return;
+      }
+      if (!isLeadership && shift.cashierId !== req.user!.id) {
+        res.status(403).json({error: 'Kasir hanya dapat menutup shift miliknya sendiri.'});
         return;
       }
       const countedCash = Math.max(0, Math.round(Number(req.body?.countedCash ?? shift.expectedCash)));
@@ -3141,9 +3490,9 @@ async function startServer() {
               createdAt: now,
             });
           }
-          const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+          const activeShift = findActorOpenShift(db, req.user!.id);
           if (activeShift) {
-            if (order.paymentMethod === 'QRIS') {
+            if (isNonCashPayment(order.paymentMethod)) {
               activeShift.qrisSalesTotal = Math.max(0, activeShift.qrisSalesTotal - order.total);
             } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
               activeShift.expectedCash = Math.max(0, activeShift.expectedCash - order.total);
@@ -3182,24 +3531,31 @@ async function startServer() {
         const alreadyLogged = db.ledger.some(
           (l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)
         );
-        if (!alreadyLogged) {
+        if (!wasPaidBeforeCompletion && !alreadyLogged) {
           db.ledger.unshift({
             id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
             type: 'MASUK',
-            category: order.deliveryMethod === 'cod' ? 'Penjualan COD' : 'Penjualan Toko',
+            category:
+              order.paymentMethod === 'TRANSFER'
+                ? 'Penjualan Transfer Bank'
+                : order.paymentMethod === 'EWALLET'
+                  ? 'Penjualan E-Wallet'
+                  : order.deliveryMethod === 'cod'
+                    ? 'Penjualan COD'
+                    : 'Penjualan Toko',
             description: `Pesanan #${order.orderNumber} (${order.customerName})`,
             amount: order.total,
             paymentMethod: order.paymentMethod,
             actorName: req.user!.displayName,
             createdAt: now,
           });
-        }
-        const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
-        if (activeShift && !wasPaidBeforeCompletion) {
-          if (order.paymentMethod === 'QRIS') {
-            activeShift.qrisSalesTotal += order.total;
-          } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
-            activeShift.expectedCash += order.total;
+          const activeShift = findActorOpenShift(db, req.user!.id);
+          if (activeShift) {
+            if (isNonCashPayment(order.paymentMethod)) {
+              activeShift.qrisSalesTotal += order.total;
+            } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+              activeShift.expectedCash += order.total;
+            }
           }
         }
         if (order.source === 'ONLINE' && hasCustomerPhone) {
@@ -3218,55 +3574,65 @@ async function startServer() {
     }
   );
 
-  // Confirm Online QRIS payment from Ops Portal
-  app.patch(
-    '/api/ops/orders/:id/qris-confirm',
-    requireAuth,
-    requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR', 'KEUANGAN']),
-    async (req: AuthenticatedRequest, res) => {
-      const db = loadDatabase();
-      const order = db.orders.find((o) => o.id === req.params.id);
-      if (!order) {
-        res.status(404).json({error: 'Pesanan tidak ditemukan.'});
-        return;
-      }
-      if (order.paymentMethod !== 'QRIS') {
-        res.status(400).json({error: 'Pesanan ini tidak memakai QRIS.'});
-        return;
-      }
-      if (order.status === 'DIBATALKAN') {
-        res.status(409).json({error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi QRIS.'});
-        return;
-      }
-      const now = new Date().toISOString();
-      const wasAlreadyPaid = order.paymentStatus === 'LUNAS';
-      order.paymentStatus = 'LUNAS';
-      if (order.qris) {
-        order.qris.gatewayStatus = 'PAID';
-        order.qris.paidAt = now;
-      }
-      order.updatedAt = now;
+  // Confirm Online Non-Cash Payment (QRIS / Transfer Bank / E-Wallet) from Ops Portal
+  async function handleConfirmOrderPayment(req: AuthenticatedRequest, res: Response) {
+    const db = loadDatabase();
+    const order = db.orders.find((o) => o.id === req.params.id);
+    if (!order) {
+      res.status(404).json({error: 'Pesanan tidak ditemukan.'});
+      return;
+    }
+    if (!isNonCashPayment(order.paymentMethod)) {
+      res.status(400).json({error: 'Pesanan ini tidak memakai metode non-tunai (QRIS/Transfer/E-Wallet).'});
+      return;
+    }
+    if (order.status === 'DIBATALKAN') {
+      res.status(409).json({error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi lunas.'});
+      return;
+    }
+    if (order.paymentStatus === 'LUNAS') {
+      res.json({order, alreadyPaid: true});
+      return;
+    }
+    const now = new Date().toISOString();
+    order.paymentStatus = 'LUNAS';
+    if (order.qris) {
+      order.qris.gatewayStatus = 'PAID';
+      order.qris.paidAt = now;
+    }
+    order.updatedAt = now;
 
-      if (!db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`))) {
-        db.ledger.unshift({
-          id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
-          type: 'MASUK',
-          category: 'Penjualan QRIS',
-          description: `Verifikasi QRIS #${order.orderNumber} (${order.customerName})`,
-          amount: order.total,
-          paymentMethod: 'QRIS',
-          actorName: req.user!.displayName,
-          createdAt: now,
-        });
-      }
+    if (!db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`))) {
+      const category =
+        order.paymentMethod === 'TRANSFER'
+          ? 'Penjualan Transfer Bank'
+          : order.paymentMethod === 'EWALLET'
+            ? 'Penjualan E-Wallet'
+            : 'Penjualan QRIS';
+      const label =
+        order.paymentMethod === 'TRANSFER'
+          ? 'Verifikasi Transfer Bank'
+          : order.paymentMethod === 'EWALLET'
+            ? 'Verifikasi E-Wallet'
+            : 'Verifikasi QRIS';
+      db.ledger.unshift({
+        id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+        type: 'MASUK',
+        category,
+        description: `${label} #${order.orderNumber} (${order.customerName})`,
+        amount: order.total,
+        paymentMethod: order.paymentMethod,
+        actorName: req.user!.displayName,
+        createdAt: now,
+      });
 
-      if (!wasAlreadyPaid) {
-        const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
-        if (activeShift) {
-          activeShift.qrisSalesTotal += order.total;
-        }
+      const activeShift = findActorOpenShift(db, req.user!.id);
+      if (activeShift) {
+        activeShift.qrisSalesTotal += order.total;
       }
+    }
 
+    if (order.phone.replace(/\D/g, '').length >= 8) {
       await appendAndDispatchWhatsappNotification(
         db,
         order,
@@ -3274,12 +3640,84 @@ async function startServer() {
         req.user!.displayName,
         resolveRequestStoreUrl(req, db.settings)
       );
+    }
+    recordAuditLog(
+      db,
+      req.user!,
+      'KONFIRMASI_PEMBAYARAN',
+      order.orderNumber,
+      `Verifikasi ${order.paymentMethod} Lunas Rp ${order.total.toLocaleString('id-ID')}`
+    );
+    saveDatabase(db);
+    res.json({order});
+  }
+
+  app.patch(
+    '/api/ops/orders/:id/confirm-payment',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR', 'KEUANGAN']),
+    handleConfirmOrderPayment
+  );
+
+  app.patch(
+    '/api/ops/orders/:id/qris-confirm',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR', 'KEUANGAN']),
+    handleConfirmOrderPayment
+  );
+
+  // Kasir, Direktur & Pemilik: Adjust delivery fee before payment is settled
+  app.patch(
+    '/api/ops/orders/:id/delivery-fee',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR']),
+    (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const order = db.orders.find((o) => o.id === req.params.id);
+      if (!order) {
+        res.status(404).json({error: 'Pesanan tidak ditemukan.'});
+        return;
+      }
+      if (order.deliveryMethod !== 'cod') {
+        res.status(400).json({error: 'Penyesuaian ongkir hanya berlaku untuk pesanan antar COD.'});
+        return;
+      }
+      if (order.status === 'SELESAI' || order.status === 'DIBATALKAN') {
+        res.status(409).json({error: `Pesanan berstatus ${order.status} tidak dapat diubah ongkirnya.`});
+        return;
+      }
+      if (order.paymentStatus === 'LUNAS') {
+        res.status(409).json({
+          error: 'Pesanan yang sudah dibayar lunas tidak dapat diubah nominal ongkirnya.',
+        });
+        return;
+      }
+      const nextFee = Math.round(Number(req.body?.deliveryFee));
+      if (!Number.isFinite(nextFee) || nextFee < 0 || nextFee > 250000) {
+        res.status(400).json({error: 'Nominal ongkir harus antara Rp 0 s.d. Rp 250.000.'});
+        return;
+      }
+      const prevFee = order.deliveryFee;
+      order.deliveryFee = nextFee;
+      order.total = Math.max(0, order.subtotal + nextFee - (order.discountAmount || 0));
+      const now = new Date().toISOString();
+      order.updatedAt = now;
+      if (order.paymentMethod === 'QRIS' && order.qris && order.qris.gatewayStatus === 'PENDING') {
+        order.qris = buildOrderQrisInfo({
+          orderNumber: order.orderNumber,
+          amount: order.total,
+          merchantName: db.settings.qrisMerchantName,
+          nmid: db.settings.qrisNmid,
+          gatewayStatus: 'PENDING',
+          nowIso: now,
+        });
+      }
       recordAuditLog(
         db,
         req.user!,
-        'KONFIRMASI_QRIS',
+        'UBAH_ONGKIR',
         order.orderNumber,
-        `Verifikasi QRIS Rp ${order.total.toLocaleString('id-ID')}`
+        `Ongkir disesuaikan Rp ${prevFee.toLocaleString('id-ID')} -> Rp ${nextFee.toLocaleString('id-ID')} (Total Rp ${order.total.toLocaleString('id-ID')})`
       );
       saveDatabase(db);
       res.json({order});
@@ -3543,7 +3981,7 @@ async function startServer() {
         id: idSlug,
         name,
         category,
-        unitSummary: sellByWeight ? 'Pilih timbangan: 1 ons – 1 ton' : variantLabel,
+        unitSummary: sellByWeight ? 'Pilih timbangan: 1 ons – 50 kg' : variantLabel,
         availability: stock > 0 ? 'Stok Tersedia' : 'Stok Habis',
         sellByWeight: sellByWeight || undefined,
         pricePerKg: sellByWeight ? price : undefined,
@@ -3618,7 +4056,7 @@ async function startServer() {
         if (product.sellByWeight && product.variants[0]) {
           product.pricePerKg = product.pricePerKg || product.variants[0].price;
           product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
-          product.unitSummary = 'Pilih timbangan: 1 ons – 1 ton';
+          product.unitSummary = 'Pilih timbangan: 1 ons – 50 kg';
         } else if (!product.sellByWeight) {
           product.unitSummary = product.variants.map((v) => v.label).join(' · ');
         }
@@ -4324,7 +4762,120 @@ async function startServer() {
     }
   );
 
-  // Keuangan, Direktur & Pemilik: Ledger Entry
+  // Keuangan, Direktur & Pemilik: Read & Write Ledger / Kasbon with strict RBAC
+  app.get(
+    '/api/ops/ledger',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KEUANGAN']),
+    (_req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      res.json({ledger: db.ledger});
+    }
+  );
+
+  app.get(
+    '/api/ops/kasbon',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KEUANGAN', 'KASIR']),
+    (_req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      res.json({kasbon: db.kasbon});
+    }
+  );
+
+  app.post(
+    '/api/ops/customers/:id/issue-otp',
+    requireAuth,
+    requireRoles(['PEMILIK']),
+    async (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const customer = db.customers.find((c) => c.id === req.params.id);
+      if (!customer) {
+        res.status(404).json({error: 'Akun pelanggan tidak ditemukan.'});
+        return;
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const phoneNorm = normalizePhoneDigits(customer.phone);
+
+      for (const prev of db.customerResetOtps) {
+        if (prev.phoneNorm === phoneNorm && !prev.usedAt) {
+          prev.usedAt = nowIso;
+        }
+      }
+      const otpCode = String(crypto.randomInt(100000, 1000000));
+      const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString();
+      db.customerResetOtps.unshift({
+        id: `otp-${crypto.randomUUID().slice(0, 8)}`,
+        customerId: customer.id,
+        phoneNorm,
+        otpHash: hashResetOtp(phoneNorm, otpCode),
+        expiresAt,
+        createdAt: nowIso,
+        failedAttempts: 0,
+      });
+      if (db.customerResetOtps.length > 100) {
+        db.customerResetOtps = db.customerResetOtps.slice(0, 100);
+      }
+
+      const waRes = await sendOfficialWhatsappViaApi(db, {
+        to: customer.phone,
+        customerName: customer.name,
+        message: `[${db.settings.name}] Kode OTP reset kata sandi akun Anda: ${otpCode} (berlaku 10 menit, 1x pakai).`,
+      });
+      recordAuditLog(
+        db,
+        req.user!,
+        'BUAT_OTP_PELANGGAN',
+        customer.phone,
+        `Pemilik membuat OTP reset sandi 10 menit a/n ${customer.name}`
+      );
+      saveDatabase(db);
+      res.json({
+        otpCode,
+        expiresAt,
+        waSent: waRes.sent,
+        customerName: customer.name,
+        phone: customer.phone,
+      });
+    }
+  );
+
+  app.patch(
+    '/api/ops/customers/:id/reset-password',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR']),
+    (req: AuthenticatedRequest, res) => {
+      const newPasscode = String(req.body?.newPasscode || '');
+      if (newPasscode.length < 6) {
+        res.status(400).json({error: 'Kata sandi baru minimal 6 karakter.'});
+        return;
+      }
+      const db = loadDatabase();
+      const customer = db.customers.find((c) => c.id === req.params.id);
+      if (!customer) {
+        res.status(404).json({error: 'Akun pelanggan tidak ditemukan.'});
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      customer.passcodeHash = hashPasscode(newPasscode);
+      for (const rec of db.customerResetOtps) {
+        if (rec.customerId === customer.id && !rec.usedAt) {
+          rec.usedAt = nowIso;
+        }
+      }
+      recordAuditLog(
+        db,
+        req.user!,
+        'RESET_SANDI_PELANGGAN_ADMIN',
+        customer.phone,
+        `Pemilik/Direktur mereset kata sandi akun ${customer.name}`
+      );
+      saveDatabase(db);
+      res.json({reset: true, customerName: customer.name});
+    }
+  );
+
   app.post(
     '/api/ops/ledger',
     requireAuth,
@@ -4451,10 +5002,10 @@ async function startServer() {
       }
 
       const paymentMethod = (
-        ['TUNAI', 'QRIS', 'TRANSFER'].includes(req.body?.paymentMethod)
+        ['TUNAI', 'QRIS', 'TRANSFER', 'EWALLET'].includes(req.body?.paymentMethod)
           ? req.body.paymentMethod
           : 'TUNAI'
-      ) as 'TUNAI' | 'QRIS' | 'TRANSFER';
+      ) as 'TUNAI' | 'QRIS' | 'TRANSFER' | 'EWALLET';
 
       const now = new Date().toISOString();
       record.totalPaid += paymentAmount;
@@ -4471,9 +5022,9 @@ async function startServer() {
         createdAt: now,
       });
 
-      const activeShift = db.shifts.find((s) => s.status === 'TERBUKA');
+      const activeShift = findActorOpenShift(db, req.user!.id);
       if (activeShift) {
-        if (paymentMethod === 'QRIS') {
+        if (isNonCashPayment(paymentMethod)) {
           activeShift.qrisSalesTotal += paymentAmount;
         } else if (paymentMethod === 'TUNAI') {
           activeShift.expectedCash += paymentAmount;

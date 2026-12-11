@@ -84,7 +84,9 @@ export function CustomerAccountModal({
   const [phone, setPhone] = useState('');
   const [defaultAddress, setDefaultAddress] = useState('Gang Makam, Gunung Batin Udik');
   const [passcode, setPasscode] = useState('');
-  const [resetOrderCode, setResetOrderCode] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [requestingOtp, setRequestingOtp] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
@@ -341,6 +343,40 @@ export function CustomerAccountModal({
 
   if (!isOpen) return null;
 
+  const handleRequestResetOtp = async () => {
+    setAuthError('');
+    setAuthSuccess('');
+    if (phone.replace(/\D/g, '').length < 8) {
+      setAuthError('Masukkan nomor HP/WhatsApp terdaftar terlebih dahulu (min. 8 digit).');
+      return;
+    }
+    setRequestingOtp(true);
+    try {
+      const res = await apiFetch<{
+        requested?: boolean;
+        message?: string;
+        error?: string;
+      }>('/api/customer/request-reset-otp', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({phone: phone.trim()}),
+      });
+      if (!res.ok || !res.data.requested) {
+        setAuthError(res.data.error || 'Gagal meminta kode OTP reset sandi.');
+        return;
+      }
+      setOtpSent(true);
+      setAuthSuccess(
+        res.data.message ||
+          'Permintaan OTP 6 digit tercatat (berlaku 10 menit). Cek WhatsApp Anda atau hubungi Pemilik Toko.'
+      );
+    } catch {
+      setAuthError('Gagal menghubungi server untuk mengirim permintaan OTP.');
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
+
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -353,7 +389,7 @@ export function CustomerAccountModal({
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             phone: phone.trim(),
-            orderNumber: resetOrderCode.trim().toUpperCase(),
+            otpCode: otpCode.trim(),
             newPasscode: passcode,
           }),
         });
@@ -362,7 +398,8 @@ export function CustomerAccountModal({
           return;
         }
         setPasscode('');
-        setResetOrderCode('');
+        setOtpCode('');
+        setOtpSent(false);
         setAuthMode('login');
         setAuthSuccess('Kata sandi baru berhasil disimpan. Silakan masuk dengan nomor HP dan kata sandi baru Anda.');
         return;
@@ -678,19 +715,47 @@ export function CustomerAccountModal({
               </div>
 
               {authMode === 'forgot' && (
-                <div>
-                  <label htmlFor="cust-reset-order" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                    Kode Pesanan Anda untuk Verifikasi (contoh: DJ-1001)
-                  </label>
-                  <input
-                    id="cust-reset-order"
-                    type="text"
-                    required
-                    value={resetOrderCode}
-                    onChange={(e) => setResetOrderCode(e.target.value)}
-                    placeholder="DJ-1001"
-                    className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                  />
+                <div className="space-y-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                        Langkah 1 — Minta Kode OTP 6 Digit
+                      </p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Kode berlaku 10 menit dan hanya untuk 1 kali pakai.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={requestingOtp}
+                      onClick={handleRequestResetOtp}
+                      className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                    >
+                      {requestingOtp
+                        ? 'Memproses...'
+                        : otpSent
+                          ? 'Kirim Ulang OTP'
+                          : 'Minta Kode OTP 6 Digit'}
+                    </button>
+                  </div>
+
+                  <div>
+                    <label htmlFor="cust-reset-otp" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                      Langkah 2 — Masukkan Kode OTP (6 Digit Angka)
+                    </label>
+                    <input
+                      id="cust-reset-otp"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="123456"
+                      className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono tracking-widest bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -726,6 +791,8 @@ export function CustomerAccountModal({
                         setAuthError('');
                         setAuthSuccess('');
                         setPasscode('');
+                        setOtpCode('');
+                        setOtpSent(false);
                       }}
                       className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
                     >
@@ -786,6 +853,7 @@ export function CustomerAccountModal({
                       onClick={() => {
                         setAuthMode('login');
                         setAuthError('');
+                        setOtpSent(false);
                       }}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
                     >
@@ -796,16 +864,16 @@ export function CustomerAccountModal({
                       href={`https://wa.me/${normalizeWhatsappNumber(
                         settings?.whatsappNumber || '6285769535733'
                       )}?text=${encodeURIComponent(
-                        `Halo ${settings?.name || 'Toko Dimas Jaya'}, saya lupa kata sandi akun pelanggan untuk nomor HP ${
+                        `Halo Pemilik ${settings?.name || 'Toko Dimas Jaya'}, saya meminta kode OTP 6 digit reset kata sandi akun pelanggan untuk nomor HP ${
                           phone.trim() || '(isi nomor HP Anda)'
-                        }. Mohon bantu reset.`
+                        }.`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline"
                     >
                       <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Belum punya kode pesanan? Hubungi Admin</span>
+                      <span>Belum terima OTP? Hubungi WhatsApp Pemilik</span>
                     </a>
                   </div>
                 </div>
@@ -1189,7 +1257,13 @@ export function CustomerAccountModal({
                                   </div>
                                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                                     {ord.deliveryMethod === 'cod'
-                                      ? 'Antar ke Rumah'
+                                      ? `Antar ke Rumah${
+                                          ord.deliveryZone === 'LUAR_GANG_MAKAM'
+                                            ? ' (Zona Luar Gang Makam)'
+                                            : ord.deliveryZone === 'SEKITAR_GANG_MAKAM'
+                                              ? ' (Zona Gang Makam)'
+                                              : ''
+                                        }`
                                       : ord.deliveryMethod === 'pickup'
                                         ? 'Ambil di Toko'
                                         : 'Belanja di Toko'}{' '}
@@ -1227,9 +1301,24 @@ export function CustomerAccountModal({
                                 ))}
                                 {(ord.deliveryFee > 0 || (ord.discountAmount || 0) > 0) && (
                                   <div className="pt-1.5 mt-1.5 border-t border-zinc-200 dark:border-zinc-700/80 space-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    <div className="flex justify-between gap-2">
+                                      <span>Subtotal Barang</span>
+                                      <span className="tabular-price">
+                                        {formatRupiah(ord.subtotal)}
+                                      </span>
+                                    </div>
                                     {ord.deliveryFee > 0 && (
                                       <div className="flex justify-between gap-2">
-                                        <span>Ongkos Antar</span>
+                                        <span>
+                                          Ongkos Antar
+                                          {ord.deliveryZone
+                                            ? ` (${
+                                                ord.deliveryZone === 'LUAR_GANG_MAKAM'
+                                                  ? 'Luar Gang Makam'
+                                                  : 'Gang Makam'
+                                              })`
+                                            : ''}
+                                        </span>
                                         <span className="tabular-price">
                                           {formatRupiah(ord.deliveryFee)}
                                         </span>

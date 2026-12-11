@@ -1175,7 +1175,7 @@ export function WarehouseTab({
                 onChange={(e) => setEditProdSellByWeight(e.target.checked)}
                 className="rounded border-zinc-300 dark:border-zinc-600"
               />
-              <span>Jual Sistem Timbang (mulai 1 ons – 1 ton)</span>
+              <span>Jual Sistem Timbang (mulai 1 ons – 50 kg)</span>
             </label>
             {editProdSellByWeight && (
               <div className="flex items-center gap-2">
