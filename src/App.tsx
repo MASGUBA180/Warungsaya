@@ -900,6 +900,15 @@ function AppContent() {
       <div className="print:hidden">
         <MobileBottomNav
           activeSection={activeSection}
+          activeOverlay={
+            isCartOpen
+              ? 'cart'
+              : isTrackerOpen
+                ? 'tracker'
+                : isAccountOpen
+                  ? 'account'
+                  : null
+          }
           cartCount={totalCartCount}
           hasCustomer={Boolean(customer && customerToken)}
           onSelectSection={navigateSection}
