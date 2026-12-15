@@ -2409,6 +2409,11 @@ async function startServer() {
       const email = rawEmail;
       const isPkp =
         typeof req.body?.isPkp === 'boolean' ? req.body.isPkp : Boolean(db.settings.isPkp);
+      const npwp = isOwner
+        ? req.body?.npwp !== undefined
+          ? String(req.body.npwp).replace(/[^0-9.\- ]/g, '').trim().slice(0, 32)
+          : db.settings.npwp || ''
+        : db.settings.npwp || '';
       const parsedCoords = parseGeoPoint(req.body?.storeCoords);
 
       const qrisMerchantName = isOwner
@@ -2604,6 +2609,7 @@ async function startServer() {
         whatsappNumber,
         email,
         isPkp,
+        npwp,
         qrisMerchantName,
         qrisNmid,
         transferBankInfo,

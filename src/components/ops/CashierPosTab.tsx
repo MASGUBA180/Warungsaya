@@ -24,7 +24,6 @@ import {renderQrDataUrl} from '../../lib/qris';
 import {
   buildOrderVerificationCode,
   DEFAULT_STORE_SETTINGS,
-  formatReceiptTaxLabel,
   formatRupiah,
   formatShortDate,
   getVariantStockGrams,
@@ -56,6 +55,7 @@ import type {
   StoreSettings,
 } from '../../types/store';
 import {QrisCard} from '../QrisCard';
+import {ReceiptPaper} from '../ReceiptPaper';
 import {BarcodeScannerModal} from './BarcodeScannerModal';
 import {ScaleCalculatorPanel, type WeighedBasketPayload} from './ScaleCalculatorPanel';
 import {
@@ -2735,119 +2735,12 @@ export function CashierPosTab({
                 </p>
               )}
 
-              <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3 bg-zinc-50 dark:bg-zinc-950 text-xs text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400 print:p-2">
-                <div className="text-center border-b border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pb-3 space-y-0.5">
-                  <p className="font-bold text-sm tracking-wide">
-                    {(settings?.name || 'Toko Dimas Jaya').toUpperCase()}
-                  </p>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 print:text-black">
-                    {settings?.fullAddress || 'Gang Makam, Gunung Batin Udik, Lampung Tengah'}
-                  </p>
-                  {settings?.whatsappNumber && (
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black">
-                      WA: {settings.whatsappNumber}
-                    </p>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-1 text-[11px] border-b border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pb-2.5">
-                  <div>
-                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">No: </span>
-                    <span className="font-mono font-semibold">{receiptModalOrder.orderNumber}</span>
-                  </div>
-                  <div className="text-right tabular-price">
-                    {formatShortDate(receiptModalOrder.createdAt)}
-                  </div>
-                  <div>
-                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">Kasir: </span>
-                    <span>{receiptModalOrder.handledBy || 'Kasir Toko'}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">Pembeli: </span>
-                    <span className="font-medium">{receiptModalOrder.customerName}</span>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  {receiptModalOrder.items.map((item, idx) => (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="flex justify-between gap-2 tabular-price">
-                        <span>
-                          {item.isWeighedItem
-                            ? formatWeighedItemDescription(item)
-                            : `${item.productName} (${item.variantLabel}) x${item.quantity}`}
-                        </span>
-                        <span className="shrink-0 font-medium">
-                          {formatRupiah(item.unitPrice * item.quantity)}
-                        </span>
-                      </div>
-                      {item.isWeighedItem &&
-                        item.rawSubtotalBeforeRounding !== undefined &&
-                        item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity && (
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black tabular-price">
-                            Sebelum pembulatan {formatRupiah(item.rawSubtotalBeforeRounding)} →{' '}
-                            {formatRupiah(item.unitPrice * item.quantity)}
-                          </p>
-                        )}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="border-t border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pt-2 space-y-1 tabular-price">
-                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
-                    <span>Subtotal</span>
-                    <span>{formatRupiah(receiptModalOrder.subtotal)}</span>
-                  </div>
-                  {receiptModalOrder.deliveryFee > 0 && (
-                    <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
-                      <span>Ongkos Kirim</span>
-                      <span>{formatRupiah(receiptModalOrder.deliveryFee)}</span>
-                    </div>
-                  )}
-                  {(receiptModalOrder.discountAmount || 0) > 0 && (
-                    <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black">
-                      <span>Diskon</span>
-                      <span>- {formatRupiah(receiptModalOrder.discountAmount || 0)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between gap-2 font-bold text-sm text-zinc-900 dark:text-zinc-100 print:text-black pt-1 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400">
-                    <span>
-                      Total ({receiptModalOrder.paymentMethod === 'QRIS' ? 'QRIS Simulasi' : receiptModalOrder.paymentMethod})
-                    </span>
-                    <span>{formatRupiah(receiptModalOrder.total)}</span>
-                  </div>
-                  {receiptModalOrder.cashPaid !== undefined && (
-                    <>
-                      <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
-                        <span>Tunai Diterima</span>
-                        <span>{formatRupiah(receiptModalOrder.cashPaid)}</span>
-                      </div>
-                      <div className="flex justify-between gap-2 font-semibold text-[#14532D] dark:text-emerald-400 print:text-black">
-                        <span>Kembalian</span>
-                        <span>{formatRupiah(receiptModalOrder.changeDue ?? 0)}</span>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="border-t border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pt-3 flex flex-col items-center text-center gap-1.5">
-                  <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 print:text-black">
-                    {formatReceiptTaxLabel(settings?.isPkp)}
-                  </p>
-                  {receiptQrDataUrl && (
-                    <img
-                      src={receiptQrDataUrl}
-                      alt={`QR Verifikasi ${receiptModalOrder.orderNumber}`}
-                      className="w-20 h-20 object-contain bg-white p-1 rounded border border-zinc-200"
-                    />
-                  )}
-                  <p className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 print:text-black">
-                    Verifikasi: {buildOrderVerificationCode(receiptModalOrder)}
-                  </p>
-                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 print:text-black">
-                    Terima kasih telah berbelanja di {settings?.name || 'Toko Dimas Jaya'}.
-                  </p>
-                </div>
+              <div className="bg-zinc-100 dark:bg-zinc-950/90 rounded-xl p-3 sm:p-4 print:bg-white print:p-0">
+                <ReceiptPaper
+                  order={receiptModalOrder}
+                  settings={settings ?? undefined}
+                  qrDataUrl={receiptQrDataUrl}
+                />
               </div>
 
               {receiptModalOrder.qris && (

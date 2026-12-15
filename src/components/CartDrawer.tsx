@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  Printer,
   QrCode,
   ShoppingBag,
   Smartphone,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {FormEvent, useEffect, useRef, useState} from 'react';
+import {CustomerReceiptModal} from './CustomerReceiptModal';
 import {apiFetch} from '../lib/apiClient';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {
@@ -201,6 +203,7 @@ export function CartDrawer({
   const [confirmClearCart, setConfirmClearCart] = useState(false);
   const [formError, setFormError] = useState('');
   const [receipt, setReceipt] = useState<OrderReceipt | null>(null);
+  const [showReceiptPaper, setShowReceiptPaper] = useState(false);
   const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [customerCoords, setCustomerCoords] = useState<GeoPoint | null>(
     initialDraft.customerCoords ?? customer?.savedCoords ?? null
@@ -528,6 +531,7 @@ export function CartDrawer({
 
   const handleNewOrder = () => {
     idempotencyKeyRef.current = generateIdempotencyKey();
+    setShowReceiptPaper(false);
     setReceipt(null);
     setQrisError('');
     if (!customer) {
@@ -546,11 +550,14 @@ export function CartDrawer({
   };
 
   return (
+    <>
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Keranjang Belanja Toko Dimas Jaya"
-      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]"
+      className={`fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px] ${
+        showReceiptPaper ? 'print:hidden' : ''
+      }`}
       onClick={onClose}
     >
       <div
@@ -790,6 +797,15 @@ export function CartDrawer({
               >
                 <Truck className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
                 <span>Lacak Status &amp; Peta Kurir</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowReceiptPaper(true)}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm font-semibold hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Lihat &amp; Cetak Struk Belanja</span>
               </button>
 
               <button
@@ -1398,5 +1414,19 @@ export function CartDrawer({
         )}
       </div>
     </div>
+    <CustomerReceiptModal
+      order={
+        showReceiptPaper && receipt
+          ? {
+              ...receipt,
+              source: 'ONLINE',
+              phone: customer?.phone || undefined,
+            }
+          : null
+      }
+      settings={settings}
+      onClose={() => setShowReceiptPaper(false)}
+    />
+    </>
   );
 }

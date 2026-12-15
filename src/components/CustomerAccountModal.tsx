@@ -13,6 +13,7 @@ import {
   MessageCircle,
   MessageSquareWarning,
   Package,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -58,6 +59,7 @@ import type {
   StoreSettings,
 } from '../types/store';
 import {CustomerLocationPicker} from './CustomerLocationPicker';
+import {CustomerReceiptModal} from './CustomerReceiptModal';
 import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 
 interface CustomerAccountModalProps {
@@ -133,10 +135,11 @@ export function CustomerAccountModal({
   const [orderSearch, setOrderSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<'ALL' | 'ACTIVE' | 'DONE' | 'CANCELLED'>('ALL');
 
-  // Order cancellation inline state
+  // Order cancellation & receipt modal state
   const [confirmCancelOrderNo, setConfirmCancelOrderNo] = useState<string | null>(null);
   const [cancellingOrderNo, setCancellingOrderNo] = useState<string | null>(null);
   const [cancelOrderError, setCancelOrderError] = useState('');
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
   // Complaint submission state
   const [selectedOrderNo, setSelectedOrderNo] = useState('');
@@ -703,11 +706,14 @@ export function CustomerAccountModal({
   };
 
   return (
+    <>
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Akun Pelanggan Toko Dimas Jaya"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px]"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] ${
+        receiptOrder ? 'print:hidden' : ''
+      }`}
       onClick={onClose}
     >
       <div
@@ -1720,6 +1726,15 @@ export function CustomerAccountModal({
 
                                 <button
                                   type="button"
+                                  onClick={() => setReceiptOrder(ord)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                                >
+                                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Lihat Struk</span>
+                                </button>
+
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     onReorderItems(ord.items);
                                     onClose();
@@ -2573,5 +2588,11 @@ export function CustomerAccountModal({
         )}
       </div>
     </div>
+    <CustomerReceiptModal
+      order={receiptOrder}
+      settings={settings}
+      onClose={() => setReceiptOrder(null)}
+    />
+    </>
   );
 }

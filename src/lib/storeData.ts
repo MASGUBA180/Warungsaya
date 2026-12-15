@@ -226,6 +226,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     'Transfer Bank BRI / BCA / Mandiri a.n. Toko Dimas Jaya — kirim bukti transfer ke WA 085769535733',
   ewalletInfo: 'DANA / GoPay / ShopeePay / OVO a.n. Toko Dimas Jaya — 085769535733',
   isPkp: false,
+  npwp: '',
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',
@@ -1846,7 +1847,29 @@ export function buildOrderVerificationCode(order: {
 }
 
 export function formatReceiptTaxLabel(isPkp?: boolean): string {
-  return isPkp ? 'PKP · Harga Termasuk PPN' : 'Non-PKP · Tidak Memungut PPN';
+  return isPkp ? 'PKP · Harga Termasuk PPN 11%' : 'Non-PKP · Tidak Memungut PPN';
+}
+
+export function maskPhoneCode(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return '';
+  return `${digits.slice(0, 4)}*****${digits.slice(-3)}`;
+}
+
+export function formatReceiptDateTime(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return '-';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+export function computePkpTaxBreakdown(totalAmount: number): {dpp: number; ppn: number} {
+  const total = Math.max(0, Math.round(Number(totalAmount) || 0));
+  const dpp = Math.round(total / 1.11);
+  return {
+    dpp,
+    ppn: Math.max(0, total - dpp),
+  };
 }
 
 export function getVariantStockGrams(variant: {stock: number; stockGrams?: number}): number {

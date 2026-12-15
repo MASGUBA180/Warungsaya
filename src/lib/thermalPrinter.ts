@@ -1,4 +1,10 @@
-import {buildOrderVerificationCode, formatReceiptTaxLabel} from './storeData';
+import {
+  buildOrderVerificationCode,
+  computePkpTaxBreakdown,
+  formatReceiptDateTime,
+  formatReceiptTaxLabel,
+  maskPhoneCode,
+} from './storeData';
 import type {Order, StoreSettings} from '../types/store';
 
 export type ThermalPaperWidth = '58mm' | '80mm';
@@ -275,6 +281,9 @@ export function buildEscPosReceiptBytes(
 
   // Header centered & emphasized
   pushCmd(0x1b, 0x61, 0x01); // Center
+  if (settings.npwp?.trim()) {
+    pushLine(sanitizeAscii(`NPWP: ${settings.npwp.trim()}`));
+  }
   pushCmd(0x1b, 0x45, 0x01); // Bold ON
   pushCmd(0x1d, 0x21, 0x01); // Double height
   pushLine(sanitizeAscii(settings.name || 'TOKO DIMAS JAYA').toUpperCase());
@@ -292,33 +301,35 @@ export function buildEscPosReceiptBytes(
       pushLine(dLine);
     }
   }
-  if (settings.whatsappNumber) {
-    pushLine(sanitizeAscii(`WA: ${settings.whatsappNumber}`));
-  }
 
   // Left align body
   pushCmd(0x1b, 0x61, 0x00);
   pushLine(divider);
 
-  const dateText = new Date(order.createdAt).toLocaleString('id-ID', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const dateText = formatReceiptDateTime(order.createdAt);
+  const terminalLabel = order.source === 'POS' ? 'POS-01' : 'ONLINE-WEB';
 
   pushLine(padLine('No. Struk', order.orderNumber, cols));
-  pushLine(padLine('Tanggal', dateText, cols));
+  pushLine(padLine('Terminal', terminalLabel, cols));
   pushLine(padLine('Kasir', order.handledBy || 'Kasir Toko', cols));
   pushLine(padLine('Pelanggan', order.customerName || 'Pelanggan Toko', cols));
-  pushLine(divider);
+  const maskedMember = maskPhoneCode(order.phone);
+  if (maskedMember) {
+    pushLine(padLine('Member', maskedMember, cols));
+  }
+
+  const salesLabel = ' Sales ';
+  const sideDash = Math.max(2, Math.floor((cols - salesLabel.length) / 2));
+  const salesHeader = `${'-'.repeat(sideDash)}${salesLabel}${'-'.repeat(
+    Math.max(2, cols - sideDash - salesLabel.length)
+  )}`;
+  pushLine(salesHeader);
 
   // Line items
   for (const item of order.items) {
     if (item.isWeighedItem) {
       const wText = item.weightDisplay || item.variantLabel;
-      for (const nameLine of wrapText(`${item.productName}  ${wText}`, cols)) {
+      for (const nameLine of wrapText(`${item.productName} ${wText}`, cols)) {
         pushLine(nameLine);
       }
       const leftRate = item.pricePerKg
@@ -348,7 +359,7 @@ export function buildEscPosReceiptBytes(
     }
     pushLine(
       padLine(
-        `  ${item.quantity} x ${formatRp(item.unitPrice)}`,
+        `  ${formatRp(item.unitPrice)} x${item.quantity}`,
         formatRp(item.unitPrice * item.quantity),
         cols
       )
@@ -361,7 +372,12 @@ export function buildEscPosReceiptBytes(
     pushLine(padLine('Ongkos Kirim', formatRp(order.deliveryFee), cols));
   }
   if (order.discountAmount && order.discountAmount > 0) {
-    pushLine(padLine('Diskon', `-${formatRp(order.discountAmount)}`, cols));
+    pushLine(padLine('Total Diskon', `-${formatRp(order.discountAmount)}`, cols));
+  }
+  if (settings.isPkp) {
+    const {dpp, ppn} = computePkpTaxBreakdown(order.total);
+    pushLine(padLine('DPP (Non-PPN)', formatRp(dpp), cols));
+    pushLine(padLine('PPN 11%', formatRp(ppn), cols));
   }
 
   pushCmd(0x1b, 0x45, 0x01); // Bold ON
@@ -378,7 +394,7 @@ export function buildEscPosReceiptBytes(
     resolvedCashPaid !== undefined &&
     resolvedCashPaid > 0
   ) {
-    pushLine(padLine('Tunai Diterima', formatRp(resolvedCashPaid), cols));
+    pushLine(padLine('Tunai Rp', formatRp(resolvedCashPaid), cols));
     pushLine(
       padLine(
         'Kembalian',
@@ -397,6 +413,7 @@ export function buildEscPosReceiptBytes(
       )
     );
   }
+  pushLine(padLine('Tanggal', dateText, cols));
 
   const verificationCode = buildOrderVerificationCode(order);
   const taxLabel = formatReceiptTaxLabel(settings.isPkp);
@@ -405,6 +422,17 @@ export function buildEscPosReceiptBytes(
   pushCmd(0x1b, 0x61, 0x01); // Center
   pushLine(sanitizeAscii(taxLabel));
   pushLine(sanitizeAscii(`Verifikasi: ${verificationCode}`));
+  if (settings.whatsappNumber || settings.email) {
+    pushLine(divider);
+    pushLine('LAYANAN PELANGGAN');
+    if (settings.whatsappNumber) {
+      pushLine(sanitizeAscii(`WA: ${settings.whatsappNumber}`));
+    }
+    if (settings.email) {
+      pushLine(sanitizeAscii(settings.email));
+    }
+  }
+  pushLine(divider);
   pushLine('Terima kasih telah berbelanja');
   pushLine('Barang yang sudah dibeli dicek');
   pushLine('kembali di kasir.');

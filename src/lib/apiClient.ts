@@ -2212,6 +2212,11 @@ async function handleStaticFallback(
     }
     const nextIsPkp =
       typeof body.isPkp === 'boolean' ? body.isPkp : Boolean(db.settings.isPkp);
+    const nextNpwp = isOwner
+      ? body.npwp !== undefined
+        ? String(body.npwp).replace(/[^0-9.\- ]/g, '').trim().slice(0, 32)
+        : db.settings.npwp || ''
+      : db.settings.npwp || '';
 
     const requestedTransferBank =
       body.transferBankInfo !== undefined
@@ -2286,6 +2291,7 @@ async function handleStaticFallback(
       whatsappNumber: String(body.whatsappNumber ?? db.settings.whatsappNumber ?? '6285769535733').trim(),
       email: rawEmail,
       isPkp: nextIsPkp,
+      npwp: nextNpwp,
       qrisMerchantName: isOwner
         ? String(body.qrisMerchantName ?? db.settings.qrisMerchantName ?? 'TOKO DIMAS JAYA').trim() ||
           db.settings.qrisMerchantName

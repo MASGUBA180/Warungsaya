@@ -50,6 +50,7 @@ import type {
   StoreSettings,
   WhatsappNotification,
 } from '../types/store';
+import {CustomerReceiptModal} from './CustomerReceiptModal';
 import {DeliveryMap} from './DeliveryMap';
 import {OrderNotificationOptIn} from './OrderNotificationOptIn';
 import {QrisCard} from './QrisCard';
@@ -151,6 +152,7 @@ export function OrderTrackModal({
   const [qrisError, setQrisError] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<TrackedOrder | null>(null);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
   const [storeCoords, setStoreCoords] = useState<GeoPoint | null>(
     settings?.storeCoords ?? null
@@ -447,11 +449,14 @@ export function OrderTrackModal({
     : -1;
 
   return (
+    <>
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="track-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] print:static print:inset-auto print:block print:p-0 print:bg-white print:backdrop-blur-none"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[2px] print:static print:inset-auto print:block print:p-0 print:bg-white print:backdrop-blur-none ${
+        showReceiptModal ? 'print:hidden' : ''
+      }`}
       onClick={onClose}
     >
       <div
@@ -1133,11 +1138,11 @@ export function OrderTrackModal({
 
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={() => setShowReceiptModal(true)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Cetak Bukti</span>
+                    <span>Lihat / Cetak Struk</span>
                   </button>
 
                   <button
@@ -1164,5 +1169,11 @@ export function OrderTrackModal({
         </div>
       </div>
     </div>
+    <CustomerReceiptModal
+      order={showReceiptModal && result ? result : null}
+      settings={settings}
+      onClose={() => setShowReceiptModal(false)}
+    />
+    </>
   );
 }

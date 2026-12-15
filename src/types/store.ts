@@ -222,6 +222,7 @@ export interface StoreSettings {
   transferBankInfo?: string;
   ewalletInfo?: string;
   isPkp?: boolean;
+  npwp?: string;
   promoBanner?: PromotionalBannerConfig;
   storefrontContent?: StorefrontContentConfig;
 }
