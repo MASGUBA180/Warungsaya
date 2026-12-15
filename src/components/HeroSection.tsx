@@ -16,7 +16,7 @@ import {
   Wheat,
 } from 'lucide-react';
 import {FormEvent, useState} from 'react';
-import {resolveStorefrontContent, STORE_CATEGORIES} from '../lib/storeData';
+import {parseStoreOpenStatus, resolveStorefrontContent, STORE_CATEGORIES} from '../lib/storeData';
 import type {ProductCategory, StoreSettings} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
@@ -50,6 +50,7 @@ export function HeroSection({
 }: HeroSectionProps) {
   const [quickSearch, setQuickSearch] = useState('');
   const content = resolveStorefrontContent(settings.storefrontContent);
+  const openStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
 
   const handleQuickSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -145,12 +146,29 @@ export function HeroSection({
                 fallbackLabel={settings.name}
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-5">
-                <p className="text-xs font-medium text-white/90">
-                  {content.heroPhotoLabel?.trim()
-                    ? content.heroPhotoLabel
-                    : `${settings.daysOpen} · ${settings.hours}`}
-                </p>
-                <p className="text-sm font-semibold text-white mt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      openStatus.isOpen
+                        ? 'bg-emerald-600/90 text-white'
+                        : 'bg-amber-600/90 text-white'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        openStatus.isOpen ? 'bg-emerald-200' : 'bg-amber-200'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{openStatus.statusLabel}</span>
+                  </span>
+                  <p className="text-xs font-medium text-white/90">
+                    {content.heroPhotoLabel?.trim()
+                      ? content.heroPhotoLabel
+                      : `${settings.daysOpen} · ${settings.hours}`}
+                  </p>
+                </div>
+                <p className="text-sm font-semibold text-white mt-1">
                   {settings.streetAddress}, {settings.province}
                 </p>
               </div>
@@ -216,17 +234,11 @@ export function HeroSection({
           >
             {content.highlights.map((item, idx) => {
               const Icon = HIGHLIGHT_ICONS[idx % HIGHLIGHT_ICONS.length];
-              const indexLabel = `${String(idx + 1).padStart(2, '0')}.`;
               return (
                 <div key={item.id} className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-                      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                    <span className="text-xs font-mono font-medium text-[#14532D] dark:text-emerald-400 tabular-price">
-                      {indexLabel}
-                    </span>
-                  </div>
+                  <span className="w-7 h-7 rounded-lg bg-[#14532D]/10 dark:bg-emerald-500/15 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
                   <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     {item.title}
                   </h2>

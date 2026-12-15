@@ -1,4 +1,4 @@
-import {Download, MessageCircle, Plus, Trash2} from 'lucide-react';
+import {CheckCircle2, Download, MessageCircle, Plus, Trash2, Truck} from 'lucide-react';
 import {FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {formatRupiah, formatShortDate, toSafeCsvCell} from '../../lib/storeData';
@@ -6,6 +6,7 @@ import type {
   DivisionRole,
   KasbonRecord,
   LedgerEntry,
+  Order,
   SupplierDelivery,
 } from '../../types/store';
 
@@ -13,6 +14,7 @@ interface FinanceTabProps {
   role: DivisionRole;
   ledger: LedgerEntry[];
   kasbon: KasbonRecord[];
+  orders?: Order[];
   supplierDeliveries?: SupplierDelivery[];
   storeName?: string;
   authToken: string;
@@ -41,6 +43,7 @@ export function FinanceTab({
   role,
   ledger,
   kasbon,
+  orders = [],
   supplierDeliveries = [],
   storeName = 'Toko Dimas Jaya',
   authToken,
@@ -58,6 +61,9 @@ export function FinanceTab({
   const [payAmount, setPayAmount] = useState('');
   const [kasbonPayMethod, setKasbonPayMethod] = useState<'TUNAI' | 'QRIS' | 'TRANSFER' | 'EWALLET'>('TUNAI');
   const [payingSupplierId, setPayingSupplierId] = useState<string | null>(null);
+  const [settlingCodId, setSettlingCodId] = useState<string | null>(null);
+  const [settlingAllCod, setSettlingAllCod] = useState(false);
+  const [codSettleMessage, setCodSettleMessage] = useState('');
   const [financeActionError, setFinanceActionError] = useState('');
   const [supplierPayMethods, setSupplierPayMethods] = useState<
     Record<string, 'TRANSFER' | 'TUNAI'>
@@ -88,7 +94,27 @@ export function FinanceTab({
   const [savingKasbon, setSavingKasbon] = useState(false);
 
   const canWriteLedger = role === 'PEMILIK' || role === 'DIREKTUR' || role === 'KEUANGAN';
+  const canSettleCod =
+    role === 'PEMILIK' || role === 'DIREKTUR' || role === 'KEUANGAN' || role === 'KASIR';
   const isCashierKasbonMode = role === 'KASIR';
+
+  const unsettledCodOrders = orders.filter(
+    (o) =>
+      o.deliveryMethod === 'cod' &&
+      o.status === 'SELESAI' &&
+      (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') &&
+      !o.codSettledAt
+  );
+  const unsettledCodTotal = unsettledCodOrders.reduce((sum, o) => sum + o.total, 0);
+  const recentlySettledCodOrders = orders
+    .filter(
+      (o) =>
+        o.deliveryMethod === 'cod' &&
+        o.status === 'SELESAI' &&
+        (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') &&
+        Boolean(o.codSettledAt)
+    )
+    .slice(0, 5);
 
   const dateFilteredLedger = ledger.filter((entry) => {
     const entryDate = entry.createdAt.slice(0, 10);
@@ -355,6 +381,47 @@ export function FinanceTab({
       setFinanceActionError('Gagal menghubungi server saat mencatat pembayaran kasbon.');
     } finally {
       setPayingKasbonSavingId(null);
+    }
+  };
+
+  const handleSettleCod = async (orderIds?: string[]) => {
+    const targetIds = orderIds ?? unsettledCodOrders.map((o) => o.id);
+    if (targetIds.length === 0) return;
+    setFinanceActionError('');
+    setCodSettleMessage('');
+    if (orderIds && orderIds.length === 1) {
+      setSettlingCodId(orderIds[0]);
+    } else {
+      setSettlingAllCod(true);
+    }
+    try {
+      const res = await apiFetch<{
+        settledCount?: number;
+        totalAmount?: number;
+        error?: string;
+      }>('/api/ops/courier/settle-cod', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({orderIds: targetIds}),
+      });
+      if (!res.ok) {
+        setFinanceActionError(res.data.error || 'Gagal mencatat setoran tunai COD kurir.');
+        return;
+      }
+      setCodSettleMessage(
+        `${res.data.settledCount || targetIds.length} setoran COD (${formatRupiah(
+          res.data.totalAmount || 0
+        )}) masuk buku kas toko.`
+      );
+      await onRefresh();
+    } catch {
+      setFinanceActionError('Gagal menghubungi server saat menerima setoran COD.');
+    } finally {
+      setSettlingCodId(null);
+      setSettlingAllCod(false);
     }
   };
 
@@ -628,7 +695,7 @@ export function FinanceTab({
             >
               <option value="TUNAI">Kas Tunai Laci</option>
               <option value="TRANSFER">Transfer Bank</option>
-              <option value="QRIS">QRIS Dinamis</option>
+              <option value="QRIS">QRIS (Simulasi Uji)</option>
               <option value="EWALLET">E-Wallet (DANA/OVO/GoPay)</option>
             </select>
 
@@ -656,6 +723,126 @@ export function FinanceTab({
           >
             Tutup
           </button>
+        </div>
+      )}
+
+      {codSettleMessage && (
+        <div
+          role="status"
+          className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#14532D] dark:text-emerald-200"
+        >
+          <span>{codSettleMessage}</span>
+          <button
+            type="button"
+            onClick={() => setCodSettleMessage('')}
+            className="font-semibold underline cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Antrean Setoran Tunai Kurir (COD) */}
+      {canSettleCod && (unsettledCodOrders.length > 0 || recentlySettledCodOrders.length > 0) && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Antrean Setoran Tunai Kurir (COD)</span>
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
+                {unsettledCodOrders.length > 0
+                  ? `${unsettledCodOrders.length} pengantaran selesai (${formatRupiah(
+                      unsettledCodTotal
+                    )}) menunggu setoran tunai kurir ke kasir/buku kas.`
+                  : 'Semua uang tunai COD dari pengantaran selesai sudah disetor ke kas toko.'}
+              </p>
+            </div>
+            {unsettledCodOrders.length > 1 && (
+              <button
+                type="button"
+                disabled={settlingAllCod}
+                onClick={() => handleSettleCod()}
+                className="px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {settlingAllCod
+                  ? 'Memproses...'
+                  : `Terima Semua Setoran (${formatRupiah(unsettledCodTotal)})`}
+              </button>
+            )}
+          </div>
+
+          {unsettledCodOrders.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                    <th className="py-3 px-4 font-medium">Pesanan</th>
+                    <th className="py-3 px-4 font-medium">Pelanggan &amp; Kurir</th>
+                    <th className="py-3 px-4 font-medium">Status Setoran</th>
+                    <th className="py-3 px-4 font-medium text-right">Nominal Tunai</th>
+                    <th className="py-3 px-4 font-medium text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {unsettledCodOrders.map((ord) => (
+                    <tr key={ord.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-3 px-4 font-mono font-semibold text-zinc-800 dark:text-zinc-200 tabular-price">
+                        {ord.orderNumber}
+                        <div className="font-sans font-normal text-zinc-400 dark:text-zinc-500">
+                          {formatShortDate(ord.codCollectedAt || ord.updatedAt)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                          {ord.customerName}
+                        </p>
+                        <p className="text-zinc-500 dark:text-zinc-400">
+                          Kurir: {ord.assignedCourierName || ord.courierName || 'Kurir Toko'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="inline-block px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                          Belum Disetor
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-price text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(ord.total)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          disabled={settlingCodId === ord.id || settlingAllCod}
+                          onClick={() => handleSettleCod([ord.id])}
+                          className="px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                        >
+                          {settlingCodId === ord.id ? 'Menyimpan...' : 'Terima Setoran COD'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {recentlySettledCodOrders.length > 0 && (
+            <div className="px-6 py-3 bg-zinc-50 dark:bg-zinc-950/50 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center gap-3 text-[11px] text-zinc-600 dark:text-zinc-400">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Setoran Terbaru:</span>
+              </span>
+              {recentlySettledCodOrders.map((ord) => (
+                <span
+                  key={ord.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[#14532D] dark:text-emerald-300 tabular-price"
+                >
+                  #{ord.orderNumber} · {formatRupiah(ord.total)} (Sudah Disetor)
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

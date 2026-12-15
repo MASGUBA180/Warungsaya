@@ -772,18 +772,7 @@ function AppContent() {
           )}
         </main>
 
-        <Footer
-          settings={settings}
-          activeSection={activeSection}
-          whatsappHref={storeWaDigits ? floatingWaHref : undefined}
-          onSelectSection={navigateSection}
-          onOpenTracker={() => {
-            setTrackerInitialCode('');
-            setIsTrackerOpen(true);
-          }}
-          onOpenAccount={() => setIsAccountOpen(true)}
-          onOpenPortal={() => setViewMode('portal')}
-        />
+        <Footer settings={settings} />
       </div>
 
       <ProductModal

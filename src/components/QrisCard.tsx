@@ -54,7 +54,7 @@ export function QrisCard({
         <div>
           <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
             <QrCode className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-            <span>QRIS Dinamis · {qris.merchantName}</span>
+            <span>QRIS (Simulasi Uji) · {qris.merchantName}</span>
           </p>
           <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
             NMID: {qris.nmid} · Ref: {qris.reference}
@@ -68,8 +68,12 @@ export function QrisCard({
               : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
           }`}
         >
-          {isPaid ? 'LUNAS' : 'Menunggu Scan'}
+          {isPaid ? 'LUNAS (Simulasi)' : 'Menunggu Scan'}
         </span>
+      </div>
+
+      <div className="rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+        <strong>Simulasi Uji QRIS:</strong> Belum terhubung gateway bank/switching otomatis. Setelah bayar di QRIS toko, kasir memverifikasi mutasi masuk secara manual.
       </div>
 
       {isPaid ? (
@@ -77,7 +81,7 @@ export function QrisCard({
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
           <div>
             <p className="font-semibold">
-              Pembayaran QRIS {formatRupiah(qris.amount)} telah diterima ({orderNumber})
+              Pembayaran QRIS (Simulasi) {formatRupiah(qris.amount)} tercatat lunas ({orderNumber})
             </p>
             {qris.paidAt && (
               <p className="text-[11px] text-emerald-800 dark:text-emerald-300 mt-0.5">

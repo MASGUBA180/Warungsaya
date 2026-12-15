@@ -15,9 +15,11 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState, type FormEvent} from 'react';
 import {apiFetch} from '../../lib/apiClient';
+import {formatGramsSummary} from '../../lib/scaleCalculator';
 import {
   formatRupiah,
   formatShortDate,
+  getVariantStockGrams,
   ORDER_STATUS_LABELS,
   ROLE_HIERARCHY_LEVEL,
   ROLE_LABELS,
@@ -48,10 +50,14 @@ export interface OverviewMetrics {
   todayCashSales?: number;
   todayQrisSales?: number;
   todayKasbonSales?: number;
+  todayPendingCodCash?: number;
   todayEstimatedProfit?: number;
   pendingOrdersCount: number;
   activeDeliveriesCount: number;
   lowStockCount: number;
+  negativeMarginCount?: number;
+  unsettledCodCount?: number;
+  unsettledCodAmount?: number;
   pendingSupplierDeliveriesCount?: number;
   pendingComplaintsCount?: number;
   openShiftsCount?: number;
@@ -250,6 +256,28 @@ export function OwnerOverviewTab({
     [products]
   );
 
+  const negativeMarginVariants = useMemo(
+    () =>
+      products.flatMap((p) =>
+        p.variants
+          .filter((v) => (v.costPrice ?? 0) > 0 && (v.costPrice ?? 0) >= v.price)
+          .map((v) => ({productId: p.id, productName: p.name, variantId: v.id, variantLabel: v.label}))
+      ),
+    [products]
+  );
+
+  const unsettledCodOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.status === 'SELESAI' &&
+          o.deliveryMethod === 'cod' &&
+          (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') &&
+          !o.codSettledAt
+      ),
+    [orders]
+  );
+
   // Period-filtered metrics & analytics
   const analytics = useMemo(() => {
     const cutoff = getPeriodCutoffMs(period);
@@ -342,28 +370,37 @@ export function OwnerOverviewTab({
     }
 
     // Top 5 selling products in filteredOrders
+    const productById = new Map(products.map((p) => [p.id, p]));
     const productAgg = new Map<
       string,
-      {name: string; qty: number; revenue: number}
+      {name: string; qty: number; grams: number; isWeighed: boolean; revenue: number}
     >();
     for (const ord of filteredOrders) {
       if (ord.status === 'DIBATALKAN') continue;
       for (const item of ord.items) {
+        const matchedProd = productById.get(item.productId);
+        const isWeighed = Boolean(item.isWeighedItem || matchedProd?.sellByWeight);
         const cur = productAgg.get(item.productName) || {
           name: item.productName,
           qty: 0,
+          grams: 0,
+          isWeighed,
           revenue: 0,
         };
         cur.qty += item.quantity;
+        if (isWeighed && item.weightGrams) {
+          cur.grams += item.weightGrams * item.quantity;
+        }
         cur.revenue += item.unitPrice * item.quantity;
         productAgg.set(item.productName, cur);
       }
     }
     const topProducts = Array.from(productAgg.values())
-      .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
+      .sort((a, b) => b.revenue - a.revenue || b.qty - a.qty)
       .slice(0, 5);
 
     const validOrders = filteredOrders.filter((o) => o.status !== 'DIBATALKAN');
+    const grossSalesRevenue = validOrders.reduce((s, o) => s + o.total, 0);
     const posCount = validOrders.filter((o) => o.source === 'POS').length;
     const onlineCount = validOrders.filter((o) => o.source === 'ONLINE').length;
     const tunaiTotal = validOrders
@@ -388,8 +425,10 @@ export function OwnerOverviewTab({
         category: Exclude<ProductCategory, 'Semua'>;
         productCount: number;
         stockUnits: number;
+        stockGrams: number;
         stockRetailValue: number;
         soldUnits: number;
+        soldGrams: number;
         soldRevenue: number;
       }
     >();
@@ -399,8 +438,10 @@ export function OwnerOverviewTab({
         category: c,
         productCount: 0,
         stockUnits: 0,
+        stockGrams: 0,
         stockRetailValue: 0,
         soldUnits: 0,
+        soldGrams: 0,
         soldRevenue: 0,
       });
     }
@@ -409,7 +450,11 @@ export function OwnerOverviewTab({
       if (!entry) continue;
       entry.productCount += 1;
       for (const v of p.variants) {
-        entry.stockUnits += v.stock;
+        if (p.sellByWeight) {
+          entry.stockGrams += getVariantStockGrams(v);
+        } else {
+          entry.stockUnits += v.stock;
+        }
         entry.stockRetailValue += v.stock * v.price;
       }
     }
@@ -419,7 +464,12 @@ export function OwnerOverviewTab({
         if (!cat) continue;
         const entry = catMap.get(cat);
         if (!entry) continue;
-        entry.soldUnits += item.quantity;
+        const matchedProd = productById.get(item.productId);
+        if ((item.isWeighedItem || matchedProd?.sellByWeight) && item.weightGrams) {
+          entry.soldGrams += item.weightGrams * item.quantity;
+        } else {
+          entry.soldUnits += item.quantity;
+        }
         entry.soldRevenue += item.unitPrice * item.quantity;
       }
     }
@@ -600,6 +650,7 @@ export function OwnerOverviewTab({
     return {
       filteredOrders,
       rev,
+      grossSalesRevenue,
       exp,
       net: rev - exp,
       profit,
@@ -879,7 +930,7 @@ export function OwnerOverviewTab({
         }),
       });
       if (res.ok) {
-        setQrisSavedMsg('Identitas Merchant QRIS Dinamis berhasil diperbarui.');
+        setQrisSavedMsg('Identitas Merchant QRIS (Simulasi Uji) berhasil diperbarui.');
         await onRefresh();
       } else {
         setQrisErrorMsg(res.data.error || 'Gagal memperbarui Merchant QRIS.');
@@ -1102,10 +1153,10 @@ export function OwnerOverviewTab({
               <div>
                 <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                   <QrCode className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Identitas Merchant QRIS Dinamis</span>
+                  <span>Identitas Merchant QRIS (Simulasi Uji)</span>
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Nama merchant dan NMID dicetak otomatis pada kode QRIS pembayaran pelanggan &amp; kasir POS.
+                  Nama merchant dan NMID dicetak pada QRIS uji coba pelanggan &amp; kasir POS. Mode saat ini adalah simulasi internal — kasir tetap memeriksa dana masuk di mutasi rekening sebelum menyerahkan barang.
                 </p>
               </div>
 
@@ -1923,12 +1974,135 @@ export function OwnerOverviewTab({
         </div>
       </div>
 
+      {/* Ringkasan Harian Pemilik (5 Pertanyaan Utama) */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Ringkasan Harian Pemilik (5 Pantauan Utama Hari Ini)
+            </h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Kondisi uang laci &amp; rekening, estimasi untung hari ini, antrean tugas, piutang kasbon, dan barang prioritas.
+            </p>
+          </div>
+          {(overview.unsettledCodCount ?? unsettledCodOrders.length) > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('keuangan')}
+              className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 cursor-pointer whitespace-nowrap print:hidden"
+            >
+              Terima Setoran COD Kurir ({overview.unsettledCodCount ?? unsettledCodOrders.length}) →
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 space-y-1">
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">1. Uang Laci &amp; Rekening Hari Ini</p>
+            <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
+              {formatRupiah((overview.todayCashSales ?? 0) + (overview.todayQrisSales ?? 0))}
+            </p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 tabular-price">
+              Tunai {formatRupiah(overview.todayCashSales ?? 0)} · Non-Tunai {formatRupiah(overview.todayQrisSales ?? 0)}
+            </p>
+            {(overview.unsettledCodAmount ?? 0) > 0 && (
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-price">
+                + {formatRupiah(overview.unsettledCodAmount ?? 0)} COD belum disetor kurir
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 space-y-1">
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">2. Estimasi Untung Hari Ini</p>
+            <p className="text-base font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+              {formatRupiah(overview.todayEstimatedProfit ?? 0)}
+            </p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 tabular-price">
+              Laba bersih periode: {formatRupiah(analytics.netProfit)}
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 space-y-1.5">
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">3. Perlu Ditindak Sekarang</p>
+            <div className="flex flex-wrap gap-1.5 print:hidden">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('kasir')}
+                className="px-2 py-0.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:border-[#14532D] cursor-pointer tabular-price"
+              >
+                {overview.pendingOrdersCount} Order Antri
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('gudang')}
+                className="px-2 py-0.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:border-amber-500 cursor-pointer tabular-price"
+              >
+                {overview.lowStockCount} Stok Tipis
+              </button>
+              {(overview.negativeMarginCount ?? negativeMarginVariants.length) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('gudang')}
+                  className="px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-[11px] font-semibold text-red-700 dark:text-red-300 cursor-pointer tabular-price"
+                >
+                  {overview.negativeMarginCount ?? negativeMarginVariants.length} Margin ≤ 0
+                </button>
+              )}
+              {(overview.pendingComplaintsCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('komplain')}
+                  className="px-2 py-0.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer tabular-price"
+                >
+                  {overview.pendingComplaintsCount} Komplain
+                </button>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('keuangan')}
+            className="text-left rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 space-y-1 hover:border-amber-400 cursor-pointer"
+          >
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">4. Piutang Kasbon Warga</p>
+            <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-price">
+              {formatRupiah(overview.totalKasbonOutstanding)}
+            </p>
+            <p className="text-[11px] text-[#14532D] dark:text-emerald-400 font-medium">
+              Kelola &amp; tagih di Keuangan →
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('gudang')}
+            className="text-left rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-3.5 space-y-1 hover:border-red-400 cursor-pointer"
+          >
+            <p className="font-medium text-zinc-500 dark:text-zinc-400">5. Barang Prioritas / Exp</p>
+            <p className="text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-price">
+              {expiringVariants.length} Mendekati Exp · {lowStockVariants.filter((v) => v.isOut).length} Habis
+            </p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+              {expiringVariants[0]
+                ? `Prioritas: ${expiringVariants[0].productName}`
+                : lowStockVariants[0]
+                  ? `Restok: ${lowStockVariants[0].productName}`
+                  : 'Semua stok dan tanggal aman'}
+            </p>
+          </button>
+        </div>
+      </div>
+
       {/* Financial & operational KPI strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Kas Masuk</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Kas Masuk (Buku Kas)</p>
           <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
             {formatRupiah(analytics.rev)}
+          </p>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price mt-1">
+            Omzet penjualan: {formatRupiah(analytics.grossSalesRevenue)}
           </p>
         </div>
 
@@ -2329,7 +2503,11 @@ export function OwnerOverviewTab({
                     <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                       {idx + 1}. {tp.name}
                     </p>
-                    <p className="text-zinc-500 dark:text-zinc-400 tabular-price">Terjual {tp.qty} unit</p>
+                    <p className="text-zinc-500 dark:text-zinc-400 tabular-price">
+                      {tp.isWeighed && tp.grams > 0
+                        ? `Terjual ${formatGramsSummary(tp.grams).compactWeightLabel} (${tp.qty} porsi)`
+                        : `Terjual ${tp.qty} unit`}
+                    </p>
                   </div>
                   <span className="font-mono font-semibold text-[#14532D] dark:text-emerald-400 tabular-price shrink-0">
                     {formatRupiah(tp.revenue)}
@@ -2374,7 +2552,20 @@ export function OwnerOverviewTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {analytics.categorySummary.map((row) => (
+              {analytics.categorySummary.map((row) => {
+                const stockLabel = [
+                  row.stockUnits > 0 ? `${row.stockUnits.toLocaleString('id-ID')} unit` : '',
+                  row.stockGrams > 0 ? formatGramsSummary(row.stockGrams).compactWeightLabel : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '0 unit';
+                const soldLabel = [
+                  row.soldUnits > 0 ? `${row.soldUnits} unit` : '',
+                  row.soldGrams > 0 ? formatGramsSummary(row.soldGrams).compactWeightLabel : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '0';
+                return (
                 <tr key={row.category} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                   <td className="py-2.5 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
                     {row.category}
@@ -2382,20 +2573,21 @@ export function OwnerOverviewTab({
                   <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-600 dark:text-zinc-400">
                     {row.productCount}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100">
-                    {row.stockUnits.toLocaleString('id-ID')}
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                    {stockLabel}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
                     {formatRupiah(row.stockRetailValue)}
                   </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300">
-                    {row.soldUnits}
+                  <td className="py-2.5 px-4 text-right font-mono tabular-price text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
+                    {soldLabel}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono font-semibold tabular-price text-[#14532D] dark:text-emerald-400">
                     {formatRupiah(row.soldRevenue)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

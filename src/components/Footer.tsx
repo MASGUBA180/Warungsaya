@@ -1,49 +1,29 @@
 import {
   Clock,
-  Home,
   Mail,
   MapPin,
-  MapPinned,
-  MessageCircle,
   Phone,
-  ShieldCheck,
-  ShoppingBasket,
   Store,
-  Truck,
-  User,
 } from 'lucide-react';
 import {normalizePhoneDigits} from '../lib/qrisHelpers';
-import {formatRupiah, resolveStorefrontContent} from '../lib/storeData';
-import type {StoreSection, StoreSettings} from '../types/store';
+import {formatRupiah, parseStoreOpenStatus, resolveStorefrontContent} from '../lib/storeData';
+import type {StoreSettings} from '../types/store';
 
 interface FooterProps {
   settings: StoreSettings;
-  activeSection: StoreSection;
-  whatsappHref?: string;
-  onSelectSection: (section: StoreSection) => void;
-  onOpenTracker: () => void;
-  onOpenAccount: () => void;
-  onOpenPortal: () => void;
 }
 
-export function Footer({
-  settings,
-  activeSection,
-  whatsappHref,
-  onSelectSection,
-  onOpenTracker,
-  onOpenAccount,
-  onOpenPortal,
-}: FooterProps) {
+export function Footer({settings}: FooterProps) {
   const displayPhone =
     normalizePhoneDigits(settings.whatsappNumber || '6285769535733') || '085769535733';
-  const storeEmail = (settings.email || 'pratamathomas929@gmail.com').trim();
+  const storeEmail = (settings.email || 'kontak@tokodimasjaya.id').trim();
   const content = resolveStorefrontContent(settings.storefrontContent);
+  const openStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
 
   return (
     <footer className="bg-white dark:bg-zinc-950 border-t border-zinc-200 dark:border-zinc-800 transition-colors print:hidden">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
-        <div className="md:col-span-5 space-y-2.5">
+        <div className="md:col-span-7 space-y-2.5">
           <div className="inline-flex items-center gap-2.5">
             {settings.logoImage ? (
               <img
@@ -70,12 +50,27 @@ export function Footer({
             <MapPin className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{settings.fullAddress}</span>
           </p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-2 tabular-price">
+          <div className="text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-2 tabular-price">
             <Clock className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
             <span>
               {settings.daysOpen} · {settings.hours}
             </span>
-          </p>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                openStatus.isOpen
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  openStatus.isOpen ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-600 dark:bg-amber-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{openStatus.statusLabel}</span>
+            </span>
+          </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-zinc-600 dark:text-zinc-400">
             <a
               href={`tel:${displayPhone}`}
@@ -96,86 +91,7 @@ export function Footer({
           </div>
         </div>
 
-        <div className="md:col-span-4 space-y-2.5">
-          <p className="text-xs font-semibold tracking-wide text-zinc-900 dark:text-zinc-100">
-            Navigasi &amp; Layanan Pelanggan
-          </p>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm text-zinc-600 dark:text-zinc-300">
-            <button
-              type="button"
-              onClick={() => onSelectSection('beranda')}
-              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer text-left ${
-                activeSection === 'beranda'
-                  ? 'text-[#14532D] dark:text-emerald-400 font-semibold'
-                  : 'hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Beranda</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectSection('katalog')}
-              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer text-left ${
-                activeSection === 'katalog'
-                  ? 'text-[#14532D] dark:text-emerald-400 font-semibold'
-                  : 'hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <ShoppingBasket className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Katalog</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectSection('lokasi')}
-              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer text-left ${
-                activeSection === 'lokasi'
-                  ? 'text-[#14532D] dark:text-emerald-400 font-semibold'
-                  : 'hover:text-zinc-900 dark:hover:text-white'
-              }`}
-            >
-              <MapPinned className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Lokasi Toko</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenTracker}
-              className="inline-flex items-center gap-1.5 hover:text-zinc-900 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer text-left"
-            >
-              <Truck className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-              <span>Lacak Pesanan</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAccount}
-              className="inline-flex items-center gap-1.5 hover:text-zinc-900 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer text-left"
-            >
-              <User className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-              <span>Akun Pelanggan</span>
-            </button>
-            {whatsappHref && (
-              <a
-                href={whatsappHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-zinc-900 dark:hover:text-white transition-colors whitespace-nowrap"
-              >
-                <MessageCircle className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>WhatsApp Toko</span>
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={onOpenPortal}
-              className="col-span-2 inline-flex items-center gap-1.5 hover:text-zinc-900 dark:hover:text-emerald-300 font-medium text-[#14532D] dark:text-emerald-400 transition-colors whitespace-nowrap cursor-pointer text-left pt-0.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Portal Staf &amp; Pemilik</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="md:col-span-3 space-y-2.5">
+        <div className="md:col-span-5 space-y-2.5">
           <p className="text-xs font-semibold tracking-wide text-zinc-900 dark:text-zinc-100">
             Ringkasan Ongkir Antar
           </p>

@@ -1,5 +1,4 @@
 import {
-  Check,
   ChevronRight,
   ExternalLink,
   Home,
@@ -16,7 +15,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import {useEffect, useState} from 'react';
+import {motion} from 'motion/react';
+import {useEffect, useRef, useState} from 'react';
 import {useTheme} from '../lib/themeContext';
 import type {CustomerProfile, StoreSection} from '../types/store';
 
@@ -48,8 +48,26 @@ export function Header({
   onOpenPortal,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const prevCartCountRef = useRef(cartCount);
+  const [cartPulseKey, setCartPulseKey] = useState(0);
+  const [isCartPulsing, setIsCartPulsing] = useState(false);
   const {theme, toggleTheme} = useTheme();
   const isDark = theme === 'dark';
+
+  useEffect(() => {
+    const prev = prevCartCountRef.current;
+    prevCartCountRef.current = cartCount;
+    if (cartCount > prev) {
+      setCartPulseKey((k) => k + 1);
+      setIsCartPulsing(true);
+      const timer = window.setTimeout(() => {
+        setIsCartPulsing(false);
+      }, 650);
+      return () => window.clearTimeout(timer);
+    }
+    setIsCartPulsing(false);
+    return undefined;
+  }, [cartCount]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -188,14 +206,48 @@ export function Header({
               type="button"
               onClick={onOpenCart}
               aria-label={`Buka keranjang belanja${cartCount > 0 ? `, ${cartCount} barang` : ''}`}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-offset-zinc-950"
+              className={`relative inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-offset-zinc-950 ${
+                isCartPulsing ? 'scale-105' : 'scale-100'
+              }`}
             >
-              <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+              {isCartPulsing && cartPulseKey > 0 && (
+                <motion.span
+                  key={`ring-${cartPulseKey}`}
+                  aria-hidden="true"
+                  initial={{opacity: 0.55, scale: 0.95}}
+                  animate={{opacity: 0, scale: 1.28}}
+                  transition={{duration: 0.55, ease: 'easeOut'}}
+                  className="absolute inset-0 rounded-lg border-2 border-emerald-400 dark:border-emerald-300 pointer-events-none"
+                />
+              )}
+              <motion.span
+                key={`bag-${cartPulseKey}`}
+                initial={cartPulseKey > 0 ? {y: 0, scale: 1, rotate: 0} : false}
+                animate={
+                  cartPulseKey > 0
+                    ? {
+                        y: [0, -5, 1, -2, 0],
+                        scale: [1, 1.26, 0.94, 1.08, 1],
+                        rotate: [0, -10, 8, -4, 0],
+                      }
+                    : undefined
+                }
+                transition={{duration: 0.55, ease: 'easeOut'}}
+                className="inline-flex items-center justify-center shrink-0"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </motion.span>
               <span className="hidden sm:inline">Keranjang</span>
               {cartCount > 0 && (
-                <span className="tabular-price font-mono text-xs bg-white/20 px-1.5 py-0.5 rounded">
+                <motion.span
+                  key={`count-${cartPulseKey}-${cartCount}`}
+                  initial={cartPulseKey > 0 ? {scale: 1} : false}
+                  animate={cartPulseKey > 0 ? {scale: [1, 1.28, 1]} : undefined}
+                  transition={{duration: 0.35, ease: 'easeOut'}}
+                  className="tabular-price font-mono text-xs bg-white/20 px-1.5 py-0.5 rounded"
+                >
                   {cartCount}
-                </span>
+                </motion.span>
               )}
             </button>
 
@@ -234,114 +286,6 @@ export function Header({
             className="lg:hidden border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-4 max-h-[calc(100dvh-4rem)] overflow-y-auto space-y-4 shadow-xl"
           >
             <div className="space-y-1.5">
-              <p className="px-1 text-[11px] font-semibold tracking-wide text-zinc-500 dark:text-zinc-400">
-                Halaman Toko
-              </p>
-
-              <button
-                type="button"
-                aria-current={activeSection === 'beranda' ? 'page' : undefined}
-                onClick={() => handleSelectSection('beranda')}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
-                  activeSection === 'beranda'
-                    ? 'border-[#14532D]/40 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/80'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`w-9 h-9 rounded-lg inline-flex items-center justify-center shrink-0 ${
-                      activeSection === 'beranda'
-                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    <Home className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold truncate">1. Beranda Toko</span>
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                      Ringkasan toko &amp; layanan antar
-                    </span>
-                  </span>
-                </span>
-                {activeSection === 'beranda' ? (
-                  <Check className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                aria-current={activeSection === 'katalog' ? 'page' : undefined}
-                onClick={() => handleSelectSection('katalog')}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
-                  activeSection === 'katalog'
-                    ? 'border-[#14532D]/40 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/80'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`w-9 h-9 rounded-lg inline-flex items-center justify-center shrink-0 ${
-                      activeSection === 'katalog'
-                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    <ShoppingBasket className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold truncate">2. Katalog Produk</span>
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                      Cari beras, minyak, kopi &amp; cek stok
-                    </span>
-                  </span>
-                </span>
-                {activeSection === 'katalog' ? (
-                  <Check className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                aria-current={activeSection === 'lokasi' ? 'page' : undefined}
-                onClick={() => handleSelectSection('lokasi')}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border transition-colors cursor-pointer text-left ${
-                  activeSection === 'lokasi'
-                    ? 'border-[#14532D]/40 dark:border-emerald-700 bg-emerald-50/80 dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300'
-                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-800/80'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`w-9 h-9 rounded-lg inline-flex items-center justify-center shrink-0 ${
-                      activeSection === 'lokasi'
-                        ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    <MapPinned className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold truncate">3. Lokasi &amp; Panduan</span>
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                      Alamat toko, Google Maps &amp; cara pesan
-                    </span>
-                  </span>
-                </span>
-                {activeSection === 'lokasi' ? (
-                  <Check className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-
-            <div className="space-y-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
               <p className="px-1 text-[11px] font-semibold tracking-wide text-zinc-500 dark:text-zinc-400">
                 Layanan &amp; Akun
               </p>

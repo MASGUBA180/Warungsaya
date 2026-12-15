@@ -103,7 +103,7 @@ export function CourierTab({
       o.addressNote.toLowerCase().includes(histNorm)
   );
 
-  // Daily COD summary
+  // Daily & Unsettled COD summary
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const todayCutoff = todayStart.getTime();
@@ -111,8 +111,16 @@ export function CourierTab({
     const ts = new Date(o.updatedAt || o.createdAt).getTime();
     return Number.isFinite(ts) && ts >= todayCutoff;
   });
-  const codCashTodayTotal = completedToday
-    .filter((o) => o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI')
+  const unsettledCashCodOrders = completedDeliveries.filter(
+    (o) =>
+      (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') && !o.codSettledAt
+  );
+  const unsettledCashCodTotal = unsettledCashCodOrders.reduce((sum, o) => sum + o.total, 0);
+  const codSettledTodayTotal = completedToday
+    .filter(
+      (o) =>
+        (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') && Boolean(o.codSettledAt)
+    )
     .reduce((sum, o) => sum + o.total, 0);
   const nonCashCodTodayTotal = completedToday
     .filter(
@@ -429,10 +437,15 @@ export function CourierTab({
             {completedToday.length}
           </p>
         </div>
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Tunai COD Perlu Disetor</p>
-          <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
-            {formatRupiah(codCashTodayTotal)}
+        <div className="bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900/70 rounded-xl p-4">
+          <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">
+            Tunai COD Belum Disetor ({unsettledCashCodOrders.length})
+          </p>
+          <p className="text-xl font-bold text-amber-800 dark:text-amber-300 tabular-price mt-1">
+            {formatRupiah(unsettledCashCodTotal)}
+          </p>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
+            Sudah disetor hari ini: {formatRupiah(codSettledTodayTotal)}
           </p>
         </div>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
@@ -1133,8 +1146,25 @@ export function CourierTab({
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-[#14532D] dark:text-emerald-400 tabular-price">
-                      {formatRupiah(ord.total)}
+                    <td className="py-3 px-4 text-right font-semibold tabular-price space-y-1">
+                      <div className="text-zinc-900 dark:text-zinc-100">
+                        {formatRupiah(ord.total)}
+                      </div>
+                      {ord.paymentMethod === 'COD' || ord.paymentMethod === 'TUNAI' ? (
+                        ord.codSettledAt ? (
+                          <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[10px] font-semibold text-[#14532D] dark:text-emerald-300">
+                            Sudah Disetor{ord.codSettledBy ? ` · ${ord.codSettledBy}` : ''}
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                            Belum Disetor ke Kasir
+                          </span>
+                        )
+                      ) : (
+                        <span className="inline-block px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-[10px] font-medium text-zinc-600 dark:text-zinc-300">
+                          {ord.paymentMethod} Lunas
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

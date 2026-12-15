@@ -303,6 +303,11 @@ function sanitizeOrderForPublic(order: Order) {
     subtotal: order.subtotal,
     deliveryFee: order.deliveryFee,
     total: order.total,
+    cashPaid: order.cashPaid,
+    changeDue: order.changeDue,
+    codCollectedAt: order.codCollectedAt,
+    codSettledAt: order.codSettledAt,
+    codSettledBy: order.codSettledBy,
     handledBy: order.handledBy,
     courierName: order.courierName,
     assignedCourierId: order.assignedCourierId,
@@ -871,10 +876,36 @@ function hashResetOtp(phoneNorm: string, otpCode: string): string {
     .digest('hex');
 }
 
+function isCodOrderSettledInStore(db: TokoDatabase, ord: Order): boolean {
+  if (ord.codSettledAt) return true;
+  return db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${ord.orderNumber}`));
+}
+
+function getUnsettledCodOrders(db: TokoDatabase): Order[] {
+  return db.orders.filter(
+    (ord) =>
+      ord.deliveryMethod === 'cod' &&
+      ord.status === 'SELESAI' &&
+      (ord.paymentMethod === 'COD' || ord.paymentMethod === 'TUNAI') &&
+      ord.paymentStatus === 'LUNAS' &&
+      !isCodOrderSettledInStore(db, ord)
+  );
+}
+
+function getNegativeMarginWarning(product: Product, variant: ProductVariant): string | undefined {
+  const cost = Number(variant.costPrice ?? 0);
+  if (cost >= variant.price) {
+    const unitHint = product.sellByWeight ? ' per 1 kg' : ` (${variant.label})`;
+    return `Peringatan margin negatif/impas pada ${product.name}${unitHint}: Modal Rp ${cost.toLocaleString('id-ID')} >= Harga Jual Rp ${variant.price.toLocaleString('id-ID')}.`;
+  }
+  return undefined;
+}
+
 function computeTodayClosingBreakdown(db: TokoDatabase): {
   todayCashSales: number;
   todayQrisSales: number;
   todayKasbonSales: number;
+  todayPendingCodCash: number;
   todayEstimatedProfit: number;
 } {
   const now = new Date();
@@ -887,6 +918,7 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
   let todayCashSales = 0;
   let todayQrisSales = 0;
   let todayKasbonSales = 0;
+  let todayPendingCodCash = 0;
   let todayEstimatedProfit = 0;
 
   for (const ord of db.orders) {
@@ -899,6 +931,12 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
     } else if (isNonCashPayment(ord.paymentMethod)) {
       if (ord.paymentStatus === 'LUNAS' || ord.source === 'POS') {
         todayQrisSales += ord.total;
+      }
+    } else if (ord.deliveryMethod === 'cod') {
+      if (isCodOrderSettledInStore(db, ord)) {
+        todayCashSales += ord.total;
+      } else if (ord.status === 'SELESAI' && ord.paymentStatus === 'LUNAS') {
+        todayPendingCodCash += ord.total;
       }
     } else if (ord.source === 'POS' || ord.status === 'SELESAI' || ord.paymentStatus === 'LUNAS') {
       todayCashSales += ord.total;
@@ -928,6 +966,7 @@ function computeTodayClosingBreakdown(db: TokoDatabase): {
     todayCashSales,
     todayQrisSales,
     todayKasbonSales,
+    todayPendingCodCash,
     todayEstimatedProfit: todayEstimatedProfit - todayRefundDeductions,
   };
 }
@@ -2169,6 +2208,13 @@ async function startServer() {
       (c) => c.status === 'BARU' || c.status === 'DIPROSES'
     ).length;
     const openShiftsCount = db.shifts.filter((s) => s.status === 'TERBUKA').length;
+    const negativeMarginCount = db.products.reduce(
+      (count, p) => count + p.variants.filter((v) => (v.costPrice ?? 0) >= v.price).length,
+      0
+    );
+    const unsettledCodOrders = getUnsettledCodOrders(db);
+    const unsettledCodCount = unsettledCodOrders.length;
+    const unsettledCodAmount = unsettledCodOrders.reduce((sum, o) => sum + o.total, 0);
 
     const canSeeFinancialOverview = isLeadership || role === 'KEUANGAN';
 
@@ -2234,6 +2280,12 @@ async function startServer() {
         activeDeliveriesCount: isLeadership || role === 'KURIR' ? activeDeliveriesCount : 0,
         lowStockCount:
           isLeadership || role === 'GUDANG' || role === 'PEMASOK' ? lowStockCount : 0,
+        negativeMarginCount:
+          isLeadership || role === 'GUDANG' ? negativeMarginCount : 0,
+        unsettledCodCount:
+          canSeeFinancialOverview || role === 'KASIR' || role === 'KURIR' ? unsettledCodCount : 0,
+        unsettledCodAmount:
+          canSeeFinancialOverview || role === 'KASIR' || role === 'KURIR' ? unsettledCodAmount : 0,
         totalKasbonOutstanding: canSeeFinancialOverview ? totalKasbonOutstanding : 0,
         totalOrders: isLeadership || role === 'KASIR' ? db.orders.length : 0,
         pendingSupplierDeliveriesCount:
@@ -2357,7 +2409,7 @@ async function startServer() {
       const rawEmail =
         req.body?.email !== undefined
           ? String(req.body.email).trim()
-          : db.settings.email || 'pratamathomas929@gmail.com';
+          : db.settings.email || 'kontak@tokodimasjaya.id';
       if (
         req.body?.email !== undefined &&
         rawEmail !== '' &&
@@ -2367,6 +2419,8 @@ async function startServer() {
         return;
       }
       const email = rawEmail;
+      const isPkp =
+        typeof req.body?.isPkp === 'boolean' ? req.body.isPkp : Boolean(db.settings.isPkp);
       const parsedCoords = parseGeoPoint(req.body?.storeCoords);
 
       const qrisMerchantName = isOwner
@@ -2561,6 +2615,7 @@ async function startServer() {
           : db.settings.maxDeliveryRadiusKm ?? 7,
         whatsappNumber,
         email,
+        isPkp,
         qrisMerchantName,
         qrisNmid,
         transferBankInfo,
@@ -3150,6 +3205,18 @@ async function startServer() {
             })
           : undefined;
 
+      const rawCashPaid = Math.max(0, Math.round(Number(req.body?.cashPaid || 0)));
+      const effectiveCashPaid =
+        paymentMethod === 'TUNAI'
+          ? rawCashPaid >= total
+            ? rawCashPaid
+            : total
+          : undefined;
+      const changeDue =
+        paymentMethod === 'TUNAI' && effectiveCashPaid !== undefined
+          ? Math.max(0, effectiveCashPaid - total)
+          : undefined;
+
       const posOrder: Order = {
         id: `ord-${crypto.randomUUID().slice(0, 8)}`,
         orderNumber,
@@ -3168,6 +3235,8 @@ async function startServer() {
         subtotal,
         deliveryFee: 0,
         total,
+        cashPaid: effectiveCashPaid,
+        changeDue,
         handledBy: req.user!.displayName,
         courierName: '',
         createdAt: now,
@@ -3213,6 +3282,13 @@ async function startServer() {
         }
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        'TRANSAKSI_POS',
+        orderNumber,
+        `POS ${paymentMethod} Rp ${total.toLocaleString('id-ID')} (${customerName})${changeDue ? ` · Kembali Rp ${changeDue.toLocaleString('id-ID')}` : ''}`
+      );
       saveDatabase(db);
       res.status(201).json({order: posOrder});
     }
@@ -3468,34 +3544,43 @@ async function startServer() {
           order.qris.gatewayStatus = 'EXPIRED';
         }
         if (wasPaidBeforeCancel) {
+          const isUnsettledCashCod =
+            order.deliveryMethod === 'cod' &&
+            !isNonCashPayment(order.paymentMethod) &&
+            order.paymentMethod !== 'KASBON' &&
+            !isCodOrderSettledInStore(db, order);
           order.paymentStatus = 'BELUM_BAYAR';
-          const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
-          if (
-            db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)) &&
-            !db.ledger.some(
-              (l) =>
-                l.type === 'KELUAR' &&
-                l.category === 'Pembatalan Pesanan' &&
-                hasLedgerTag(l.description, `#${order.orderNumber}`)
-            )
-          ) {
-            db.ledger.unshift({
-              id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
-              type: 'KELUAR',
-              category: 'Pembatalan Pesanan',
-              description: `${refundDesc} (${order.customerName})`,
-              amount: order.total,
-              paymentMethod: order.paymentMethod,
-              actorName: req.user!.displayName,
-              createdAt: now,
-            });
-          }
-          const activeShift = findActorOpenShift(db, req.user!.id);
-          if (activeShift) {
-            if (isNonCashPayment(order.paymentMethod)) {
-              activeShift.qrisSalesTotal = Math.max(0, activeShift.qrisSalesTotal - order.total);
-            } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
-              activeShift.expectedCash = Math.max(0, activeShift.expectedCash - order.total);
+          if (isUnsettledCashCod) {
+            order.codCollectedAt = undefined;
+          } else {
+            const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
+            if (
+              db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)) &&
+              !db.ledger.some(
+                (l) =>
+                  l.type === 'KELUAR' &&
+                  (l.category === 'Pembatalan Pesanan' || l.category === 'Pembatalan / Refund Pesanan') &&
+                  hasLedgerTag(l.description, `#${order.orderNumber}`)
+              )
+            ) {
+              db.ledger.unshift({
+                id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+                type: 'KELUAR',
+                category: 'Pembatalan / Refund Pesanan',
+                description: `${refundDesc} (${order.customerName})`,
+                amount: order.total,
+                paymentMethod: order.paymentMethod,
+                actorName: req.user!.displayName,
+                createdAt: now,
+              });
+            }
+            const activeShift = findActorOpenShift(db, req.user!.id);
+            if (activeShift) {
+              if (isNonCashPayment(order.paymentMethod)) {
+                activeShift.qrisSalesTotal = Math.max(0, activeShift.qrisSalesTotal - order.total);
+              } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+                activeShift.expectedCash = Math.max(0, activeShift.expectedCash - order.total);
+              }
             }
           }
         }
@@ -3528,33 +3613,39 @@ async function startServer() {
           order.qris.gatewayStatus = 'PAID';
           order.qris.paidAt = now;
         }
-        const alreadyLogged = db.ledger.some(
-          (l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)
-        );
-        if (!wasPaidBeforeCompletion && !alreadyLogged) {
-          db.ledger.unshift({
-            id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
-            type: 'MASUK',
-            category:
-              order.paymentMethod === 'TRANSFER'
-                ? 'Penjualan Transfer Bank'
-                : order.paymentMethod === 'EWALLET'
-                  ? 'Penjualan E-Wallet'
-                  : order.deliveryMethod === 'cod'
-                    ? 'Penjualan COD'
+        const isCashCodDelivery =
+          order.deliveryMethod === 'cod' &&
+          !isNonCashPayment(order.paymentMethod) &&
+          order.paymentMethod !== 'KASBON';
+        if (isCashCodDelivery) {
+          order.codCollectedAt = order.codCollectedAt || now;
+        } else {
+          const alreadyLogged = db.ledger.some(
+            (l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`)
+          );
+          if (!wasPaidBeforeCompletion && !alreadyLogged) {
+            db.ledger.unshift({
+              id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+              type: 'MASUK',
+              category:
+                order.paymentMethod === 'TRANSFER'
+                  ? 'Penjualan Transfer Bank'
+                  : order.paymentMethod === 'EWALLET'
+                    ? 'Penjualan E-Wallet'
                     : 'Penjualan Toko',
-            description: `Pesanan #${order.orderNumber} (${order.customerName})`,
-            amount: order.total,
-            paymentMethod: order.paymentMethod,
-            actorName: req.user!.displayName,
-            createdAt: now,
-          });
-          const activeShift = findActorOpenShift(db, req.user!.id);
-          if (activeShift) {
-            if (isNonCashPayment(order.paymentMethod)) {
-              activeShift.qrisSalesTotal += order.total;
-            } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
-              activeShift.expectedCash += order.total;
+              description: `Pesanan #${order.orderNumber} (${order.customerName})`,
+              amount: order.total,
+              paymentMethod: order.paymentMethod,
+              actorName: req.user!.displayName,
+              createdAt: now,
+            });
+            const activeShift = findActorOpenShift(db, req.user!.id);
+            if (activeShift) {
+              if (isNonCashPayment(order.paymentMethod)) {
+                activeShift.qrisSalesTotal += order.total;
+              } else if (order.paymentMethod === 'TUNAI') {
+                activeShift.expectedCash += order.total;
+              }
             }
           }
         }
@@ -3569,6 +3660,13 @@ async function startServer() {
         }
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        nextStatus === 'DIBATALKAN' ? 'BATAL_PESANAN_STAF' : 'UBAH_STATUS_PESANAN',
+        order.orderNumber,
+        `${prevStatus} -> ${nextStatus} (${order.customerName})`
+      );
       saveDatabase(db);
       res.json({order});
     }
@@ -3922,8 +4020,84 @@ async function startServer() {
         );
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        'UPDATE_LACAK_KURIR',
+        order.orderNumber,
+        `Checkpoint ${checkpoint} (${progressPercent}%)`
+      );
       saveDatabase(db);
       res.json({order});
+    }
+  );
+
+  // Kasir, Keuangan, Direktur & Pemilik: Settle Courier COD Cash into Store Drawer & Ledger
+  app.post(
+    '/api/ops/courier/settle-cod',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KEUANGAN', 'KASIR']),
+    (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const eligibleOrders = getUnsettledCodOrders(db);
+      const requestedIds = Array.isArray(req.body?.orderIds)
+        ? req.body.orderIds.map((id: unknown) => String(id || '').trim()).filter(Boolean)
+        : req.body?.orderId
+          ? [String(req.body.orderId).trim()]
+          : [];
+
+      const targets =
+        requestedIds.length > 0
+          ? eligibleOrders.filter((o) => requestedIds.includes(o.id))
+          : eligibleOrders;
+
+      if (targets.length === 0) {
+        res.status(404).json({
+          error: 'Tidak ada setoran tunai COD kurir yang menunggu diterima kasir/keuangan.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const note = String(req.body?.note || '').trim();
+      const activeShift = findActorOpenShift(db, req.user!.id);
+      let settledTotal = 0;
+
+      for (const ord of targets) {
+        ord.codSettledAt = now;
+        ord.codSettledBy = req.user!.displayName;
+        ord.updatedAt = now;
+        settledTotal += ord.total;
+
+        db.ledger.unshift({
+          id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+          type: 'MASUK',
+          category: 'Setoran Tunai COD',
+          description: `Setoran COD #${ord.orderNumber} (${ord.courierName || 'Kurir'} -> ${req.user!.displayName})${note ? ` · ${note}` : ''}`,
+          amount: ord.total,
+          paymentMethod: 'TUNAI',
+          actorName: req.user!.displayName,
+          createdAt: now,
+        });
+
+        if (activeShift) {
+          activeShift.expectedCash += ord.total;
+        }
+      }
+
+      recordAuditLog(
+        db,
+        req.user!,
+        'SETOR_TUNAI_COD',
+        targets.map((o) => o.orderNumber).join(', '),
+        `Terima setoran tunai COD ${targets.length} pesanan sebesar Rp ${settledTotal.toLocaleString('id-ID')}`
+      );
+      saveDatabase(db);
+      res.json({
+        settledCount: targets.length,
+        settledTotal,
+        orders: targets,
+      });
     }
   );
 
@@ -4022,9 +4196,17 @@ async function startServer() {
         });
       }
 
-      recordAuditLog(db, req.user!, 'TAMBAH_PRODUK', newProduct.name, `${variantLabel} Rp ${price}`);
+      const createdVariant = newProduct.variants[0];
+      const marginWarning = getNegativeMarginWarning(newProduct, createdVariant);
+      recordAuditLog(
+        db,
+        req.user!,
+        'TAMBAH_PRODUK',
+        newProduct.name,
+        `${variantLabel} Rp ${price}${marginWarning ? ' [PERINGATAN MARGIN NEGATIF]' : ''}`
+      );
       saveDatabase(db);
-      res.status(201).json({product: newProduct});
+      res.status(201).json({product: newProduct, marginWarning});
     }
   );
 
@@ -4126,9 +4308,17 @@ async function startServer() {
       });
       product.unitSummary = product.variants.map((v) => v.label).join(' · ');
       syncProductAvailability(product);
-      recordAuditLog(db, req.user!, 'TAMBAH_VARIAN', product.name, `${label} Rp ${price}`);
+      const createdVar = product.variants[product.variants.length - 1];
+      const marginWarning = getNegativeMarginWarning(product, createdVar);
+      recordAuditLog(
+        db,
+        req.user!,
+        'TAMBAH_VARIAN',
+        product.name,
+        `${label} Rp ${price}${marginWarning ? ' [PERINGATAN MARGIN NEGATIF]' : ''}`
+      );
       saveDatabase(db);
-      res.status(201).json({product});
+      res.status(201).json({product, marginWarning});
     }
   );
 
@@ -4145,6 +4335,9 @@ async function startServer() {
         res.status(404).json({error: 'Produk atau varian tidak ditemukan.'});
         return;
       }
+
+      const prevPrice = variant.price;
+      const prevCost = variant.costPrice ?? 0;
 
       if (req.body?.label && String(req.body.label).trim()) {
         variant.label = String(req.body.label).trim();
@@ -4179,8 +4372,16 @@ async function startServer() {
       }
 
       syncProductAvailability(product);
+      const marginWarning = getNegativeMarginWarning(product, variant);
+      recordAuditLog(
+        db,
+        req.user!,
+        'UBAH_HARGA',
+        `${product.name} (${variant.label})`,
+        `Jual Rp ${prevPrice.toLocaleString('id-ID')}->Rp ${variant.price.toLocaleString('id-ID')}, Modal Rp ${prevCost.toLocaleString('id-ID')}->Rp ${(variant.costPrice ?? 0).toLocaleString('id-ID')}${marginWarning ? ' [MARGIN NEGATIF/IMPAS]' : ''}`
+      );
       saveDatabase(db);
-      res.json({product});
+      res.json({product, marginWarning});
     }
   );
 
@@ -4348,6 +4549,13 @@ async function startServer() {
         });
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        `STOK_${type}`,
+        `${product.name} (${variant.label})`,
+        `${delta >= 0 ? '+' : ''}${delta}${isWeighedStock ? ' kg' : ' pcs'} · ${movement.note}`
+      );
       saveDatabase(db);
       res.status(201).json({product, movement});
     }
@@ -4543,6 +4751,13 @@ async function startServer() {
       for (let i = preparedDeliveries.length - 1; i >= 0; i -= 1) {
         db.supplierDeliveries.unshift(preparedDeliveries[i]);
       }
+      recordAuditLog(
+        db,
+        req.user!,
+        'KIRIM_SUPLAI',
+        batchCode || preparedDeliveries[0].productName,
+        `${preparedDeliveries.length} item kiriman dari ${req.user!.displayName}`
+      );
       saveDatabase(db);
       res.status(201).json({
         delivery: preparedDeliveries[0],
@@ -4608,6 +4823,13 @@ async function startServer() {
         delivery.invoicePhoto = req.body.invoicePhoto.trim();
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        'UBAH_SUPLAI',
+        delivery.productName,
+        `Update kiriman x${delivery.quantity} (${delivery.paymentStatus})`
+      );
       saveDatabase(db);
       res.json({delivery});
     }
@@ -4636,6 +4858,13 @@ async function startServer() {
         return;
       }
       db.supplierDeliveries.splice(idx, 1);
+      recordAuditLog(
+        db,
+        req.user!,
+        'BATAL_SUPLAI',
+        delivery.productName,
+        `Batalkan kiriman ${delivery.supplierName} x${delivery.quantity}`
+      );
       saveDatabase(db);
       res.json({deletedId: delivery.id});
     }
@@ -4704,6 +4933,13 @@ async function startServer() {
         });
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        'TERIMA_SUPLAI',
+        `${product.name} (${variant.label})`,
+        `Terima x${delivery.quantity} dari ${delivery.supplierName}`
+      );
       saveDatabase(db);
       res.json({delivery, product});
     }
@@ -4905,6 +5141,13 @@ async function startServer() {
       } as const;
 
       db.ledger.unshift({...entry});
+      recordAuditLog(
+        db,
+        req.user!,
+        'CATAT_KAS',
+        category,
+        `${type} Rp ${amount.toLocaleString('id-ID')} (${paymentMethod}): ${description}`
+      );
       saveDatabase(db);
       res.status(201).json({entry});
     }
@@ -5031,6 +5274,13 @@ async function startServer() {
         }
       }
 
+      recordAuditLog(
+        db,
+        req.user!,
+        'BAYAR_KASBON',
+        record.customerName,
+        `Cicilan Rp ${paymentAmount.toLocaleString('id-ID')} via ${paymentMethod}`
+      );
       saveDatabase(db);
       res.json({kasbon: record});
     }

@@ -183,7 +183,7 @@ export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
   galleryBadge: 'Kelengkapan Rak & Etalase Toko',
   galleryTitle: 'Foto Suasana & Kelengkapan Stok Toko',
   footerServiceNote: 'Melayani warga Gunung Batin Udik, Lampung Tengah.',
-  footerPaymentNote: 'Pembayaran Tunai, COD, QRIS Dinamis, Transfer Bank & E-Wallet',
+  footerPaymentNote: 'Pembayaran Tunai, COD, QRIS (Simulasi Uji), Transfer Bank & E-Wallet',
   addressPlaceholder: 'Contoh: Gang Makam RT 02, rumah pagar hijau',
 };
 
@@ -212,12 +212,13 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroImage: DEFAULT_STORE_HERO_IMAGE,
   galleryImages: DEFAULT_STORE_GALLERY,
   whatsappNumber: '6285769535733',
-  email: 'pratamathomas929@gmail.com',
+  email: 'kontak@tokodimasjaya.id',
   qrisMerchantName: 'TOKO DIMAS JAYA',
   qrisNmid: 'ID1020260000188',
   transferBankInfo:
     'Transfer Bank BRI / BCA / Mandiri a.n. Toko Dimas Jaya — kirim bukti transfer ke WA 085769535733',
   ewalletInfo: 'DANA / GoPay / ShopeePay / OVO a.n. Toko Dimas Jaya — 085769535733',
+  isPkp: false,
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',
@@ -1535,40 +1536,40 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
 ];
 
 export const ROLE_HIERARCHY_LEVEL: Record<DivisionRole, string> = {
-  PEMILIK: 'Pimpinan Tertinggi (Level 1)',
-  DIREKTUR: 'Manajemen Operasional (Level 2)',
-  KEUANGAN: 'Staf Keuangan (Level 3)',
-  KASIR: 'Staf Kasir (Level 3)',
-  GUDANG: 'Staf Gudang (Level 3)',
-  KURIR: 'Staf Kurir (Level 3)',
-  PEMASOK: 'Mitra Pemasok Eksternal',
+  PEMILIK: 'Pemilik Utama',
+  DIREKTUR: 'Pengelola Harian',
+  KEUANGAN: 'Bagian Keuangan',
+  KASIR: 'Bagian Kasir',
+  GUDANG: 'Bagian Gudang',
+  KURIR: 'Kurir Antar',
+  PEMASOK: 'Pemasok Barang',
 };
 
 export const ROLE_LABELS: Record<DivisionRole, string> = {
-  PEMILIK: 'Pemilik Toko',
-  DIREKTUR: 'Direktur Operasional',
-  KASIR: 'Divisi Kasir',
-  GUDANG: 'Divisi Gudang & Stok',
-  PEMASOK: 'Mitra Pemasok / Supplier',
-  KURIR: 'Divisi Kurir Antar',
-  KEUANGAN: 'Divisi Keuangan & Kasbon',
+  PEMILIK: 'Pemilik Warung',
+  DIREKTUR: 'Pengelola Harian',
+  KASIR: 'Kasir Toko',
+  GUDANG: 'Gudang & Stok',
+  PEMASOK: 'Pemasok Barang',
+  KURIR: 'Kurir Antar',
+  KEUANGAN: 'Keuangan & Kasbon',
 };
 
 export const ROLE_SCOPE_DESCRIPTIONS: Record<DivisionRole, string> = {
   PEMILIK:
-    'Wewenang tertinggi atas omzet, laba produk, manajemen Direktur & seluruh staf, konfigurasi QRIS/WA, serta log audit toko.',
+    'Akses penuh untuk melihat omzet, laba produk, mengatur pengelola & staf, pengaturan QRIS/WA, serta catatan audit toko.',
   DIREKTUR:
-    'Mengawasi operasional harian seluruh divisi di bawah Pemilik (Kasir, Gudang, Pemasok, Kurir, Keuangan), menyetujui komplain/retur, dan mengelola akun staf divisi.',
+    'Membantu pemilik mengawasi operasional harian (Kasir, Gudang, Pemasok, Kurir, Keuangan), menyetujui retur/komplain, dan mengelola akun staf.',
   KASIR:
-    'Fokus transaksi meja kasir (POS), scan SKU/kategori, buka/tutup shift laci tunai, verifikasi QRIS pesanan masuk, dan pencatatan cicilan kasbon pelanggan.',
+    'Melayani transaksi meja kasir (POS), buka/tutup shift laci tunai, verifikasi pembayaran masuk, setoran COD, dan cicilan kasbon pelanggan.',
   GUDANG:
-    'Mengelola stok fisik, edit produk & kedaluwarsa, opname, cetak label harga rak, penyiapan pesanan online, penerimaan suplai pemasok, serta stok barang retur.',
+    'Mengelola stok fisik, edit harga & kedaluwarsa, opname, label harga rak, penyiapan pesanan online, penerimaan barang pemasok, dan barang retur.',
   PEMASOK:
-    'Melihat kebutuhan stok menipis dan mengirim catatan suplai serta memantau status pembayaran tagihan suplainya tanpa akses data pelanggan/kas.',
+    'Melihat daftar barang menipis, mengirim catatan suplai ke toko, dan memantau status pembayaran tagihan suplainya.',
   KURIR:
-    'Khusus antrean antar COD, berbagi lokasi langsung kurir di peta, kirim notifikasi WhatsApp otomatis ke pembeli, dan konfirmasi terima tunai.',
+    'Mengantar pesanan COD, memperbarui posisi & bukti antar barang, kirim notifikasi WA ke pembeli, serta mencatat setoran uang COD ke kasir.',
   KEUANGAN:
-    'Mengelola buku kas harian, filter & ekspor laporan keuangan, pelunasan kasbon pelanggan, serta pembayaran tagihan hutang pemasok.',
+    'Mengelola buku kas masuk/keluar, menerima setoran tunai COD kurir, memantau cicilan kasbon warga, dan pelunasan tagihan pemasok.',
 };
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
@@ -1762,6 +1763,83 @@ export function formatShortDate(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+export interface StoreOpenStatus {
+  isOpen: boolean;
+  statusLabel: string;
+  hoursLabel: string;
+  daysLabel: string;
+  currentWibTime: string;
+}
+
+export function parseStoreOpenStatus(hours?: string, daysOpen?: string): StoreOpenStatus {
+  const hoursLabel = (hours || '06.30 – 21.00 WIB').trim();
+  const daysLabel = (daysOpen || 'Buka Setiap Hari (Senin – Minggu)').trim();
+  const nowUtcMs = Date.now();
+  const wibDate = new Date(nowUtcMs + 7 * 60 * 60 * 1000);
+  const wibHour = wibDate.getUTCHours();
+  const wibMin = wibDate.getUTCMinutes();
+  const wibDay = wibDate.getUTCDay(); // 0=Min .. 6=Sab
+  const currentMins = wibHour * 60 + wibMin;
+  const currentWibTime = `${String(wibHour).padStart(2, '0')}.${String(wibMin).padStart(2, '0')} WIB`;
+
+  if (/tutup sementara|libur/i.test(hoursLabel) || /tutup sementara|libur/i.test(daysLabel)) {
+    return {isOpen: false, statusLabel: 'Sedang Tutup', hoursLabel, daysLabel, currentWibTime};
+  }
+
+  let dayAllowed = true;
+  if (/senin\s*[-–]\s*sabtu/i.test(daysLabel) && wibDay === 0) {
+    dayAllowed = false;
+  } else if (/senin\s*[-–]\s*jumat/i.test(daysLabel) && (wibDay === 0 || wibDay === 6)) {
+    dayAllowed = false;
+  }
+
+  const timeMatch = hoursLabel.match(/(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})/);
+  if (!timeMatch) {
+    return {
+      isOpen: dayAllowed,
+      statusLabel: dayAllowed ? 'Buka Sekarang' : 'Sedang Tutup',
+      hoursLabel,
+      daysLabel,
+      currentWibTime,
+    };
+  }
+
+  const openMins = Number(timeMatch[1]) * 60 + Number(timeMatch[2]);
+  const closeMins = Number(timeMatch[3]) * 60 + Number(timeMatch[4]);
+  const withinHours =
+    closeMins >= openMins
+      ? currentMins >= openMins && currentMins <= closeMins
+      : currentMins >= openMins || currentMins <= closeMins;
+
+  const isOpen = dayAllowed && withinHours;
+  return {
+    isOpen,
+    statusLabel: isOpen ? 'Buka Sekarang' : 'Sedang Tutup',
+    hoursLabel,
+    daysLabel,
+    currentWibTime,
+  };
+}
+
+export function buildOrderVerificationCode(order: {
+  orderNumber: string;
+  createdAt?: string;
+  total: number;
+}): string {
+  const seed = `${order.orderNumber}|${order.createdAt || ''}|${Math.round(order.total)}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const code = (hash >>> 0).toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
+  return `VER-${order.orderNumber}-${code}`;
+}
+
+export function formatReceiptTaxLabel(isPkp?: boolean): string {
+  return isPkp ? 'PKP · Harga Termasuk PPN' : 'Non-PKP · Tidak Memungut PPN';
 }
 
 export function getVariantStockGrams(variant: {stock: number; stockGrams?: number}): number {

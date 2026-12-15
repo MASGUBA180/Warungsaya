@@ -363,8 +363,11 @@ export function loadDatabase(): TokoDatabase {
     ) {
       parsed.settings.whatsappNumber = '6285769535733';
     }
-    if (!parsed.settings.email) {
-      parsed.settings.email = 'pratamathomas929@gmail.com';
+    if (!parsed.settings.email || parsed.settings.email === 'pratamathomas929@gmail.com') {
+      parsed.settings.email = 'kontak@tokodimasjaya.id';
+    }
+    if (typeof parsed.settings.isPkp !== 'boolean') {
+      parsed.settings.isPkp = false;
     }
     if (!Array.isArray(parsed.settings.galleryImages) && DEFAULT_STORE_SETTINGS.galleryImages) {
       parsed.settings.galleryImages = DEFAULT_STORE_SETTINGS.galleryImages.map((g) => ({...g}));
@@ -396,6 +399,14 @@ export function loadDatabase(): TokoDatabase {
         'Gratis antar sekitar Gang Makam & Gunung Batin Udik (min. belanja Rp 50.000)'
     ) {
       parsed.settings.deliveryArea = DEFAULT_STORE_SETTINGS.deliveryArea;
+      needsSettingsBackfill = true;
+    }
+    if (
+      parsed.settings.storefrontContent?.footerPaymentNote ===
+      'Pembayaran Tunai, COD, QRIS Dinamis, Transfer Bank & E-Wallet'
+    ) {
+      parsed.settings.storefrontContent.footerPaymentNote =
+        'Pembayaran Tunai, COD, QRIS (Simulasi Uji), Transfer Bank & E-Wallet';
       needsSettingsBackfill = true;
     }
     parsed.settings.storefrontContent = resolveStorefrontContent(parsed.settings.storefrontContent);

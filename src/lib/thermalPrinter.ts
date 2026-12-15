@@ -1,3 +1,4 @@
+import {buildOrderVerificationCode, formatReceiptTaxLabel} from './storeData';
 import type {Order, StoreSettings} from '../types/store';
 
 export type ThermalPaperWidth = '58mm' | '80mm';
@@ -129,6 +130,27 @@ async function discoverWritableCharacteristic(
   );
 }
 
+export function formatThermalPrinterError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('user cancelled') || lower.includes('canceled') || lower.includes('notfounderror')) {
+    return 'Pemilihan printer Bluetooth dibatalkan atau perangkat belum dipasangkan.';
+  }
+  if (lower.includes('securityerror')) {
+    return 'Akses Bluetooth diblokir browser. Pastikan halaman dibuka lewat HTTPS atau localhost.';
+  }
+  if (lower.includes('notsupportederror') || lower.includes('bluetooth')) {
+    return 'Perangkat atau browser ini belum mendukung koneksi Bluetooth Web (gunakan Chrome/Edge).';
+  }
+  if (lower.includes('networkerror') || lower.includes('gatt') || lower.includes('disconnected')) {
+    return 'Koneksi Bluetooth ke printer terputus. Pastikan printer menyala, baterai cukup, dan dekat perangkat.';
+  }
+  if (lower.includes('timeout')) {
+    return 'Waktu koneksi ke printer thermal habis. Nyalakan ulang printer lalu coba hubungkan kembali.';
+  }
+  return raw || 'Terjadi kendala saat menghubungkan atau mencetak ke printer thermal Bluetooth.';
+}
+
 export async function connectThermalPrinter(): Promise<ThermalPrinterStatus> {
   if (!isWebBluetoothSupported()) {
     throw new Error(
@@ -136,31 +158,35 @@ export async function connectThermalPrinter(): Promise<ThermalPrinterStatus> {
     );
   }
 
-  const nav = navigator as Navigator & WebBluetoothNavigator;
-  const device = await nav.bluetooth!.requestDevice({
-    acceptAllDevices: true,
-    optionalServices: COMMON_THERMAL_SERVICE_UUIDS,
-  });
+  try {
+    const nav = navigator as Navigator & WebBluetoothNavigator;
+    const device = await nav.bluetooth!.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: COMMON_THERMAL_SERVICE_UUIDS,
+    });
 
-  if (!device.gatt) {
-    throw new Error('Perangkat Bluetooth tidak menyediakan layanan GATT BLE.');
-  }
-
-  const server = await device.gatt.connect();
-  const characteristic = await discoverWritableCharacteristic(server);
-
-  activeDevice = device;
-  activeCharacteristic = characteristic;
-  device.addEventListener('gattserverdisconnected', () => {
-    if (activeDevice === device) {
-      activeCharacteristic = null;
-      notifyListeners();
+    if (!device.gatt) {
+      throw new Error('Perangkat Bluetooth tidak menyediakan layanan GATT BLE.');
     }
-  });
 
-  const status = getThermalPrinterStatus();
-  notifyListeners();
-  return status;
+    const server = await device.gatt.connect();
+    const characteristic = await discoverWritableCharacteristic(server);
+
+    activeDevice = device;
+    activeCharacteristic = characteristic;
+    device.addEventListener('gattserverdisconnected', () => {
+      if (activeDevice === device) {
+        activeCharacteristic = null;
+        notifyListeners();
+      }
+    });
+
+    const status = getThermalPrinterStatus();
+    notifyListeners();
+    return status;
+  } catch (err) {
+    throw new Error(formatThermalPrinterError(err));
+  }
 }
 
 export function disconnectThermalPrinter(): void {
@@ -342,17 +368,21 @@ export function buildEscPosReceiptBytes(
   pushLine(padLine('TOTAL', formatRp(order.total), cols));
   pushCmd(0x1b, 0x45, 0x00); // Bold OFF
 
-  pushLine(padLine('Pembayaran', order.paymentMethod, cols));
+  const paymentLabel =
+    order.paymentMethod === 'QRIS' ? 'QRIS (Simulasi)' : order.paymentMethod;
+  pushLine(padLine('Pembayaran', paymentLabel, cols));
+  const resolvedCashPaid = cashDetails?.cashPaid ?? order.cashPaid;
+  const resolvedChangeDue = cashDetails?.changeDue ?? order.changeDue;
   if (
     order.paymentMethod === 'TUNAI' &&
-    cashDetails?.cashPaid !== undefined &&
-    cashDetails.cashPaid > 0
+    resolvedCashPaid !== undefined &&
+    resolvedCashPaid > 0
   ) {
-    pushLine(padLine('Tunai Diterima', formatRp(cashDetails.cashPaid), cols));
+    pushLine(padLine('Tunai Diterima', formatRp(resolvedCashPaid), cols));
     pushLine(
       padLine(
         'Kembalian',
-        formatRp(Math.max(0, cashDetails.changeDue ?? cashDetails.cashPaid - order.total)),
+        formatRp(Math.max(0, resolvedChangeDue ?? resolvedCashPaid - order.total)),
         cols
       )
     );
@@ -362,14 +392,19 @@ export function buildEscPosReceiptBytes(
     pushLine(
       padLine(
         'Status QRIS',
-        order.paymentStatus === 'LUNAS' ? 'LUNAS' : 'MENUNGGU',
+        order.paymentStatus === 'LUNAS' ? 'LUNAS (Simulasi)' : 'MENUNGGU',
         cols
       )
     );
   }
 
+  const verificationCode = buildOrderVerificationCode(order);
+  const taxLabel = formatReceiptTaxLabel(settings.isPkp);
+
   pushLine(divider);
   pushCmd(0x1b, 0x61, 0x01); // Center
+  pushLine(sanitizeAscii(taxLabel));
+  pushLine(sanitizeAscii(`Verifikasi: ${verificationCode}`));
   pushLine('Terima kasih telah berbelanja');
   pushLine('Barang yang sudah dibeli dicek');
   pushLine('kembali di kasir.');
@@ -411,12 +446,16 @@ export async function printOrderThermalReceipt(
   paperWidth: ThermalPaperWidth = '58mm',
   cashDetails?: {cashPaid?: number; changeDue?: number}
 ): Promise<void> {
-  if (!activeDevice?.gatt?.connected || !activeCharacteristic) {
-    await connectThermalPrinter();
+  try {
+    if (!activeDevice?.gatt?.connected || !activeCharacteristic) {
+      await connectThermalPrinter();
+    }
+    if (!activeCharacteristic) {
+      throw new Error('Printer thermal belum terhubung.');
+    }
+    const bytes = buildEscPosReceiptBytes(order, settings, paperWidth, cashDetails);
+    await writeBleBytesInChunks(activeCharacteristic, bytes);
+  } catch (err) {
+    throw new Error(formatThermalPrinterError(err));
   }
-  if (!activeCharacteristic) {
-    throw new Error('Printer thermal belum terhubung.');
-  }
-  const bytes = buildEscPosReceiptBytes(order, settings, paperWidth, cashDetails);
-  await writeBleBytesInChunks(activeCharacteristic, bytes);
 }

@@ -22,10 +22,12 @@ import {
 } from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
 import {
+  buildOrderVerificationCode,
   COMPLAINT_CATEGORY_LABELS,
   COMPLAINT_RESOLUTION_LABELS,
   COMPLAINT_STATUS_LABELS,
   DELIVERY_CHECKPOINT_LABELS,
+  formatReceiptTaxLabel,
   formatRupiah,
   formatShortDate,
   ORDER_STATUS_LABELS,
@@ -110,7 +112,7 @@ const DELIVERY_METHOD_LABELS: Record<TrackedOrder['deliveryMethod'], string> = {
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   COD: 'Bayar di Tempat (COD)',
   TUNAI: 'Tunai di Toko',
-  QRIS: 'QRIS Dinamis Otomatis',
+  QRIS: 'QRIS (Simulasi Uji)',
   TRANSFER: 'Transfer Bank',
   EWALLET: 'E-Wallet',
   KASBON: 'Kasbon Pelanggan',
@@ -549,6 +551,21 @@ export function OrderTrackModal({
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-price">
                       Terakhir diperbarui: {formatShortDate(result.updatedAt)}
                     </p>
+                    {result.deliveryMethod === 'cod' &&
+                      (result.status === 'MENUNGGU' ||
+                        result.status === 'DISIAPKAN' ||
+                        result.status === 'DIANTAR') && (
+                        <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-[#14532D] dark:text-emerald-300 tabular-price">
+                          <Truck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            {result.tracking?.etaMinutes && result.tracking.etaMinutes > 0
+                              ? `Estimasi tiba ±${result.tracking.etaMinutes} menit`
+                              : result.status === 'DIANTAR'
+                                ? 'Estimasi tiba 15–30 menit (kurir dalam perjalanan)'
+                                : 'Estimasi antar 20–45 menit setelah pesanan selesai disiapkan'}
+                          </span>
+                        </p>
+                      )}
                   </div>
 
                   <button
@@ -861,6 +878,12 @@ export function OrderTrackModal({
                   <span>Total Bayar</span>
                   <span className="tabular-price">{formatRupiah(result.total)}</span>
                 </div>
+                <div className="px-4 sm:px-5 py-2.5 bg-white dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span>{formatReceiptTaxLabel(settings?.isPkp)}</span>
+                  <span className="font-mono">
+                    Verifikasi: {buildOrderVerificationCode(result)}
+                  </span>
+                </div>
               </div>
 
               {/* Complaints / Returns status + inline submission */}
@@ -1019,37 +1042,42 @@ export function OrderTrackModal({
                   </button>
 
                   {result.status === 'MENUNGGU' &&
-                    result.paymentStatus !== 'LUNAS' &&
-                    (confirmCancel ? (
-                      <span className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1 text-xs">
-                        <span className="text-red-800 dark:text-red-300 font-medium">
-                          Batalkan pesanan?
+                    result.paymentStatus !== 'LUNAS' ? (
+                      confirmCancel ? (
+                        <span className="inline-flex items-center gap-1.5 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1 text-xs">
+                          <span className="text-red-800 dark:text-red-300 font-medium">
+                            Batalkan pesanan?
+                          </span>
+                          <button
+                            type="button"
+                            disabled={cancelling}
+                            onClick={handleCancelOrder}
+                            className="font-bold text-red-700 dark:text-red-300 underline cursor-pointer"
+                          >
+                            {cancelling ? '...' : 'Ya, Batal'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancel(false)}
+                            className="text-zinc-600 dark:text-zinc-400 cursor-pointer"
+                          >
+                            Tidak
+                          </button>
                         </span>
+                      ) : (
                         <button
                           type="button"
-                          disabled={cancelling}
-                          onClick={handleCancelOrder}
-                          className="font-bold text-red-700 dark:text-red-300 underline cursor-pointer"
+                          onClick={() => setConfirmCancel(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-800 bg-white dark:bg-zinc-900 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
                         >
-                          {cancelling ? '...' : 'Ya, Batal'}
+                          Batalkan Pesanan
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmCancel(false)}
-                          className="text-zinc-600 dark:text-zinc-400 cursor-pointer"
-                        >
-                          Tidak
-                        </button>
+                      )
+                    ) : result.status === 'MENUNGGU' && result.paymentStatus === 'LUNAS' ? (
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Pesanan lunas tidak dapat dibatalkan mandiri — gunakan Komplain / Retur atau hubungi WhatsApp toko.
                       </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmCancel(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-800 bg-white dark:bg-zinc-900 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer whitespace-nowrap"
-                      >
-                        Batalkan Pesanan
-                      </button>
-                    ))}
+                    ) : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

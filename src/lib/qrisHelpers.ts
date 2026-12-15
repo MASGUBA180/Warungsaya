@@ -89,6 +89,7 @@ export function buildOrderQrisInfo(params: {
     expiresAt,
     paidAt: params.gatewayStatus === 'PAID' ? now.toISOString() : undefined,
     gatewayStatus: params.gatewayStatus || 'PENDING',
+    isSimulation: true,
   };
 }
 
@@ -158,7 +159,7 @@ export function buildCartWhatsappMessage(params: {
       : params.addressNote?.trim() || 'Sekitar Gang Makam, Gunung Batin Udik';
   const paymentLabel =
     params.paymentChoice === 'QRIS'
-      ? 'QRIS Dinamis'
+      ? 'QRIS (Simulasi Uji)'
       : params.paymentChoice === 'TRANSFER'
         ? 'Transfer Bank'
         : params.paymentChoice === 'EWALLET'
@@ -235,8 +236,8 @@ export function buildOrderConfirmationWhatsappMessage(params: {
   const paymentLabel =
     params.paymentMethod === 'QRIS'
       ? params.paymentStatus === 'LUNAS'
-        ? 'QRIS (Lunas)'
-        : 'QRIS Dinamis'
+        ? 'QRIS (Lunas - Simulasi)'
+        : 'QRIS (Simulasi Uji)'
       : params.paymentMethod === 'TRANSFER'
         ? params.paymentStatus === 'LUNAS'
           ? 'Transfer Bank (Lunas)'

@@ -66,6 +66,7 @@ export interface QrisPaymentInfo {
   expiresAt: string;
   paidAt?: string;
   gatewayStatus: 'PENDING' | 'PAID' | 'EXPIRED';
+  isSimulation?: boolean;
 }
 
 export type WhatsappProvider = 'META_CLOUD' | 'FONNTE' | 'WEBHOOK';
@@ -220,6 +221,7 @@ export interface StoreSettings {
   qrisNmid?: string;
   transferBankInfo?: string;
   ewalletInfo?: string;
+  isPkp?: boolean;
   promoBanner?: PromotionalBannerConfig;
   storefrontContent?: StorefrontContentConfig;
 }
@@ -259,6 +261,11 @@ export interface Order {
   subtotal: number;
   deliveryFee: number;
   total: number;
+  cashPaid?: number;
+  changeDue?: number;
+  codCollectedAt?: string;
+  codSettledAt?: string;
+  codSettledBy?: string;
   handledBy: string;
   courierName: string;
   assignedCourierId?: string;

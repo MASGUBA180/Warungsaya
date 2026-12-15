@@ -15,12 +15,16 @@ import {
   RotateCcw,
   Scale,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import {FormEvent, type KeyboardEvent, useEffect, useRef, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
+import {renderQrDataUrl} from '../../lib/qris';
 import {
+  buildOrderVerificationCode,
   DEFAULT_STORE_SETTINGS,
+  formatReceiptTaxLabel,
   formatRupiah,
   formatShortDate,
   getVariantStockGrams,
@@ -102,9 +106,12 @@ interface CashierPosTabProps {
   settings?: StoreSettings | null;
   overview?: {
     todayCashSales?: number;
+    todayPendingCodCash?: number;
     todayQrisSales?: number;
     todayKasbonSales?: number;
     todayEstimatedProfit?: number;
+    unsettledCodCount?: number;
+    unsettledCodAmount?: number;
   } | null;
   whatsappAutoEnabled?: boolean;
   currentUserId?: string;
@@ -235,6 +242,10 @@ export function CashierPosTab({
   const [lastPosOrder, setLastPosOrder] = useState<
     (Order & {cashPaid?: number; changeDue?: number}) | null
   >(null);
+  const [receiptModalOrder, setReceiptModalOrder] = useState<
+    (Order & {cashPaid?: number; changeDue?: number}) | null
+  >(null);
+  const [receiptQrDataUrl, setReceiptQrDataUrl] = useState<string>('');
   const [orderActionError, setOrderActionError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -284,6 +295,30 @@ export function CashierPosTab({
       // ignore storage errors
     }
   }, [heldTickets]);
+
+  useEffect(() => {
+    if (!receiptModalOrder) {
+      setReceiptQrDataUrl('');
+      return;
+    }
+    let active = true;
+    const verificationCode = buildOrderVerificationCode(receiptModalOrder);
+    renderQrDataUrl(verificationCode)
+      .then((url) => {
+        if (active) setReceiptQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setReceiptQrDataUrl('');
+      });
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setReceiptModalOrder(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [receiptModalOrder]);
 
   // Shift open / close controls
   const [showShiftModal, setShowShiftModal] = useState<'open' | 'close' | null>(null);
@@ -578,6 +613,12 @@ export function CashierPosTab({
     setPosError('');
     setPosSuccess('');
     setSubmitting(true);
+    const paidCashPayload =
+      paymentMethod === 'TUNAI'
+        ? cashReceived !== '' && parsedCashReceived >= basketTotal
+          ? parsedCashReceived
+          : basketTotal
+        : undefined;
     try {
       const res = await apiFetch<{order?: Order; error?: string}>('/api/ops/pos', {
         method: 'POST',
@@ -589,6 +630,7 @@ export function CashierPosTab({
           customerName: customerName.trim() || 'Pembeli Toko',
           phone: phone.trim() || '-',
           paymentMethod,
+          cashPaid: paidCashPayload,
           kasbonDueDate: paymentMethod === 'KASBON' && kasbonDueDate ? kasbonDueDate : undefined,
           discountAmount: parsedDiscount,
           notes: notes.trim(),
@@ -622,15 +664,20 @@ export function CashierPosTab({
 
       const paidCash =
         paymentMethod === 'TUNAI'
-          ? cashReceived !== '' && parsedCashReceived >= basketTotal
-            ? parsedCashReceived
-            : res.data.order.total
+          ? res.data.order.cashPaid ??
+            (cashReceived !== '' && parsedCashReceived >= basketTotal
+              ? parsedCashReceived
+              : res.data.order.total)
           : undefined;
-      setLastPosOrder({
+      const enrichedOrder = {
         ...res.data.order,
         cashPaid: paidCash,
-        changeDue: paidCash !== undefined ? Math.max(0, paidCash - res.data.order.total) : undefined,
-      });
+        changeDue:
+          res.data.order.changeDue ??
+          (paidCash !== undefined ? Math.max(0, paidCash - res.data.order.total) : undefined),
+      };
+      setLastPosOrder(enrichedOrder);
+      setReceiptModalOrder(enrichedOrder);
       setPosSuccess(
         `Transaksi #${res.data.order.orderNumber} (${formatRupiah(res.data.order.total)}) tercatat.`
       );
@@ -1203,8 +1250,13 @@ export function CashierPosTab({
                 {formatRupiah(openShift ? openShift.expectedCash : closingCashSales)}
               </p>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price">
-                Omzet tunai hari ini: {formatRupiah(closingCashSales)}
+                Tunai tercatat masuk hari ini: {formatRupiah(closingCashSales)}
               </p>
+              {(overview?.todayPendingCodCash ?? 0) > 0 && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 tabular-price mt-0.5">
+                  + {formatRupiah(overview?.todayPendingCodCash || 0)} COD di kurir (belum disetor)
+                </p>
+              )}
             </div>
             <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950">
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Masuk QRIS / Non-Tunai</p>
@@ -1494,7 +1546,7 @@ export function CashierPosTab({
                   Tidak ada produk yang cocok dengan filter kasir saat ini.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[460px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:max-h-[540px] lg:overflow-y-auto pr-1">
                   {filteredProducts.map((product) => {
                     const primaryVar = product.variants[0];
                     const pricePerKg = product.pricePerKg ?? primaryVar?.price ?? 0;
@@ -1829,7 +1881,7 @@ export function CashierPosTab({
                       className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                     >
                       <option value="TUNAI">Tunai Laci</option>
-                      <option value="QRIS">QRIS Dinamis</option>
+                      <option value="QRIS">QRIS (Simulasi Uji)</option>
                       <option value="TRANSFER">Transfer Bank</option>
                       <option value="EWALLET">E-Wallet (DANA/OVO/GoPay)</option>
                       <option value="KASBON">Bon / Kasbon</option>
@@ -2016,6 +2068,24 @@ export function CashierPosTab({
           </div>
 
           <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+            {!openShift && (
+              <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-200">
+                <span>
+                  Shift laci kasir belum dibuka. Buka shift agar uang modal &amp; kembalian tercatat otomatis.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShiftModal('open');
+                    setShiftCashInput('150000');
+                    setShiftError('');
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Buka Shift Kasir Sekarang
+                </button>
+              </div>
+            )}
             {posError && (
               <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
                 {posError}
@@ -2063,157 +2133,47 @@ export function CashierPosTab({
         </form>
       </div>
 
-      {/* Last POS Receipt + QRIS Card + Thermal Print & WA Receipt */}
+      {/* Compact Last POS Quick-Action Strip */}
       {lastPosOrder && (
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl p-5 space-y-4 print:w-[72mm] print:mx-auto print:border-0 print:p-2 print:shadow-none print:bg-white print:text-black">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-mono font-bold text-[#14532D] dark:text-emerald-400 print:text-black">
-                {(settings?.name || 'Toko Dimas Jaya').toUpperCase()} · #{lastPosOrder.orderNumber}
-              </p>
-              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 print:text-black">
-                {lastPosOrder.customerName} · {lastPosOrder.paymentMethod} ·{' '}
-                <span className="tabular-price">{formatRupiah(lastPosOrder.total)}</span>
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 print:hidden">
-              {whatsappAutoEnabled && (
-                <button
-                  type="button"
-                  disabled={sendingWaId === lastPosOrder.id}
-                  onClick={() => handleSendOfficialWhatsappReceipt(lastPosOrder)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {sendingWaId === lastPosOrder.id ? 'Mengirim WA...' : 'Kirim WA Otomatis'}
-                  </span>
-                </button>
-              )}
-              <a
-                href={buildPosWhatsappReceiptLink(lastPosOrder, settings?.name || 'Toko Dimas Jaya')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
-              >
-                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{whatsappAutoEnabled ? 'Link WA Manual' : 'Kirim Struk WA'}</span>
-              </a>
-              <button
-                type="button"
-                disabled={printingThermalId === lastPosOrder.id}
-                onClick={() => handlePrintThermal(lastPosOrder)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-              >
-                <Bluetooth className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {printingThermalId === lastPosOrder.id
-                    ? 'Mencetak...'
-                    : `Cetak Thermal ${paperWidth}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Cetak Browser</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLastPosOrder(null)}
-                className="px-2.5 py-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div>
+            <p className="text-xs font-mono font-bold text-[#14532D] dark:text-emerald-400">
+              Struk Terakhir · #{lastPosOrder.orderNumber}
+            </p>
+            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {lastPosOrder.customerName} · {lastPosOrder.paymentMethod} ·{' '}
+              <span className="tabular-price">{formatRupiah(lastPosOrder.total)}</span>
+            </p>
           </div>
-          {waFeedback && waFeedback.orderId === lastPosOrder.id && (
-            <p
-              className={`text-xs rounded-lg p-2.5 border print:hidden ${
-                waFeedback.ok
-                  ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
-                  : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setReceiptModalOrder(lastPosOrder)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
             >
-              {waFeedback.text}
-            </p>
-          )}
-
-          <div className="hidden print:block text-center border-b border-dashed border-zinc-400 pb-2 text-[11px] leading-snug text-black">
-            <p className="font-bold text-xs tracking-wide">
-              {(settings?.name || 'Toko Dimas Jaya').toUpperCase()}
-            </p>
-            <p>{settings?.fullAddress || 'Gang Makam, Gunung Batin Udik, Lampung Tengah'}</p>
-            <p className="mt-1 font-mono">
-              #{lastPosOrder.orderNumber} · {formatShortDate(lastPosOrder.createdAt)}
-            </p>
-            <p>
-              Kasir: {lastPosOrder.handledBy || 'Kasir Toko'} · Pembeli: {lastPosOrder.customerName}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs print:grid-cols-1">
-            <div className="border border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5 space-y-1.5 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400 print:p-2">
-              {lastPosOrder.items.map((item, idx) => (
-                <div key={idx} className="space-y-0.5">
-                  <div className="flex justify-between gap-2 tabular-price">
-                    <span>
-                      {item.isWeighedItem
-                        ? formatWeighedItemDescription(item)
-                        : `${item.productName} (${item.variantLabel}) x${item.quantity}`}
-                    </span>
-                    <span className="shrink-0 font-medium">
-                      {formatRupiah(item.unitPrice * item.quantity)}
-                    </span>
-                  </div>
-                  {item.isWeighedItem &&
-                    item.rawSubtotalBeforeRounding !== undefined &&
-                    item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity && (
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black tabular-price">
-                        Sebelum pembulatan {formatRupiah(item.rawSubtotalBeforeRounding)} →{' '}
-                        {formatRupiah(item.unitPrice * item.quantity)}
-                      </p>
-                    )}
-                </div>
-              ))}
-              {(lastPosOrder.discountAmount || 0) > 0 && (
-                <>
-                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black pt-1 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400 tabular-price">
-                    <span>Subtotal</span>
-                    <span>{formatRupiah(lastPosOrder.subtotal)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
-                    <span>Diskon</span>
-                    <span>- {formatRupiah(lastPosOrder.discountAmount || 0)}</span>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-between gap-2 font-bold text-zinc-900 dark:text-zinc-100 print:text-black pt-2 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400 tabular-price">
-                <span>Total Dibayar ({lastPosOrder.paymentMethod})</span>
-                <span>{formatRupiah(lastPosOrder.total)}</span>
-              </div>
-              {lastPosOrder.cashPaid !== undefined && (
-                <>
-                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black tabular-price">
-                    <span>Tunai Diterima</span>
-                    <span>{formatRupiah(lastPosOrder.cashPaid)}</span>
-                  </div>
-                  <div className="flex justify-between gap-2 font-semibold text-[#14532D] dark:text-emerald-400 print:text-black tabular-price">
-                    <span>Kembalian</span>
-                    <span>{formatRupiah(lastPosOrder.changeDue ?? 0)}</span>
-                  </div>
-                </>
-              )}
-              <p className="hidden print:block text-center text-[10px] pt-2 border-t border-dashed border-zinc-400 text-black">
-                Terima kasih telah berbelanja di {settings?.name || 'Toko Dimas Jaya'}. Simpan struk ini untuk layanan retur.
-              </p>
-            </div>
-
-            {lastPosOrder.qris && (
-              <QrisCard qris={lastPosOrder.qris} orderNumber={lastPosOrder.orderNumber} />
-            )}
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Lihat Pop-Up Struk</span>
+            </button>
+            <button
+              type="button"
+              disabled={printingThermalId === lastPosOrder.id}
+              onClick={() => handlePrintThermal(lastPosOrder)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+            >
+              <Bluetooth className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {printingThermalId === lastPosOrder.id
+                  ? 'Mencetak...'
+                  : `Cetak Thermal ${paperWidth}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLastPosOrder(null)}
+              className="px-2.5 py-2 min-h-[38px] text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+            >
+              Tutup
+            </button>
           </div>
         </div>
       )}
@@ -2520,11 +2480,18 @@ export function CashierPosTab({
                           <button
                             type="button"
                             onClick={() => handleUpdateOrderStatus(ord.id, 'DIBATALKAN')}
-                            className="px-2.5 py-1.5 rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-medium cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 min-h-[36px] rounded text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-medium cursor-pointer whitespace-nowrap"
                           >
                             Batalkan
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setReceiptModalOrder(ord)}
+                          className="px-2.5 py-1.5 min-h-[36px] rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                        >
+                          Lihat Struk
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -2600,13 +2567,13 @@ export function CashierPosTab({
                       {formatRupiah(ord.total)}
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
                         {whatsappAutoEnabled && (ord.phone || '').replace(/\D/g, '').length >= 8 && (
                           <button
                             type="button"
                             disabled={sendingWaId === ord.id}
                             onClick={() => handleSendOfficialWhatsappReceipt(ord)}
-                            className="px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                            className="px-2.5 py-1.5 min-h-[36px] rounded bg-[#14532D] dark:bg-emerald-700 text-white font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
                           >
                             {sendingWaId === ord.id ? '...' : 'Kirim WA'}
                           </button>
@@ -2615,7 +2582,7 @@ export function CashierPosTab({
                           href={buildPosWhatsappReceiptLink(ord, settings?.name || 'Toko Dimas Jaya')}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
+                          className="inline-flex items-center px-2.5 py-1.5 min-h-[36px] rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
                         >
                           WA
                         </a>
@@ -2623,14 +2590,14 @@ export function CashierPosTab({
                           type="button"
                           disabled={printingThermalId === ord.id}
                           onClick={() => handlePrintThermal(ord)}
-                          className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                          className="px-2.5 py-1.5 min-h-[36px] rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                         >
                           {printingThermalId === ord.id ? '...' : 'Thermal'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setLastPosOrder(ord)}
-                          className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                          onClick={() => setReceiptModalOrder(ord)}
+                          className="px-2.5 py-1.5 min-h-[36px] rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                         >
                           Lihat Struk
                         </button>
@@ -2718,6 +2685,224 @@ export function CashierPosTab({
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {receiptModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pos-receipt-modal-title"
+          onClick={() => setReceiptModalOrder(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4 print:static print:inset-auto print:block print:p-0 print:bg-white print:backdrop-blur-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden print:max-w-none print:max-h-none print:w-[72mm] print:mx-auto print:border-0 print:rounded-none print:shadow-none print:bg-white print:text-black"
+          >
+            <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 print:hidden">
+              <div>
+                <h2
+                  id="pos-receipt-modal-title"
+                  className="text-sm font-bold text-zinc-900 dark:text-zinc-100"
+                >
+                  Struk Belanja · #{receiptModalOrder.orderNumber}
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  {receiptModalOrder.customerName} · {formatShortDate(receiptModalOrder.createdAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiptModalOrder(null)}
+                aria-label="Tutup struk"
+                className="p-2 rounded-lg text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 print:overflow-visible print:p-2">
+              {waFeedback && waFeedback.orderId === receiptModalOrder.id && (
+                <p
+                  className={`text-xs rounded-lg p-2.5 border print:hidden ${
+                    waFeedback.ok
+                      ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
+                      : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
+                  }`}
+                >
+                  {waFeedback.text}
+                </p>
+              )}
+
+              <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 space-y-3 bg-zinc-50 dark:bg-zinc-950 text-xs text-zinc-900 dark:text-zinc-100 print:bg-white print:text-black print:border-zinc-400 print:p-2">
+                <div className="text-center border-b border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pb-3 space-y-0.5">
+                  <p className="font-bold text-sm tracking-wide">
+                    {(settings?.name || 'Toko Dimas Jaya').toUpperCase()}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 print:text-black">
+                    {settings?.fullAddress || 'Gang Makam, Gunung Batin Udik, Lampung Tengah'}
+                  </p>
+                  {settings?.whatsappNumber && (
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black">
+                      WA: {settings.whatsappNumber}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1 text-[11px] border-b border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pb-2.5">
+                  <div>
+                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">No: </span>
+                    <span className="font-mono font-semibold">{receiptModalOrder.orderNumber}</span>
+                  </div>
+                  <div className="text-right tabular-price">
+                    {formatShortDate(receiptModalOrder.createdAt)}
+                  </div>
+                  <div>
+                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">Kasir: </span>
+                    <span>{receiptModalOrder.handledBy || 'Kasir Toko'}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-zinc-500 dark:text-zinc-400 print:text-black">Pembeli: </span>
+                    <span className="font-medium">{receiptModalOrder.customerName}</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {receiptModalOrder.items.map((item, idx) => (
+                    <div key={idx} className="space-y-0.5">
+                      <div className="flex justify-between gap-2 tabular-price">
+                        <span>
+                          {item.isWeighedItem
+                            ? formatWeighedItemDescription(item)
+                            : `${item.productName} (${item.variantLabel}) x${item.quantity}`}
+                        </span>
+                        <span className="shrink-0 font-medium">
+                          {formatRupiah(item.unitPrice * item.quantity)}
+                        </span>
+                      </div>
+                      {item.isWeighedItem &&
+                        item.rawSubtotalBeforeRounding !== undefined &&
+                        item.rawSubtotalBeforeRounding !== item.unitPrice * item.quantity && (
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 print:text-black tabular-price">
+                            Sebelum pembulatan {formatRupiah(item.rawSubtotalBeforeRounding)} →{' '}
+                            {formatRupiah(item.unitPrice * item.quantity)}
+                          </p>
+                        )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="border-t border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pt-2 space-y-1 tabular-price">
+                  <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
+                    <span>Subtotal</span>
+                    <span>{formatRupiah(receiptModalOrder.subtotal)}</span>
+                  </div>
+                  {receiptModalOrder.deliveryFee > 0 && (
+                    <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
+                      <span>Ongkos Kirim</span>
+                      <span>{formatRupiah(receiptModalOrder.deliveryFee)}</span>
+                    </div>
+                  )}
+                  {(receiptModalOrder.discountAmount || 0) > 0 && (
+                    <div className="flex justify-between gap-2 text-[#14532D] dark:text-emerald-400 print:text-black">
+                      <span>Diskon</span>
+                      <span>- {formatRupiah(receiptModalOrder.discountAmount || 0)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-2 font-bold text-sm text-zinc-900 dark:text-zinc-100 print:text-black pt-1 border-t border-zinc-200 dark:border-zinc-700 print:border-zinc-400">
+                    <span>
+                      Total ({receiptModalOrder.paymentMethod === 'QRIS' ? 'QRIS Simulasi' : receiptModalOrder.paymentMethod})
+                    </span>
+                    <span>{formatRupiah(receiptModalOrder.total)}</span>
+                  </div>
+                  {receiptModalOrder.cashPaid !== undefined && (
+                    <>
+                      <div className="flex justify-between gap-2 text-zinc-600 dark:text-zinc-400 print:text-black">
+                        <span>Tunai Diterima</span>
+                        <span>{formatRupiah(receiptModalOrder.cashPaid)}</span>
+                      </div>
+                      <div className="flex justify-between gap-2 font-semibold text-[#14532D] dark:text-emerald-400 print:text-black">
+                        <span>Kembalian</span>
+                        <span>{formatRupiah(receiptModalOrder.changeDue ?? 0)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="border-t border-dashed border-zinc-300 dark:border-zinc-700 print:border-zinc-400 pt-3 flex flex-col items-center text-center gap-1.5">
+                  <p className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300 print:text-black">
+                    {formatReceiptTaxLabel(settings?.isPkp)}
+                  </p>
+                  {receiptQrDataUrl && (
+                    <img
+                      src={receiptQrDataUrl}
+                      alt={`QR Verifikasi ${receiptModalOrder.orderNumber}`}
+                      className="w-20 h-20 object-contain bg-white p-1 rounded border border-zinc-200"
+                    />
+                  )}
+                  <p className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 print:text-black">
+                    Verifikasi: {buildOrderVerificationCode(receiptModalOrder)}
+                  </p>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400 print:text-black">
+                    Terima kasih telah berbelanja di {settings?.name || 'Toko Dimas Jaya'}.
+                  </p>
+                </div>
+              </div>
+
+              {receiptModalOrder.qris && (
+                <div className="print:hidden">
+                  <QrisCard qris={receiptModalOrder.qris} orderNumber={receiptModalOrder.orderNumber} />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1 print:hidden">
+                {whatsappAutoEnabled && (
+                  <button
+                    type="button"
+                    disabled={sendingWaId === receiptModalOrder.id}
+                    onClick={() => handleSendOfficialWhatsappReceipt(receiptModalOrder)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {sendingWaId === receiptModalOrder.id ? 'Mengirim WA...' : 'Kirim WA Otomatis'}
+                    </span>
+                  </button>
+                )}
+                <a
+                  href={buildPosWhatsappReceiptLink(receiptModalOrder, settings?.name || 'Toko Dimas Jaya')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{whatsappAutoEnabled ? 'Link WA Manual' : 'Kirim Struk WA'}</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={printingThermalId === receiptModalOrder.id}
+                  onClick={() => handlePrintThermal(receiptModalOrder)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  <Bluetooth className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {printingThermalId === receiptModalOrder.id
+                      ? 'Mencetak...'
+                      : `Cetak Thermal ${paperWidth}`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Cetak Browser</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

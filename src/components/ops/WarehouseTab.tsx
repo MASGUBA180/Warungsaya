@@ -60,7 +60,7 @@ export function WarehouseTab({
   authToken,
   onRefresh,
 }: WarehouseTabProps) {
-  const [filterMode, setFilterMode] = useState<'ALL' | 'LOW' | 'EXPIRY'>('ALL');
+  const [filterMode, setFilterMode] = useState<'ALL' | 'LOW' | 'EXPIRY' | 'NEGATIVE_MARGIN'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddProduct, setShowAddProduct] = useState(false);
@@ -143,6 +143,7 @@ export function WarehouseTab({
   const [convertNote, setConvertNote] = useState('');
   const [convertingStock, setConvertingStock] = useState(false);
   const [actionSuccess, setActionSuccess] = useState('');
+  const [marginNotice, setMarginNotice] = useState('');
 
   // Stock movement filtering & export state
   const [movementTypeFilter, setMovementTypeFilter] = useState<
@@ -157,10 +158,18 @@ export function WarehouseTab({
       variant: v,
       isLow: v.stock <= v.minStock,
       isExpiring: isExpiringSoon(v.expiryDate),
+      isNegativeMargin: (v.costPrice ?? 0) > 0 && (v.costPrice ?? 0) >= v.price,
     }))
   );
 
-  const totalUnitsStock = flatVariants.reduce((sum, r) => sum + r.variant.stock, 0);
+  const totalPackageUnitsStock = flatVariants.reduce(
+    (sum, r) => (r.product.sellByWeight ? sum : sum + r.variant.stock),
+    0
+  );
+  const totalWeighedGrams = flatVariants.reduce(
+    (sum, r) => (r.product.sellByWeight ? sum + getVariantStockGrams(r.variant) : sum),
+    0
+  );
   const totalCapitalValuation = flatVariants.reduce(
     (sum, r) => sum + r.variant.stock * (r.variant.costPrice ?? Math.round(r.variant.price * 0.85)),
     0
@@ -171,11 +180,13 @@ export function WarehouseTab({
   );
 
   const expiringCount = flatVariants.filter((r) => r.isExpiring).length;
+  const negativeMarginCount = flatVariants.filter((r) => r.isNegativeMargin).length;
   const q = searchQuery.trim().toLowerCase();
   const visibleRows = flatVariants.filter((r) => {
     if (categoryFilter !== 'Semua' && r.product.category !== categoryFilter) return false;
     if (filterMode === 'LOW' && !r.isLow) return false;
     if (filterMode === 'EXPIRY' && !r.isExpiring) return false;
+    if (filterMode === 'NEGATIVE_MARGIN' && !r.isNegativeMargin) return false;
     if (
       q &&
       !r.product.name.toLowerCase().includes(q) &&
@@ -295,32 +306,39 @@ export function WarehouseTab({
   const handleAddProduct = async (e: FormEvent) => {
     e.preventDefault();
     setProdError('');
+    setMarginNotice('');
     setSavingProd(true);
     try {
-      const res = await apiFetch<{product?: Product; error?: string}>('/api/ops/products', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({
-          name: newName.trim(),
-          category: newCategory,
-          variantLabel: newSellByWeight ? newVariantLabel.trim() || 'Curah / kg' : newVariantLabel.trim() || 'Satuan',
-          sku: newSku.trim() || undefined,
-          costPrice: Number(newCostPrice || 0),
-          price: Number(newPrice || 0),
-          stock: Number(newStock || 0),
-          expiryDate: newExpiry.trim() || undefined,
-          description: newDesc.trim(),
-          image: newImage || undefined,
-          sellByWeight: newSellByWeight,
-          pricePerKg: newSellByWeight ? Number(newPrice || 0) : undefined,
-        }),
-      });
+      const res = await apiFetch<{product?: Product; error?: string; marginWarning?: string}>(
+        '/api/ops/products',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            name: newName.trim(),
+            category: newCategory,
+            variantLabel: newSellByWeight ? newVariantLabel.trim() || 'Curah / kg' : newVariantLabel.trim() || 'Satuan',
+            sku: newSku.trim() || undefined,
+            costPrice: Number(newCostPrice || 0),
+            price: Number(newPrice || 0),
+            stock: Number(newStock || 0),
+            expiryDate: newExpiry.trim() || undefined,
+            description: newDesc.trim(),
+            image: newImage || undefined,
+            sellByWeight: newSellByWeight,
+            pricePerKg: newSellByWeight ? Number(newPrice || 0) : undefined,
+          }),
+        }
+      );
       if (!res.ok) {
         setProdError(res.data.error || 'Gagal menambah produk.');
         return;
+      }
+      if (res.data.marginWarning) {
+        setMarginNotice(res.data.marginWarning);
       }
       setNewName('');
       setNewVariantLabel('');
@@ -381,8 +399,9 @@ export function WarehouseTab({
     e.preventDefault();
     if (!editVariantTarget) return;
     setActionError('');
+    setMarginNotice('');
     try {
-      const res = await apiFetch<{error?: string}>(
+      const res = await apiFetch<{error?: string; marginWarning?: string}>(
         `/api/ops/products/${editVariantTarget.product.id}/variant/${editVariantTarget.variant.id}`,
         {
           method: 'PATCH',
@@ -404,6 +423,9 @@ export function WarehouseTab({
         setActionError(res.data.error || 'Gagal memperbarui harga/kemasan varian.');
         return;
       }
+      if (res.data.marginWarning) {
+        setMarginNotice(res.data.marginWarning);
+      }
       setEditVariantTarget(null);
       await onRefresh();
     } catch {
@@ -415,8 +437,9 @@ export function WarehouseTab({
     e.preventDefault();
     if (!addVariantTarget) return;
     setActionError('');
+    setMarginNotice('');
     try {
-      const res = await apiFetch<{error?: string}>(
+      const res = await apiFetch<{error?: string; marginWarning?: string}>(
         `/api/ops/products/${addVariantTarget.id}/variants`,
         {
           method: 'POST',
@@ -438,6 +461,9 @@ export function WarehouseTab({
       if (!res.ok) {
         setActionError(res.data.error || 'Gagal menambah kemasan baru.');
         return;
+      }
+      if (res.data.marginWarning) {
+        setMarginNotice(res.data.marginWarning);
       }
       setAddVariantTarget(null);
       setAddVarLabel('');
@@ -641,9 +667,12 @@ export function WarehouseTab({
           </p>
         </div>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Total Unit Stok</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Stok Kemasan &amp; Timbang</p>
           <p className="text-xl font-bold text-zinc-900 dark:text-zinc-100 tabular-price mt-1">
-            {totalUnitsStock.toLocaleString('id-ID')}
+            {totalPackageUnitsStock.toLocaleString('id-ID')} unit
+          </p>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price mt-0.5">
+            Timbang: {formatGramsSummary(totalWeighedGrams).compactWeightLabel}
           </p>
         </div>
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
@@ -732,6 +761,19 @@ export function WarehouseTab({
             }`}
           >
             Cek Kedaluwarsa ({expiringCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode('NEGATIVE_MARGIN')}
+            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-medium cursor-pointer ${
+              filterMode === 'NEGATIVE_MARGIN'
+                ? 'bg-red-700 text-white'
+                : negativeMarginCount > 0
+                  ? 'bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60'
+                  : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+            }`}
+          >
+            Margin Negatif ({negativeMarginCount})
           </button>
           <select
             aria-label="Filter kategori gudang"
@@ -855,6 +897,18 @@ export function WarehouseTab({
           {actionError}
         </p>
       )}
+      {marginNotice && (
+        <p className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-lg p-3 flex items-center justify-between gap-2">
+          <span>{marginNotice}</span>
+          <button
+            type="button"
+            onClick={() => setMarginNotice('')}
+            className="text-[11px] font-semibold underline cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
+        </p>
+      )}
       {actionSuccess && (
         <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-3">
           {actionSuccess}
@@ -921,7 +975,7 @@ export function WarehouseTab({
 
             <div>
               <label htmlFor="np-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Harga Modal (Rp)
+                {newSellByWeight ? 'Harga Modal per 1 kg (Rp)' : 'Harga Modal (Rp)'}
               </label>
               <input
                 id="np-cost"
@@ -936,7 +990,7 @@ export function WarehouseTab({
 
             <div>
               <label htmlFor="np-price" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Harga Jual (Rp)
+                {newSellByWeight ? 'Harga Jual per 1 kg (Rp)' : 'Harga Jual (Rp)'}
               </label>
               <input
                 id="np-price"
@@ -1076,6 +1130,11 @@ export function WarehouseTab({
           {prodError && (
             <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {prodError}
+            </p>
+          )}
+          {newCostNum > 0 && newPriceNum > 0 && newCostNum >= newPriceNum && (
+            <p className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-lg p-2.5">
+              Peringatan Margin: Harga jual ({formatRupiah(newPriceNum)}) lebih rendah atau sama dengan harga modal ({formatRupiah(newCostNum)}). Pastikan harga sudah benar sebelum menyimpan.
             </p>
           )}
 
@@ -1295,7 +1354,7 @@ export function WarehouseTab({
             </div>
             <div>
               <label htmlFor="ev-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Harga Modal (Rp)
+                {editVariantTarget.product.sellByWeight ? 'Harga Modal per 1 kg (Rp)' : 'Harga Modal (Rp)'}
               </label>
               <input
                 id="ev-cost"
@@ -1308,7 +1367,7 @@ export function WarehouseTab({
             </div>
             <div>
               <label htmlFor="ev-price" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Harga Jual (Rp)
+                {editVariantTarget.product.sellByWeight ? 'Harga Jual per 1 kg (Rp)' : 'Harga Jual (Rp)'}
               </label>
               <input
                 id="ev-price"
@@ -1346,9 +1405,14 @@ export function WarehouseTab({
               />
             </div>
           </div>
+          {editVarCostNum > 0 && editVarPriceNum > 0 && editVarCostNum >= editVarPriceNum && (
+            <p className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-lg p-2.5">
+              Peringatan Margin: Harga jual ({formatRupiah(editVarPriceNum)}) lebih rendah atau sama dengan harga modal ({formatRupiah(editVarCostNum)}).
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
-              Margin per unit:{' '}
+              Margin per {editVariantTarget.product.sellByWeight ? '1 kg' : 'unit'}:{' '}
               <strong className={editMarginRp >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
                 {formatRupiah(editMarginRp)} ({editMarginPct}%)
               </strong>
@@ -1421,7 +1485,7 @@ export function WarehouseTab({
             </div>
             <div>
               <label htmlFor="av-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Modal (Rp)
+                {addVariantTarget.sellByWeight ? 'Modal per 1 kg (Rp)' : 'Modal (Rp)'}
               </label>
               <input
                 id="av-cost"
@@ -1434,7 +1498,7 @@ export function WarehouseTab({
             </div>
             <div>
               <label htmlFor="av-price" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                Jual (Rp)
+                {addVariantTarget.sellByWeight ? 'Jual per 1 kg (Rp)' : 'Jual (Rp)'}
               </label>
               <input
                 id="av-price"
@@ -1473,6 +1537,11 @@ export function WarehouseTab({
               />
             </div>
           </div>
+          {Number(addVarCost || 0) > 0 && Number(addVarPrice || 0) > 0 && Number(addVarCost || 0) >= Number(addVarPrice || 0) && (
+            <p className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-lg p-2.5">
+              Peringatan Margin: Harga jual ({formatRupiah(Number(addVarPrice))}) lebih rendah atau sama dengan harga modal ({formatRupiah(Number(addVarCost))}).
+            </p>
+          )}
           <div className="flex items-center justify-between gap-3">
             <div className="w-36">
               <label htmlFor="av-min" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
@@ -1787,7 +1856,7 @@ export function WarehouseTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {visibleRows.map(({product, variant, isLow, isExpiring}) => {
+              {visibleRows.map(({product, variant, isLow, isExpiring, isNegativeMargin}) => {
                 const variantKey = `${product.id}:${variant.id}`;
                 const unitCost = variant.costPrice ?? Math.round(variant.price * 0.85);
                 const unitMargin = variant.price - unitCost;
@@ -1843,14 +1912,19 @@ export function WarehouseTab({
                       )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
-                      {formatRupiah(unitCost)}
+                      <p>{formatRupiah(unitCost)}</p>
+                      {product.sellByWeight && (
+                        <p className="text-[10px] font-sans text-zinc-400 dark:text-zinc-500">per 1 kg</p>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs tabular-price">
                       <p className="font-semibold text-zinc-900 dark:text-zinc-100">
-                        {formatRupiah(variant.price)}
+                        {formatRupiah(variant.price)}{product.sellByWeight ? '/kg' : ''}
                       </p>
-                      <p className={`text-[10px] ${unitMargin >= 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                        Laba +{formatRupiah(unitMargin)} ({unitMarginPct}%)
+                      <p className={`text-[10px] ${unitMargin > 0 ? 'text-[#14532D] dark:text-emerald-400' : 'text-red-600 dark:text-red-400 font-semibold'}`}>
+                        {isNegativeMargin
+                          ? `Rugi / Impas ${formatRupiah(unitMargin)} (${unitMarginPct}%)`
+                          : `Laba +${formatRupiah(unitMargin)} (${unitMarginPct}%)`}
                       </p>
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs tabular-price">
@@ -1876,9 +1950,47 @@ export function WarehouseTab({
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                        {isExpiring && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditVariantTarget({product, variant});
+                                setEditVarLabel(variant.label);
+                                setEditVarSku(variant.sku || '');
+                                setEditVarCost(String(variant.costPrice ?? 0));
+                                setEditVarPrice(String(variant.price));
+                                setEditVarMinStock(String(variant.minStock));
+                                setEditVarExpiry(variant.expiryDate || '');
+                              }}
+                              className="px-2 py-1.5 rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                            >
+                              Turunkan Harga
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStockTarget({
+                                  productId: product.id,
+                                  productName: product.name,
+                                  variantId: variant.id,
+                                  variantLabel: variant.label,
+                                  currentStock: variant.stock,
+                                  sellByWeight: Boolean(product.sellByWeight),
+                                  stockGrams: getVariantStockGrams(variant),
+                                });
+                                setStockType('RUSAK');
+                                setStockNote('Barang kedaluwarsa / susut');
+                              }}
+                              className="px-2 py-1.5 rounded border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/50 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                            >
+                              Catat Rusak
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             setStockTarget({
                               productId: product.id,
                               productName: product.name,
@@ -1887,8 +1999,10 @@ export function WarehouseTab({
                               currentStock: variant.stock,
                               sellByWeight: Boolean(product.sellByWeight),
                               stockGrams: getVariantStockGrams(variant),
-                            })
-                          }
+                            });
+                            setStockType('MASUK');
+                            setStockNote('');
+                          }}
                           className="px-2.5 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
                         >
                           Stok
@@ -2083,7 +2197,12 @@ export function WarehouseTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {(showAllMovements ? filteredMovements : filteredMovements.slice(0, 15)).map((m) => (
+              {(showAllMovements ? filteredMovements : filteredMovements.slice(0, 15)).map((m) => {
+                const matchedProd = products.find((p) => p.id === m.productId);
+                const isWeighedKgDelta =
+                  Boolean(matchedProd?.sellByWeight) &&
+                  (m.type === 'MASUK' || m.type === 'OPNAME' || m.type === 'RUSAK');
+                return (
                 <tr key={m.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 text-xs">
                   <td className="py-2.5 px-4 text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                     {formatShortDate(m.createdAt)}
@@ -2118,10 +2237,14 @@ export function WarehouseTab({
                           : 'text-zinc-800 dark:text-zinc-200'
                     }`}
                   >
-                    {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
+                    {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}{' '}
+                    <span className="text-[10px] font-sans font-normal text-zinc-500 dark:text-zinc-400">
+                      {isWeighedKgDelta ? 'kg' : 'unit'}
+                    </span>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

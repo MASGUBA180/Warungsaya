@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import {useState} from 'react';
 import {normalizePhoneDigits, normalizeWhatsappNumber} from '../lib/qrisHelpers';
-import {DEFAULT_STORE_GALLERY, formatRupiah, resolveStorefrontContent} from '../lib/storeData';
+import {
+  DEFAULT_STORE_GALLERY,
+  formatRupiah,
+  parseStoreOpenStatus,
+  resolveStorefrontContent,
+} from '../lib/storeData';
 import type {StoreSettings} from '../types/store';
 import {DeliveryMap} from './DeliveryMap';
 import {ResilientImage} from './ResilientImage';
@@ -37,7 +42,8 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
   const displayPhone =
     normalizePhoneDigits(settings.whatsappNumber || '6285769535733') || '085769535733';
   const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
-  const storeEmail = (settings.email || 'pratamathomas929@gmail.com').trim();
+  const storeEmail = (settings.email || 'kontak@tokodimasjaya.id').trim();
+  const openStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
 
   const galleryItems =
     settings.galleryImages && settings.galleryImages.length > 0
@@ -89,12 +95,29 @@ export function LocationSection({settings, onOpenTracker, onSelectSection}: Loca
 
               <div className="flex items-start gap-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                 <Clock className="w-5 h-5 text-[#14532D] dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                    {settings.daysOpen}
-                  </p>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {settings.daysOpen}
+                    </p>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                        openStatus.isOpen
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                          : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          openStatus.isOpen ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-600 dark:bg-amber-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{openStatus.statusLabel}</span>
+                    </span>
+                  </div>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400 tabular-price">
-                    Buka pukul {settings.hours}
+                    Buka pukul {settings.hours} · Waktu toko {openStatus.currentWibTime}
                   </p>
                 </div>
               </div>

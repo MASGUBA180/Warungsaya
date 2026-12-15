@@ -1293,17 +1293,6 @@ export function StaffPortal({
                 </div>
               )}
 
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 print:hidden">
-                <div>
-                  <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-400">
-                    Hak Akses: {ROLE_LABELS[user.role]} · {ROLE_HIERARCHY_LEVEL[user.role]}
-                  </p>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
-                    {ROLE_SCOPE_DESCRIPTIONS[user.role]}
-                  </p>
-                </div>
-              </div>
-
               {(currentTabConfig?.id === 'overview' || currentTabConfig?.id === 'admin') && (
                 <OwnerOverviewTab
                   mode={currentTabConfig.id === 'admin' ? 'admin' : 'overview'}
@@ -1384,6 +1373,7 @@ export function StaffPortal({
                   ledger={ledger}
                   kasbon={kasbon}
                   supplierDeliveries={supplierDeliveries}
+                  orders={orders}
                   storeName={settings?.name}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}

@@ -28,9 +28,12 @@ import {
   normalizeWhatsappNumber,
 } from '../lib/qrisHelpers';
 import {
+  buildOrderVerificationCode,
   computeDeliveryFeeSummary,
+  formatReceiptTaxLabel,
   formatRupiah,
   getVariantStockGrams,
+  parseStoreOpenStatus,
   resolveStorefrontContent,
 } from '../lib/storeData';
 import type {
@@ -81,6 +84,7 @@ interface OrderReceipt {
   subtotal: number;
   deliveryFee: number;
   total: number;
+  createdAt?: string;
 }
 
 interface CartDrawerProps {
@@ -245,6 +249,7 @@ export function CartDrawer({
   const freeDeliveryProgress = feeInfo.freeDeliveryProgress;
   const deliveryFee = feeInfo.deliveryFee;
   const grandTotal = subtotal + deliveryFee;
+  const storeOpenStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
   const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
   const cartWhatsappHref = (() => {
     if (!waDigits || items.length === 0) return '';
@@ -529,12 +534,15 @@ export function CartDrawer({
               </h3>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                 {receipt.paymentMethod === 'QRIS' && receipt.paymentStatus !== 'LUNAS'
-                  ? 'Scan kode QRIS dinamis di bawah ini agar kasir & kurir langsung memproses pesanan Anda.'
+                  ? 'Scan kode QRIS (Simulasi Uji) di bawah ini agar kasir & kurir langsung memproses pesanan Anda.'
                   : receipt.paymentMethod === 'TRANSFER' && receipt.paymentStatus !== 'LUNAS'
                     ? 'Silakan transfer sesuai total belanja lalu kirim bukti transfer ke WhatsApp toko untuk verifikasi kasir.'
                     : receipt.paymentMethod === 'EWALLET' && receipt.paymentStatus !== 'LUNAS'
                       ? 'Silakan bayar melalui E-Wallet toko sesuai nominal lalu konfirmasi ke kasir via WhatsApp.'
                       : 'Pesanan Anda telah masuk ke sistem kasir & gudang Toko Dimas Jaya.'}
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                Verifikasi: {buildOrderVerificationCode(receipt)} · {formatReceiptTaxLabel(settings.isPkp)}
               </p>
             </div>
 
@@ -684,8 +692,8 @@ export function CartDrawer({
                     Total Bayar (
                     {receipt.paymentMethod === 'QRIS'
                       ? receipt.paymentStatus === 'LUNAS'
-                        ? 'QRIS Lunas'
-                        : 'QRIS Dinamis'
+                        ? 'QRIS Lunas (Simulasi)'
+                        : 'QRIS (Simulasi Uji)'
                       : receipt.paymentMethod === 'TRANSFER'
                         ? receipt.paymentStatus === 'LUNAS'
                           ? 'Transfer Lunas'
@@ -779,6 +787,12 @@ export function CartDrawer({
         ) : (
           <form onSubmit={handleSubmitOrder} className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {!storeOpenStatus.isOpen && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                  <strong>Toko sedang tutup ({storeOpenStatus.currentWibTime}).</strong> Jam operasional:{' '}
+                  {storeOpenStatus.hoursLabel} ({storeOpenStatus.daysLabel}). Pesanan tetap tercatat dan akan diproses saat toko buka.
+                </div>
+              )}
               {onClearCart && (
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-zinc-500 dark:text-zinc-400 font-medium">
@@ -1113,7 +1127,7 @@ export function CartDrawer({
                     }`}
                   >
                     <QrCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>QRIS Dinamis</span>
+                    <span>QRIS (Simulasi Uji)</span>
                   </button>
                   <button
                     type="button"

@@ -462,9 +462,21 @@ function readLocalDb(): LocalStoreDb {
       ) {
         parsed.settings.whatsappNumber = '6285769535733';
       }
-      if (!parsed.settings.email) parsed.settings.email = 'pratamathomas929@gmail.com';
+      if (!parsed.settings.email || parsed.settings.email === 'pratamathomas929@gmail.com') {
+        parsed.settings.email = 'kontak@tokodimasjaya.id';
+      }
+      if (typeof parsed.settings.isPkp !== 'boolean') {
+        parsed.settings.isPkp = false;
+      }
       if (!Array.isArray(parsed.settings.galleryImages) && DEFAULT_STORE_SETTINGS.galleryImages) {
         parsed.settings.galleryImages = DEFAULT_STORE_SETTINGS.galleryImages.map((g) => ({...g}));
+      }
+      if (
+        parsed.settings.storefrontContent?.footerPaymentNote ===
+        'Pembayaran Tunai, COD, QRIS Dinamis, Transfer Bank & E-Wallet'
+      ) {
+        parsed.settings.storefrontContent.footerPaymentNote =
+          'Pembayaran Tunai, COD, QRIS (Simulasi Uji), Transfer Bank & E-Wallet';
       }
       parsed.settings.storefrontContent = resolveStorefrontContent(parsed.settings.storefrontContent);
       if (!parsed.catalogVersion || parsed.catalogVersion < CATALOG_SEED_VERSION) {
@@ -547,6 +559,11 @@ function sanitizeOrderForLocalPublic(order: Order) {
     subtotal: order.subtotal,
     deliveryFee: order.deliveryFee,
     total: order.total,
+    cashPaid: order.cashPaid,
+    changeDue: order.changeDue,
+    codCollectedAt: order.codCollectedAt,
+    codSettledAt: order.codSettledAt,
+    codSettledBy: order.codSettledBy,
     handledBy: order.handledBy,
     courierName: order.courierName,
     assignedCourierId: order.assignedCourierId,
@@ -677,12 +694,38 @@ function releaseExpiredLocalQrisLocks(db: LocalStoreDb): boolean {
   return changed;
 }
 
+function isLocalCodOrderSettledInStore(db: LocalStoreDb, ord: Order): boolean {
+  if (ord.codSettledAt) return true;
+  return db.ledger.some((l) => l.type === 'MASUK' && hasLocalLedgerTag(l.description, `#${ord.orderNumber}`));
+}
+
+function getLocalUnsettledCodOrders(db: LocalStoreDb): Order[] {
+  return db.orders.filter(
+    (ord) =>
+      ord.deliveryMethod === 'cod' &&
+      ord.status === 'SELESAI' &&
+      (ord.paymentMethod === 'COD' || ord.paymentMethod === 'TUNAI') &&
+      ord.paymentStatus === 'LUNAS' &&
+      !isLocalCodOrderSettledInStore(db, ord)
+  );
+}
+
+function getLocalNegativeMarginWarning(product: Product, variant: ProductVariant): string | undefined {
+  const cost = Number(variant.costPrice ?? 0);
+  if (cost >= variant.price) {
+    const unitHint = product.sellByWeight ? ' per 1 kg' : ` (${variant.label})`;
+    return `Peringatan margin negatif/impas pada ${product.name}${unitHint}: Modal Rp ${cost.toLocaleString('id-ID')} >= Harga Jual Rp ${variant.price.toLocaleString('id-ID')}.`;
+  }
+  return undefined;
+}
+
 function computeLocalTodayClosingBreakdown(db: LocalStoreDb) {
   const now = new Date();
   const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   let todayCashSales = 0;
   let todayQrisSales = 0;
   let todayKasbonSales = 0;
+  let todayPendingCodCash = 0;
   let todayEstimatedProfit = 0;
 
   for (const ord of db.orders) {
@@ -697,6 +740,12 @@ function computeLocalTodayClosingBreakdown(db: LocalStoreDb) {
       ord.paymentMethod === 'EWALLET'
     ) {
       if (ord.paymentStatus === 'LUNAS' || ord.source === 'POS') todayQrisSales += ord.total;
+    } else if (ord.deliveryMethod === 'cod') {
+      if (isLocalCodOrderSettledInStore(db, ord)) {
+        todayCashSales += ord.total;
+      } else if (ord.status === 'SELESAI' && ord.paymentStatus === 'LUNAS') {
+        todayPendingCodCash += ord.total;
+      }
     } else if (ord.source === 'POS' || ord.status === 'SELESAI' || ord.paymentStatus === 'LUNAS') {
       todayCashSales += ord.total;
     }
@@ -723,6 +772,7 @@ function computeLocalTodayClosingBreakdown(db: LocalStoreDb) {
     todayCashSales,
     todayQrisSales,
     todayKasbonSales,
+    todayPendingCodCash,
     todayEstimatedProfit: todayEstimatedProfit - todayRefundDeductions,
   };
 }
@@ -1815,6 +1865,14 @@ async function handleStaticFallback(
       hasSavedToken: false,
     };
 
+    const negativeMarginCount = db.products.reduce(
+      (c, p) => c + p.variants.filter((v) => (v.costPrice ?? 0) >= v.price).length,
+      0
+    );
+    const unsettledCodOrders = getLocalUnsettledCodOrders(db);
+    const unsettledCodCount = unsettledCodOrders.length;
+    const unsettledCodAmount = unsettledCodOrders.reduce((s, o) => s + o.total, 0);
+
     return {
       ok: true,
       status: 200,
@@ -1841,6 +1899,11 @@ async function handleStaticFallback(
             isLeadership || role === 'GUDANG' || role === 'PEMASOK'
               ? db.products.reduce((c, p) => c + p.variants.filter((v) => v.stock <= v.minStock).length, 0)
               : 0,
+          negativeMarginCount: isLeadership || role === 'GUDANG' ? negativeMarginCount : 0,
+          unsettledCodCount:
+            canSeeFinancialOverview || role === 'KASIR' || role === 'KURIR' ? unsettledCodCount : 0,
+          unsettledCodAmount:
+            canSeeFinancialOverview || role === 'KASIR' || role === 'KURIR' ? unsettledCodAmount : 0,
           totalKasbonOutstanding: canSeeFinancialOverview
             ? db.kasbon.reduce((s, k) => s + Math.max(0, k.amountDue - k.totalPaid), 0)
             : 0,
@@ -2130,7 +2193,7 @@ async function handleStaticFallback(
     const rawEmail =
       body.email !== undefined
         ? String(body.email).trim()
-        : db.settings.email || 'pratamathomas929@gmail.com';
+        : db.settings.email || 'kontak@tokodimasjaya.id';
     if (
       body.email !== undefined &&
       rawEmail !== '' &&
@@ -2138,6 +2201,8 @@ async function handleStaticFallback(
     ) {
       return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format alamat email/Gmail toko tidak valid.'}};
     }
+    const nextIsPkp =
+      typeof body.isPkp === 'boolean' ? body.isPkp : Boolean(db.settings.isPkp);
 
     const requestedTransferBank =
       body.transferBankInfo !== undefined
@@ -2211,6 +2276,7 @@ async function handleStaticFallback(
         : db.settings.maxDeliveryRadiusKm ?? 7,
       whatsappNumber: String(body.whatsappNumber ?? db.settings.whatsappNumber ?? '6285769535733').trim(),
       email: rawEmail,
+      isPkp: nextIsPkp,
       qrisMerchantName: isOwner
         ? String(body.qrisMerchantName ?? db.settings.qrisMerchantName ?? 'TOKO DIMAS JAYA').trim() ||
           db.settings.qrisMerchantName
@@ -2646,6 +2712,18 @@ async function handleStaticFallback(
           })
         : undefined;
 
+    const rawCashPaid = Math.max(0, Math.round(Number(body.cashPaid || 0)));
+    const effectiveCashPaid =
+      paymentMethod === 'TUNAI'
+        ? rawCashPaid >= total
+          ? rawCashPaid
+          : total
+        : undefined;
+    const changeDue =
+      paymentMethod === 'TUNAI' && effectiveCashPaid !== undefined
+        ? Math.max(0, effectiveCashPaid - total)
+        : undefined;
+
     const posOrder: Order = {
       id: randomId('ord'),
       orderNumber,
@@ -2664,6 +2742,8 @@ async function handleStaticFallback(
       subtotal,
       deliveryFee: 0,
       total,
+      cashPaid: effectiveCashPaid,
+      changeDue,
       handledBy: user.displayName,
       courierName: '',
       createdAt: now,
@@ -2707,6 +2787,13 @@ async function handleStaticFallback(
         }
       }
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'TRANSAKSI_POS',
+      orderNumber,
+      `POS ${paymentMethod} Rp ${total.toLocaleString('id-ID')} (${customerName})${changeDue ? ` · Kembali Rp ${changeDue.toLocaleString('id-ID')}` : ''}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {order: posOrder}};
   }
@@ -2736,6 +2823,13 @@ async function handleStaticFallback(
       status: 'TERBUKA',
     };
     db.shifts.unshift(shift);
+    recordLocalAuditLog(
+      db,
+      user,
+      'BUKA_SHIFT',
+      shift.id,
+      `Modal awal laci Rp ${openingCash.toLocaleString('id-ID')}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {shift}};
   }
@@ -2761,6 +2855,13 @@ async function handleStaticFallback(
     shift.closedAt = new Date().toISOString();
     shift.status = 'DITUTUP';
     if (body.note) shift.note = `${shift.note} · Tutup: ${String(body.note)}`;
+    recordLocalAuditLog(
+      db,
+      user,
+      'TUTUP_SHIFT',
+      shift.id,
+      `Fisik laci Rp ${countedCash.toLocaleString('id-ID')} (selisih ${shift.discrepancy})`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {shift}};
   }
@@ -2877,40 +2978,51 @@ async function handleStaticFallback(
         order.qris.gatewayStatus = 'EXPIRED';
       }
       if (wasPaidBeforeCancel) {
+        const isUnsettledCashCod =
+          order.deliveryMethod === 'cod' &&
+          order.paymentMethod !== 'QRIS' &&
+          order.paymentMethod !== 'TRANSFER' &&
+          order.paymentMethod !== 'EWALLET' &&
+          order.paymentMethod !== 'KASBON' &&
+          !isLocalCodOrderSettledInStore(db, order);
         order.paymentStatus = 'BELUM_BAYAR';
-        const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
-        if (
-          db.ledger.some((l) => l.type === 'MASUK' && hasLocalLedgerTag(l.description, `#${order.orderNumber}`)) &&
-          !db.ledger.some(
-            (l) =>
-              l.type === 'KELUAR' &&
-              l.category === 'Pembatalan Pesanan' &&
-              hasLocalLedgerTag(l.description, `#${order.orderNumber}`)
-          )
-        ) {
-          db.ledger.unshift({
-            id: randomId('ldg'),
-            type: 'KELUAR',
-            category: 'Pembatalan Pesanan',
-            description: `${refundDesc} (${order.customerName})`,
-            amount: order.total,
-            paymentMethod: order.paymentMethod,
-            actorName: user.displayName,
-            createdAt: now,
-          });
-        }
-        const activeShiftOnCancel =
-          db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === user.id) ||
-          db.shifts.find((s) => s.status === 'TERBUKA');
-        if (activeShiftOnCancel) {
+        if (isUnsettledCashCod) {
+          order.codCollectedAt = undefined;
+        } else {
+          const refundDesc = `Pengembalian Pembatalan #${order.orderNumber}`;
           if (
-            order.paymentMethod === 'QRIS' ||
-            order.paymentMethod === 'TRANSFER' ||
-            order.paymentMethod === 'EWALLET'
+            db.ledger.some((l) => l.type === 'MASUK' && hasLocalLedgerTag(l.description, `#${order.orderNumber}`)) &&
+            !db.ledger.some(
+              (l) =>
+                l.type === 'KELUAR' &&
+                (l.category === 'Pembatalan Pesanan' || l.category === 'Pembatalan / Refund Pesanan') &&
+                hasLocalLedgerTag(l.description, `#${order.orderNumber}`)
+            )
           ) {
-            activeShiftOnCancel.qrisSalesTotal = Math.max(0, activeShiftOnCancel.qrisSalesTotal - order.total);
-          } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
-            activeShiftOnCancel.expectedCash = Math.max(0, activeShiftOnCancel.expectedCash - order.total);
+            db.ledger.unshift({
+              id: randomId('ldg'),
+              type: 'KELUAR',
+              category: 'Pembatalan / Refund Pesanan',
+              description: `${refundDesc} (${order.customerName})`,
+              amount: order.total,
+              paymentMethod: order.paymentMethod,
+              actorName: user.displayName,
+              createdAt: now,
+            });
+          }
+          const activeShiftOnCancel =
+            db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === user.id) ||
+            db.shifts.find((s) => s.status === 'TERBUKA');
+          if (activeShiftOnCancel) {
+            if (
+              order.paymentMethod === 'QRIS' ||
+              order.paymentMethod === 'TRANSFER' ||
+              order.paymentMethod === 'EWALLET'
+            ) {
+              activeShiftOnCancel.qrisSalesTotal = Math.max(0, activeShiftOnCancel.qrisSalesTotal - order.total);
+            } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
+              activeShiftOnCancel.expectedCash = Math.max(0, activeShiftOnCancel.expectedCash - order.total);
+            }
           }
         }
       }
@@ -2942,36 +3054,61 @@ async function handleStaticFallback(
         order.qris.gatewayStatus = 'PAID';
         order.qris.paidAt = now;
       }
-      if (!db.ledger.some((l) => l.type === 'MASUK' && hasLocalLedgerTag(l.description, `#${order.orderNumber}`))) {
-        db.ledger.unshift({
-          id: randomId('ldg'),
-          type: 'MASUK',
-          category: order.deliveryMethod === 'cod' ? 'Penjualan COD' : 'Penjualan Toko',
-          description: `Pesanan #${order.orderNumber} (${order.customerName})`,
-          amount: order.total,
-          paymentMethod: order.paymentMethod,
-          actorName: user.displayName,
-          createdAt: now,
-        });
-      }
-      const activeShift =
-        db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === user.id) ||
-        db.shifts.find((s) => s.status === 'TERBUKA');
-      if (activeShift && !wasPaidBeforeCompletion) {
-        if (
-          order.paymentMethod === 'QRIS' ||
-          order.paymentMethod === 'TRANSFER' ||
-          order.paymentMethod === 'EWALLET'
-        ) {
-          activeShift.qrisSalesTotal += order.total;
-        } else if (order.paymentMethod === 'TUNAI' || order.paymentMethod === 'COD') {
-          activeShift.expectedCash += order.total;
+      const isCashCodDelivery =
+        order.deliveryMethod === 'cod' &&
+        order.paymentMethod !== 'QRIS' &&
+        order.paymentMethod !== 'TRANSFER' &&
+        order.paymentMethod !== 'EWALLET' &&
+        order.paymentMethod !== 'KASBON';
+      if (isCashCodDelivery) {
+        order.codCollectedAt = order.codCollectedAt || now;
+      } else {
+        const alreadyLogged = db.ledger.some(
+          (l) => l.type === 'MASUK' && hasLocalLedgerTag(l.description, `#${order.orderNumber}`)
+        );
+        if (!wasPaidBeforeCompletion && !alreadyLogged) {
+          db.ledger.unshift({
+            id: randomId('ldg'),
+            type: 'MASUK',
+            category:
+              order.paymentMethod === 'TRANSFER'
+                ? 'Penjualan Transfer Bank'
+                : order.paymentMethod === 'EWALLET'
+                  ? 'Penjualan E-Wallet'
+                  : 'Penjualan Toko',
+            description: `Pesanan #${order.orderNumber} (${order.customerName})`,
+            amount: order.total,
+            paymentMethod: order.paymentMethod,
+            actorName: user.displayName,
+            createdAt: now,
+          });
+          const activeShift =
+            db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === user.id) ||
+            db.shifts.find((s) => s.status === 'TERBUKA');
+          if (activeShift) {
+            if (
+              order.paymentMethod === 'QRIS' ||
+              order.paymentMethod === 'TRANSFER' ||
+              order.paymentMethod === 'EWALLET'
+            ) {
+              activeShift.qrisSalesTotal += order.total;
+            } else if (order.paymentMethod === 'TUNAI') {
+              activeShift.expectedCash += order.total;
+            }
+          }
         }
       }
       if (order.source === 'ONLINE' && hasCustomerPhone) {
         appendLocalWhatsappNotification(db, order, 'SELESAI', user.displayName, db.settings.storeUrl);
       }
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      nextStatus === 'DIBATALKAN' ? 'BATAL_PESANAN_STAF' : 'UBAH_STATUS_PESANAN',
+      order.orderNumber,
+      `${prevStatus} -> ${nextStatus} (${order.customerName})`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
   }
@@ -3137,6 +3274,15 @@ async function handleStaticFallback(
       if (!order.courierName) order.courierName = courier.displayName;
     }
     order.updatedAt = new Date().toISOString();
+    recordLocalAuditLog(
+      db,
+      user,
+      'TUGAS_KURIR',
+      order.orderNumber,
+      order.assignedCourierName
+        ? `Tugaskan kurir ${order.assignedCourierName}`
+        : 'Kosongkan penugasan kurir'
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
   }
@@ -3207,8 +3353,78 @@ async function handleStaticFallback(
     if (transitioned && order.phone.replace(/\D/g, '').length >= 8) {
       appendLocalWhatsappNotification(db, order, 'DIANTAR', user.displayName, db.settings.storeUrl);
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'UPDATE_LACAK_KURIR',
+      order.orderNumber,
+      `Checkpoint ${checkpoint}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {order}};
+  }
+
+  if (path === '/api/ops/courier/settle-cod' && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'KEUANGAN', 'KASIR'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Kasir / Keuangan / Pimpinan.'}};
+    }
+    const eligibleOrders = getLocalUnsettledCodOrders(db);
+    const requestedIds = Array.isArray(body.orderIds)
+      ? body.orderIds.map((id: unknown) => String(id || '').trim()).filter(Boolean)
+      : body.orderId
+        ? [String(body.orderId).trim()]
+        : [];
+    const targets =
+      requestedIds.length > 0
+        ? eligibleOrders.filter((o) => requestedIds.includes(o.id))
+        : eligibleOrders;
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        status: 404,
+        storageMode: 'browser',
+        data: {error: 'Tidak ada setoran tunai COD kurir yang menunggu diterima.'},
+      };
+    }
+    const now = new Date().toISOString();
+    const note = String(body.note || '').trim();
+    const activeShift =
+      db.shifts.find((s) => s.status === 'TERBUKA' && s.cashierId === user.id) ||
+      db.shifts.find((s) => s.status === 'TERBUKA');
+    let settledTotal = 0;
+    for (const ord of targets) {
+      ord.codSettledAt = now;
+      ord.codSettledBy = user.displayName;
+      ord.updatedAt = now;
+      settledTotal += ord.total;
+      db.ledger.unshift({
+        id: randomId('ldg'),
+        type: 'MASUK',
+        category: 'Setoran Tunai COD',
+        description: `Setoran COD #${ord.orderNumber} (${ord.courierName || 'Kurir'} -> ${user.displayName})${note ? ` · ${note}` : ''}`,
+        amount: ord.total,
+        paymentMethod: 'TUNAI',
+        actorName: user.displayName,
+        createdAt: now,
+      });
+      if (activeShift) {
+        activeShift.expectedCash += ord.total;
+      }
+    }
+    recordLocalAuditLog(
+      db,
+      user,
+      'SETOR_TUNAI_COD',
+      targets.map((o) => o.orderNumber).join(', '),
+      `Terima setoran tunai COD ${targets.length} pesanan sebesar Rp ${settledTotal.toLocaleString('id-ID')}`
+    );
+    writeLocalDb(db);
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'browser',
+      data: {settledCount: targets.length, settledTotal, orders: targets},
+    };
   }
 
   if (path === '/api/ops/products' && method === 'POST') {
@@ -3267,8 +3483,16 @@ async function handleStaticFallback(
     };
     syncProductAvailability(newProduct);
     db.products.unshift(newProduct);
+    const marginWarning = getLocalNegativeMarginWarning(newProduct, newProduct.variants[0]);
+    recordLocalAuditLog(
+      db,
+      user,
+      'TAMBAH_PRODUK',
+      newProduct.name,
+      `${variantLabel} Rp ${price}${marginWarning ? ' [MARGIN NEGATIF/IMPAS]' : ''}`
+    );
     writeLocalDb(db);
-    return {ok: true, status: 201, storageMode: 'browser', data: {product: newProduct}};
+    return {ok: true, status: 201, storageMode: 'browser', data: {product: newProduct, marginWarning}};
   }
 
   if (path.startsWith('/api/ops/products/') && path.endsWith('/variants') && method === 'POST') {
@@ -3296,8 +3520,17 @@ async function handleStaticFallback(
     });
     product.unitSummary = product.variants.map((v) => v.label).join(' · ');
     syncProductAvailability(product);
+    const createdVar = product.variants[product.variants.length - 1];
+    const marginWarning = getLocalNegativeMarginWarning(product, createdVar);
+    recordLocalAuditLog(
+      db,
+      user,
+      'TAMBAH_VARIAN',
+      product.name,
+      `${label} Rp ${price}${marginWarning ? ' [MARGIN NEGATIF/IMPAS]' : ''}`
+    );
     writeLocalDb(db);
-    return {ok: true, status: 201, storageMode: 'browser', data: {product}};
+    return {ok: true, status: 201, storageMode: 'browser', data: {product, marginWarning}};
   }
 
   if (path.startsWith('/api/ops/products/') && path.includes('/variant/') && method === 'PATCH') {
@@ -3310,6 +3543,8 @@ async function handleStaticFallback(
     const product = db.products.find((p) => p.id === productId);
     const variant = product?.variants.find((v) => v.id === variantId);
     if (!product || !variant) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Tidak ditemukan.'}};
+    const prevPrice = variant.price;
+    const prevCost = variant.costPrice ?? 0;
     if (body.label) {
       variant.label = String(body.label).trim();
       product.unitSummary = product.variants.map((v) => v.label).join(' · ');
@@ -3326,8 +3561,16 @@ async function handleStaticFallback(
     if (body.minStock !== undefined) variant.minStock = Math.max(0, Math.floor(Number(body.minStock)));
     if (body.expiryDate !== undefined) variant.expiryDate = String(body.expiryDate || '').trim() || undefined;
     syncProductAvailability(product);
+    const marginWarning = getLocalNegativeMarginWarning(product, variant);
+    recordLocalAuditLog(
+      db,
+      user,
+      'UBAH_HARGA',
+      `${product.name} (${variant.label})`,
+      `Jual Rp ${prevPrice}->Rp ${variant.price}, Modal Rp ${prevCost}->Rp ${variant.costPrice ?? 0}${marginWarning ? ' [MARGIN NEGATIF/IMPAS]' : ''}`
+    );
     writeLocalDb(db);
-    return {ok: true, status: 200, storageMode: 'browser', data: {product}};
+    return {ok: true, status: 200, storageMode: 'browser', data: {product, marginWarning}};
   }
 
   if (path.startsWith('/api/ops/products/') && path.includes('/variant/') && method === 'DELETE') {
@@ -3344,9 +3587,10 @@ async function handleStaticFallback(
     }
     const idx = product.variants.findIndex((v) => v.id === variantId);
     if (idx === -1) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Varian tidak ditemukan.'}};
-    product.variants.splice(idx, 1);
+    const [removedVar] = product.variants.splice(idx, 1);
     product.unitSummary = product.variants.map((v) => v.label).join(' · ');
     syncProductAvailability(product);
+    recordLocalAuditLog(db, user, 'HAPUS_VARIAN', product.name, `Hapus varian ${removedVar.label}`);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {product}};
   }
@@ -3398,6 +3642,7 @@ async function handleStaticFallback(
     }
     if (isValidUploadedPhoto(body.image)) product.image = body.image.trim();
     syncProductAvailability(product);
+    recordLocalAuditLog(db, user, 'EDIT_PRODUK', product.name, 'Update info produk');
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {product}};
   }
@@ -3410,6 +3655,7 @@ async function handleStaticFallback(
     const idx = db.products.findIndex((p) => p.id === productId);
     if (idx === -1) return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Produk tidak ditemukan.'}};
     const [removed] = db.products.splice(idx, 1);
+    recordLocalAuditLog(db, user, 'HAPUS_PRODUK', removed.name, 'Hapus dari katalog toko');
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {deletedId: removed.id}};
   }
@@ -3504,6 +3750,13 @@ async function handleStaticFallback(
         createdAt: now,
       });
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      `STOK_${type}`,
+      `${product.name} (${variant.label})`,
+      `${delta >= 0 ? '+' : ''}${delta}${isWeighedStock ? ' kg' : ' pcs'} · ${movement.note}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {product, movement}};
   }
@@ -3577,6 +3830,7 @@ async function handleStaticFallback(
         createdAt: now,
       }
     );
+    recordLocalAuditLog(db, user, 'PECAH_KEMASAN', product.name, desc);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {product}};
   }
@@ -3631,6 +3885,13 @@ async function handleStaticFallback(
     for (let i = created.length - 1; i >= 0; i -= 1) {
       db.supplierDeliveries.unshift(created[i]);
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'KIRIM_SUPLAI',
+      batchCode || created[0].productName,
+      `${created.length} item kiriman dari ${user.displayName}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {delivery: created[0], deliveries: created}};
   }
@@ -3672,6 +3933,7 @@ async function handleStaticFallback(
       return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format foto nota suplai wajib JPG, PNG, atau WebP.'}};
     }
     if (isValidUploadedPhoto(body.invoicePhoto)) delivery.invoicePhoto = body.invoicePhoto.trim();
+    recordLocalAuditLog(db, user, 'UBAH_SUPLAI', delivery.productName, `Update x${delivery.quantity}`);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {delivery}};
   }
@@ -3691,6 +3953,7 @@ async function handleStaticFallback(
       return {ok: false, status: 409, storageMode: 'browser', data: {error: 'Sudah diterima gudang.'}};
     }
     db.supplierDeliveries.splice(idx, 1);
+    recordLocalAuditLog(db, user, 'BATAL_SUPLAI', delivery.productName, `Batalkan x${delivery.quantity}`);
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {deletedId: delivery.id}};
   }
@@ -3751,6 +4014,13 @@ async function handleStaticFallback(
         createdAt: now,
       });
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'TERIMA_SUPLAI',
+      `${product.name} (${variant.label})`,
+      `Terima x${delivery.quantity} dari ${delivery.supplierName}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {delivery, product}};
   }
@@ -3795,6 +4065,13 @@ async function handleStaticFallback(
         createdAt: new Date().toISOString(),
       });
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'BAYAR_PEMASOK',
+      delivery.supplierName,
+      `Pelunasan suplai ${delivery.productName} Rp ${totalBill.toLocaleString('id-ID')}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {delivery}};
   }
@@ -3819,6 +4096,13 @@ async function handleStaticFallback(
       createdAt: new Date().toISOString(),
     };
     db.ledger.unshift(entry);
+    recordLocalAuditLog(
+      db,
+      user,
+      'CATAT_KAS',
+      entry.category,
+      `${entry.type} Rp ${amount.toLocaleString('id-ID')} (${entry.paymentMethod}): ${description}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {entry}};
   }
@@ -3865,6 +4149,13 @@ async function handleStaticFallback(
       updatedAt: new Date().toISOString(),
     };
     db.kasbon.unshift(record);
+    recordLocalAuditLog(
+      db,
+      user,
+      'TAMBAH_KASBON',
+      customerName,
+      `Catat kasbon Rp ${amountDue.toLocaleString('id-ID')}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 201, storageMode: 'browser', data: {kasbon: record}};
   }
@@ -3913,6 +4204,13 @@ async function handleStaticFallback(
         activeShift.expectedCash += payAmount;
       }
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'BAYAR_KASBON',
+      record.customerName,
+      `Cicilan Rp ${payAmount.toLocaleString('id-ID')} via ${kasbonPayMethod}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {kasbon: record}};
   }
@@ -4034,6 +4332,13 @@ async function handleStaticFallback(
         });
       }
     }
+    recordLocalAuditLog(
+      db,
+      user,
+      'TANGANI_KOMPLAIN',
+      complaint.complaintNumber,
+      `Status -> ${nextStatus}: ${complaint.staffResponse || '-'}`
+    );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {complaint}};
   }
