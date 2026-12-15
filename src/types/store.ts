@@ -416,11 +416,35 @@ export interface AuthUser {
   role: DivisionRole;
 }
 
+export type CustomerType = 'PRIBADI' | 'WARUNG_USAHA';
+export type CustomerGender = 'L' | 'P' | '';
+export type CustomerAddressLabel = 'RUMAH' | 'WARUNG' | 'KANTOR' | 'LAINNYA';
+export type CustomerDeliverySlot = 'PAGI' | 'SIANG' | 'SORE' | 'BEBAS' | '';
+export type CustomerPaymentChoice = 'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET' | '';
+
 export interface CustomerProfile {
   id: string;
   name: string;
   phone: string;
   defaultAddress: string;
   savedCoords?: GeoPoint | null;
+  nickname?: string;
+  email?: string;
+  avatarPhoto?: string;
+  gender?: CustomerGender;
+  birthDate?: string;
+  secondaryPhone?: string;
+  customerType?: CustomerType;
+  businessName?: string;
+  addressLabel?: CustomerAddressLabel;
+  rtRw?: string;
+  landmark?: string;
+  preferredDeliveryMethod?: 'cod' | 'pickup' | '';
+  preferredDeliveryZone?: DeliveryZone | '';
+  preferredPaymentMethod?: CustomerPaymentChoice;
+  preferredDeliverySlot?: CustomerDeliverySlot;
+  defaultDeliveryNote?: string;
+  allowPromoWhatsapp?: boolean;
   createdAt: string;
 }
+

@@ -2,6 +2,12 @@ import type {
   ComplaintCategory,
   ComplaintResolution,
   ComplaintStatus,
+  CustomerAddressLabel,
+  CustomerDeliverySlot,
+  CustomerGender,
+  CustomerPaymentChoice,
+  CustomerProfile,
+  CustomerType,
   DeliveryCheckpoint,
   DeliveryZone,
   DivisionRole,
@@ -16,7 +22,8 @@ import type {
   StoreOrderStepItem,
   StoreSettings,
   StoreTestimonialItem,
-} from '../types/store';
+} from '../types/store.ts';
+import {isValidUploadedPhoto} from './imageHelpers.ts';
 
 function daysFromNowIso(days: number): string {
   const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -2161,5 +2168,215 @@ export function sanitizeStorefrontContent(
     addressPlaceholder: cleanText(raw.addressPlaceholder, current.addressPlaceholder, 140),
   };
 }
+
+export const CUSTOMER_ADDRESS_LABEL_NAMES: Record<CustomerAddressLabel, string> = {
+  RUMAH: 'Rumah Tinggal',
+  WARUNG: 'Warung / Toko',
+  KANTOR: 'Kantor / Tempat Kerja',
+  LAINNYA: 'Alamat Lainnya',
+};
+
+export const CUSTOMER_DELIVERY_SLOT_LABELS: Record<
+  Exclude<CustomerDeliverySlot, ''>,
+  string
+> = {
+  PAGI: 'Pagi (07.00 – 11.00 WIB)',
+  SIANG: 'Siang (11.00 – 15.00 WIB)',
+  SORE: 'Sore (15.00 – 19.00 WIB)',
+  BEBAS: 'Jam Bebas (Selama Toko Buka)',
+};
+
+const VALID_CUSTOMER_GENDERS = new Set<CustomerGender>(['', 'L', 'P']);
+const VALID_CUSTOMER_TYPES = new Set<CustomerType>(['PRIBADI', 'WARUNG_USAHA']);
+const VALID_ADDRESS_LABELS = new Set<CustomerAddressLabel>(['RUMAH', 'WARUNG', 'KANTOR', 'LAINNYA']);
+const VALID_DELIVERY_SLOTS = new Set<CustomerDeliverySlot>(['', 'PAGI', 'SIANG', 'SORE', 'BEBAS']);
+const VALID_PAYMENT_CHOICES = new Set<CustomerPaymentChoice>([
+  '',
+  'PAY_ON_DELIVERY',
+  'QRIS',
+  'TRANSFER',
+  'EWALLET',
+]);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function sanitizeCustomerOptionalFields(
+  incoming: unknown,
+  existing?: Partial<CustomerProfile> | null
+): Omit<CustomerProfile, 'id' | 'name' | 'phone' | 'defaultAddress' | 'savedCoords' | 'createdAt'> {
+  const raw =
+    incoming && typeof incoming === 'object' ? (incoming as Record<string, unknown>) : {};
+  const prev = existing || {};
+
+  const pickStr = (key: string, prevVal: string | undefined, maxLen: number): string => {
+    if (!(key in raw)) return (prevVal || '').trim().slice(0, maxLen);
+    return String(raw[key] ?? '').trim().slice(0, maxLen);
+  };
+
+  const nickname = pickStr('nickname', prev.nickname, 40);
+
+  let email = prev.email || '';
+  if ('email' in raw) {
+    const candidate = String(raw.email ?? '').trim().slice(0, 120);
+    email = candidate && EMAIL_PATTERN.test(candidate) ? candidate.toLowerCase() : '';
+  }
+
+  let avatarPhoto = prev.avatarPhoto || '';
+  if ('avatarPhoto' in raw) {
+    const candidate = raw.avatarPhoto;
+    if (!candidate) {
+      avatarPhoto = '';
+    } else if (isValidUploadedPhoto(candidate)) {
+      avatarPhoto = candidate.trim();
+    }
+  }
+
+  let gender: CustomerGender = prev.gender || '';
+  if ('gender' in raw) {
+    const g = String(raw.gender ?? '').trim().toUpperCase() as CustomerGender;
+    gender = VALID_CUSTOMER_GENDERS.has(g) ? g : '';
+  }
+
+  let birthDate = prev.birthDate || '';
+  if ('birthDate' in raw) {
+    const bd = String(raw.birthDate ?? '').trim();
+    birthDate = bd && DATE_PATTERN.test(bd) ? bd : '';
+  }
+
+  let secondaryPhone = prev.secondaryPhone || '';
+  if ('secondaryPhone' in raw) {
+    const sp = String(raw.secondaryPhone ?? '')
+      .replace(/[^\d+\-\s]/g, '')
+      .trim()
+      .slice(0, 20);
+    secondaryPhone = sp.replace(/\D/g, '').length >= 6 ? sp : '';
+  }
+
+  let customerType: CustomerType = prev.customerType || 'PRIBADI';
+  if ('customerType' in raw) {
+    const ct = String(raw.customerType ?? '').trim().toUpperCase() as CustomerType;
+    customerType = VALID_CUSTOMER_TYPES.has(ct) ? ct : 'PRIBADI';
+  }
+
+  const businessName =
+    customerType === 'WARUNG_USAHA' ? pickStr('businessName', prev.businessName, 80) : '';
+
+  let addressLabel: CustomerAddressLabel = prev.addressLabel || 'RUMAH';
+  if ('addressLabel' in raw) {
+    const al = String(raw.addressLabel ?? '').trim().toUpperCase() as CustomerAddressLabel;
+    addressLabel = VALID_ADDRESS_LABELS.has(al) ? al : 'RUMAH';
+  }
+
+  const rtRw = pickStr('rtRw', prev.rtRw, 40);
+  const landmark = pickStr('landmark', prev.landmark, 140);
+
+  let preferredDeliveryMethod: 'cod' | 'pickup' | '' = prev.preferredDeliveryMethod || '';
+  if ('preferredDeliveryMethod' in raw) {
+    const dm = String(raw.preferredDeliveryMethod ?? '').trim().toLowerCase();
+    preferredDeliveryMethod = dm === 'cod' || dm === 'pickup' ? dm : '';
+  }
+
+  let preferredDeliveryZone: DeliveryZone | '' = prev.preferredDeliveryZone || '';
+  if ('preferredDeliveryZone' in raw) {
+    const dz = String(raw.preferredDeliveryZone ?? '').trim().toUpperCase();
+    preferredDeliveryZone =
+      dz === 'SEKITAR_GANG_MAKAM' || dz === 'LUAR_GANG_MAKAM' ? dz : '';
+  }
+
+  let preferredPaymentMethod: CustomerPaymentChoice = prev.preferredPaymentMethod || '';
+  if ('preferredPaymentMethod' in raw) {
+    const pm = String(raw.preferredPaymentMethod ?? '').trim().toUpperCase() as CustomerPaymentChoice;
+    preferredPaymentMethod = VALID_PAYMENT_CHOICES.has(pm) ? pm : '';
+  }
+
+  let preferredDeliverySlot: CustomerDeliverySlot = prev.preferredDeliverySlot || '';
+  if ('preferredDeliverySlot' in raw) {
+    const ds = String(raw.preferredDeliverySlot ?? '').trim().toUpperCase() as CustomerDeliverySlot;
+    preferredDeliverySlot = VALID_DELIVERY_SLOTS.has(ds) ? ds : '';
+  }
+
+  const defaultDeliveryNote = pickStr('defaultDeliveryNote', prev.defaultDeliveryNote, 200);
+  const allowPromoWhatsapp =
+    'allowPromoWhatsapp' in raw
+      ? Boolean(raw.allowPromoWhatsapp)
+      : Boolean(prev.allowPromoWhatsapp);
+
+  return {
+    nickname,
+    email,
+    avatarPhoto,
+    gender,
+    birthDate,
+    secondaryPhone,
+    customerType,
+    businessName,
+    addressLabel,
+    rtRw,
+    landmark,
+    preferredDeliveryMethod,
+    preferredDeliveryZone,
+    preferredPaymentMethod,
+    preferredDeliverySlot,
+    defaultDeliveryNote,
+    allowPromoWhatsapp,
+  };
+}
+
+export function buildCustomerProfileResponse(
+  record: CustomerProfile & {passcodeHash?: unknown}
+): CustomerProfile {
+  const {passcodeHash: _removed, ...rest} = record;
+  return {
+    id: rest.id,
+    name: rest.name,
+    phone: rest.phone,
+    defaultAddress: rest.defaultAddress,
+    savedCoords: rest.savedCoords ?? null,
+    ...sanitizeCustomerOptionalFields(rest, rest),
+    createdAt: rest.createdAt,
+  };
+}
+
+export function formatCustomerDeliveryAddress(customer?: CustomerProfile | null): string {
+  if (!customer) return 'Gang Makam, Gunung Batin Udik';
+  const parts = [customer.defaultAddress?.trim()];
+  if (customer.rtRw?.trim() && !customer.defaultAddress?.toLowerCase().includes(customer.rtRw.trim().toLowerCase())) {
+    parts.push(customer.rtRw.trim());
+  }
+  if (customer.landmark?.trim() && !customer.defaultAddress?.toLowerCase().includes(customer.landmark.trim().toLowerCase())) {
+    parts.push(`Patokan: ${customer.landmark.trim()}`);
+  }
+  return parts.filter(Boolean).join(', ') || 'Gang Makam, Gunung Batin Udik';
+}
+
+export function computeCustomerProfileCompleteness(customer?: CustomerProfile | null): {
+  filledCount: number;
+  totalCount: number;
+  percent: number;
+  missingLabels: string[];
+} {
+  if (!customer) {
+    return {filledCount: 0, totalCount: 8, percent: 0, missingLabels: []};
+  }
+  const checks: {label: string; done: boolean}[] = [
+    {label: 'Nama & Alamat Utama', done: Boolean(customer.name && customer.defaultAddress)},
+    {label: 'Foto Profil', done: Boolean(customer.avatarPhoto)},
+    {label: 'RT/RW & Patokan Rumah', done: Boolean(customer.rtRw || customer.landmark)},
+    {label: 'Pin Peta Lokasi', done: Boolean(customer.savedCoords)},
+    {label: 'Nama Panggilan / Jenis Pelanggan', done: Boolean(customer.nickname || customer.customerType === 'WARUNG_USAHA')},
+    {label: 'Email / Nomor HP Cadangan', done: Boolean(customer.email || customer.secondaryPhone)},
+    {label: 'Preferensi Pengiriman & Bayar', done: Boolean(customer.preferredDeliveryMethod || customer.preferredPaymentMethod)},
+    {label: 'Catatan / Jam Antar Favorit', done: Boolean(customer.preferredDeliverySlot || customer.defaultDeliveryNote)},
+  ];
+  const filledCount = checks.filter((c) => c.done).length;
+  const totalCount = checks.length;
+  return {
+    filledCount,
+    totalCount,
+    percent: Math.round((filledCount / totalCount) * 100),
+    missingLabels: checks.filter((c) => !c.done).map((c) => c.label),
+  };
+}
+
 
 

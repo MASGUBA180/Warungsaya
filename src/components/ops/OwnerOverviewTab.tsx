@@ -1832,11 +1832,36 @@ export function OwnerOverviewTab({
                         })
                         .map((cust) => (
                           <tr key={cust.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
-                            <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-100">
-                              {cust.name}
+                            <td className="py-3 px-4">
+                              <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                                {cust.name}
+                                {cust.nickname ? (
+                                  <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                                    ({cust.nickname})
+                                  </span>
+                                ) : null}
+                              </p>
+                              {(cust.customerType === 'WARUNG_USAHA' || cust.rtRw || cust.landmark) && (
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                                  {cust.customerType === 'WARUNG_USAHA'
+                                    ? cust.businessName
+                                      ? `Warung/Usaha: ${cust.businessName}`
+                                      : 'Pelanggan Warung/Usaha'
+                                    : null}
+                                  {cust.customerType === 'WARUNG_USAHA' && (cust.rtRw || cust.landmark)
+                                    ? ' · '
+                                    : null}
+                                  {[cust.rtRw, cust.landmark].filter(Boolean).join(' · ')}
+                                </p>
+                              )}
                             </td>
                             <td className="py-3 px-4 font-mono text-xs text-zinc-700 dark:text-zinc-300">
-                              {cust.phone}
+                              <span className="block">{cust.phone}</span>
+                              {cust.secondaryPhone && (
+                                <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+                                  Cadangan: {cust.secondaryPhone}
+                                </span>
+                              )}
                             </td>
                             <td className="py-3 px-4 text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                               {formatShortDate(cust.createdAt)}

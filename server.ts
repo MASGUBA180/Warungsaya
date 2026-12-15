@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import net from 'node:net';
 import path from 'node:path';
 import express, {type NextFunction, type Request, type Response} from 'express';
-import {createServer as createViteServer} from 'vite';
 import {
   hashPasscode,
   loadDatabase,
@@ -31,10 +30,12 @@ import {
   type RoundingStep,
 } from './src/lib/scaleCalculator.ts';
 import {
+  buildCustomerProfileResponse,
   CATEGORY_FALLBACK_IMAGES,
   computeDeliveryFeeSummary,
   getVariantStockGrams,
   resolveStorefrontContent,
+  sanitizeCustomerOptionalFields,
   sanitizeStorefrontContent,
   setVariantStockGrams,
   STORE_CATEGORIES,
@@ -64,7 +65,7 @@ import type {
   WhatsappProvider,
 } from './src/types/store.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -246,14 +247,7 @@ function requireCustomerAuth(
     res.status(401).json({error: 'Silakan masuk ke akun pelanggan terlebih dahulu.'});
     return;
   }
-  req.customer = {
-    id: record.id,
-    name: record.name,
-    phone: record.phone,
-    defaultAddress: record.defaultAddress,
-    savedCoords: record.savedCoords ?? null,
-    createdAt: record.createdAt,
-  };
+  req.customer = buildCustomerProfileResponse(record);
   next();
 }
 
@@ -1164,6 +1158,14 @@ async function startServer() {
       });
       return;
     }
+    if (
+      typeof req.body?.email === 'string' &&
+      req.body.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(req.body.email.trim())
+    ) {
+      res.status(400).json({error: 'Format email opsional tidak valid.'});
+      return;
+    }
 
     const db = loadDatabase();
     if (db.customers.some((c) => normalizePhoneDigits(c.phone) === normalizedPhone)) {
@@ -1174,11 +1176,16 @@ async function startServer() {
     }
 
     const now = new Date().toISOString();
+    const optionalFields = sanitizeCustomerOptionalFields(req.body);
+    const parsedCoords =
+      req.body?.savedCoords !== undefined ? parseGeoPoint(req.body.savedCoords) : null;
     const newCustomer: StoredCustomer = {
       id: `cst-${crypto.randomUUID().slice(0, 8)}`,
       name,
       phone: normalizedPhone,
       defaultAddress: defaultAddress || 'Gang Makam, Gunung Batin Udik',
+      savedCoords: parsedCoords,
+      ...optionalFields,
       passcodeHash: hashPasscode(passcode),
       createdAt: now,
     };
@@ -1186,14 +1193,7 @@ async function startServer() {
     db.customers.push(newCustomer);
     saveDatabase(db);
 
-    const profile: CustomerProfile = {
-      id: newCustomer.id,
-      name: newCustomer.name,
-      phone: newCustomer.phone,
-      defaultAddress: newCustomer.defaultAddress,
-      savedCoords: newCustomer.savedCoords ?? null,
-      createdAt: newCustomer.createdAt,
-    };
+    const profile: CustomerProfile = buildCustomerProfileResponse(newCustomer);
 
     res.status(201).json({
       customerToken: signCustomerToken(profile),
@@ -1220,14 +1220,7 @@ async function startServer() {
       return;
     }
 
-    const profile: CustomerProfile = {
-      id: customer.id,
-      name: customer.name,
-      phone: customer.phone,
-      defaultAddress: customer.defaultAddress,
-      savedCoords: customer.savedCoords ?? null,
-      createdAt: customer.createdAt,
-    };
+    const profile: CustomerProfile = buildCustomerProfileResponse(customer);
 
     res.json({
       customerToken: signCustomerToken(profile),
@@ -1280,6 +1273,14 @@ async function startServer() {
         res.status(404).json({error: 'Akun pelanggan tidak ditemukan.'});
         return;
       }
+      if (
+        typeof req.body?.email === 'string' &&
+        req.body.email.trim() &&
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(req.body.email.trim())
+      ) {
+        res.status(400).json({error: 'Format email opsional tidak valid.'});
+        return;
+      }
       const nextName = String(req.body?.name || target.name).trim();
       const nextAddr = String(req.body?.defaultAddress || target.defaultAddress).trim();
       if (nextName.length >= 2) target.name = nextName;
@@ -1290,17 +1291,11 @@ async function startServer() {
         const parsed = parseGeoPoint(req.body.savedCoords);
         if (parsed) target.savedCoords = parsed;
       }
+      Object.assign(target, sanitizeCustomerOptionalFields(req.body, target));
 
       saveDatabase(db);
       res.json({
-        customer: {
-          id: target.id,
-          name: target.name,
-          phone: target.phone,
-          defaultAddress: target.defaultAddress,
-          savedCoords: target.savedCoords ?? null,
-          createdAt: target.createdAt,
-        },
+        customer: buildCustomerProfileResponse(target),
       });
     }
   );
@@ -2332,14 +2327,7 @@ async function startServer() {
           }))
         : [],
       customers: isLeadership
-        ? db.customers.map((c) => ({
-            id: c.id,
-            name: c.name,
-            phone: c.phone,
-            defaultAddress: c.defaultAddress,
-            savedCoords: c.savedCoords ?? null,
-            createdAt: c.createdAt,
-          }))
+        ? db.customers.map(buildCustomerProfileResponse)
         : [],
     });
   });
@@ -5448,6 +5436,7 @@ async function startServer() {
 
   // --- VITE / STATIC FRONTEND ---
   if (process.env.NODE_ENV !== 'production') {
+    const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {middlewareMode: true},
       appType: 'spa',

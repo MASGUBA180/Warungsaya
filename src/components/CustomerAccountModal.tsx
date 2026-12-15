@@ -2,6 +2,8 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Eye,
   EyeOff,
@@ -15,6 +17,7 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Store,
   Trash2,
   Truck,
   User,
@@ -29,6 +32,9 @@ import {
   COMPLAINT_CATEGORY_LABELS,
   COMPLAINT_RESOLUTION_LABELS,
   COMPLAINT_STATUS_LABELS,
+  computeCustomerProfileCompleteness,
+  CUSTOMER_ADDRESS_LABEL_NAMES,
+  CUSTOMER_DELIVERY_SLOT_LABELS,
   formatRupiah,
   formatShortDate,
   ORDER_STATUS_LABELS,
@@ -39,7 +45,13 @@ import type {
   ComplaintCategory,
   ComplaintRecord,
   ComplaintResolution,
+  CustomerAddressLabel,
+  CustomerDeliverySlot,
+  CustomerGender,
+  CustomerPaymentChoice,
   CustomerProfile,
+  CustomerType,
+  DeliveryZone,
   GeoPoint,
   KasbonRecord,
   Order,
@@ -84,6 +96,21 @@ export function CustomerAccountModal({
   const [phone, setPhone] = useState('');
   const [defaultAddress, setDefaultAddress] = useState('Gang Makam, Gunung Batin Udik');
   const [passcode, setPasscode] = useState('');
+  const [showRegisterOptional, setShowRegisterOptional] = useState(false);
+  const [regNickname, setRegNickname] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regCustomerType, setRegCustomerType] = useState<CustomerType>('PRIBADI');
+  const [regBusinessName, setRegBusinessName] = useState('');
+  const [regAddressLabel, setRegAddressLabel] = useState<CustomerAddressLabel>('RUMAH');
+  const [regRtRw, setRegRtRw] = useState('');
+  const [regLandmark, setRegLandmark] = useState('');
+  const [regPreferredDeliveryMethod, setRegPreferredDeliveryMethod] = useState<
+    'cod' | 'pickup' | ''
+  >('');
+  const [regPreferredDeliveryZone, setRegPreferredDeliveryZone] = useState<DeliveryZone | ''>('');
+  const [regPreferredPaymentMethod, setRegPreferredPaymentMethod] =
+    useState<CustomerPaymentChoice>('');
+  const [regDefaultDeliveryNote, setRegDefaultDeliveryNote] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [requestingOtp, setRequestingOtp] = useState(false);
@@ -129,6 +156,27 @@ export function CustomerAccountModal({
   const [editSavedCoords, setEditSavedCoords] = useState<GeoPoint | null>(
     customer?.savedCoords ?? null
   );
+  const [editAvatarPhoto, setEditAvatarPhoto] = useState('');
+  const [editNickname, setEditNickname] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editGender, setEditGender] = useState<CustomerGender>('');
+  const [editBirthDate, setEditBirthDate] = useState('');
+  const [editSecondaryPhone, setEditSecondaryPhone] = useState('');
+  const [editCustomerType, setEditCustomerType] = useState<CustomerType>('PRIBADI');
+  const [editBusinessName, setEditBusinessName] = useState('');
+  const [editAddressLabel, setEditAddressLabel] = useState<CustomerAddressLabel>('RUMAH');
+  const [editRtRw, setEditRtRw] = useState('');
+  const [editLandmark, setEditLandmark] = useState('');
+  const [editPreferredDeliveryMethod, setEditPreferredDeliveryMethod] = useState<
+    'cod' | 'pickup' | ''
+  >('');
+  const [editPreferredDeliveryZone, setEditPreferredDeliveryZone] = useState<DeliveryZone | ''>('');
+  const [editPreferredPaymentMethod, setEditPreferredPaymentMethod] =
+    useState<CustomerPaymentChoice>('');
+  const [editPreferredDeliverySlot, setEditPreferredDeliverySlot] =
+    useState<CustomerDeliverySlot>('');
+  const [editDefaultDeliveryNote, setEditDefaultDeliveryNote] = useState('');
+  const [editAllowPromoWhatsapp, setEditAllowPromoWhatsapp] = useState(false);
   const [profileSaved, setProfileSaved] = useState('');
   const [profileError, setProfileError] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -137,6 +185,29 @@ export function CustomerAccountModal({
   const [passMessage, setPassMessage] = useState('');
   const [passError, setPassError] = useState('');
   const [savingPass, setSavingPass] = useState(false);
+
+  const syncEditFieldsFromProfile = useCallback((prof: CustomerProfile) => {
+    setEditName(prof.name);
+    setEditAddr(prof.defaultAddress);
+    setEditSavedCoords(prof.savedCoords ?? null);
+    setEditAvatarPhoto(prof.avatarPhoto || '');
+    setEditNickname(prof.nickname || '');
+    setEditEmail(prof.email || '');
+    setEditGender(prof.gender || '');
+    setEditBirthDate(prof.birthDate || '');
+    setEditSecondaryPhone(prof.secondaryPhone || '');
+    setEditCustomerType(prof.customerType || 'PRIBADI');
+    setEditBusinessName(prof.businessName || '');
+    setEditAddressLabel(prof.addressLabel || 'RUMAH');
+    setEditRtRw(prof.rtRw || '');
+    setEditLandmark(prof.landmark || '');
+    setEditPreferredDeliveryMethod(prof.preferredDeliveryMethod || '');
+    setEditPreferredDeliveryZone(prof.preferredDeliveryZone || '');
+    setEditPreferredPaymentMethod(prof.preferredPaymentMethod || '');
+    setEditPreferredDeliverySlot(prof.preferredDeliverySlot || '');
+    setEditDefaultDeliveryNote(prof.defaultDeliveryNote || '');
+    setEditAllowPromoWhatsapp(Boolean(prof.allowPromoWhatsapp));
+  }, []);
 
   const fetchOrderHistory = useCallback(async () => {
     if (!customerToken) return;
@@ -223,9 +294,7 @@ export function CustomerAccountModal({
         setComplaints(meRes.data.complaints || []);
         setKasbonList(meRes.data.kasbon || []);
         if (meRes.data.customer) {
-          setEditName(meRes.data.customer.name);
-          setEditAddr(meRes.data.customer.defaultAddress);
-          setEditSavedCoords(meRes.data.customer.savedCoords ?? null);
+          syncEditFieldsFromProfile(meRes.data.customer);
         }
       }
     } catch {
@@ -234,7 +303,7 @@ export function CustomerAccountModal({
       setLoadingData(false);
       setLoadingOrders(false);
     }
-  }, [customerToken, onLogout, onOrdersSynced]);
+  }, [customerToken, onLogout, onOrdersSynced, syncEditFieldsFromProfile]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -245,12 +314,10 @@ export function CustomerAccountModal({
 
   useEffect(() => {
     if (customer) {
-      setEditName(customer.name);
-      setEditAddr(customer.defaultAddress);
-      setEditSavedCoords(customer.savedCoords ?? null);
+      syncEditFieldsFromProfile(customer);
       setSessionExpiredNotice('');
     }
-  }, [customer]);
+  }, [customer, syncEditFieldsFromProfile]);
 
   const orderSummary = useMemo(() => {
     const activeCount = orders.filter((o) =>
@@ -308,6 +375,11 @@ export function CustomerAccountModal({
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
   }, [customer?.name]);
+
+  const profileCompleteness = useMemo(
+    () => computeCustomerProfileCompleteness(customer),
+    [customer]
+  );
 
   const filteredOrders = useMemo(() => {
     const query = orderSearch.trim().toLowerCase();
@@ -414,6 +486,17 @@ export function CustomerAccountModal({
               phone: phone.trim(),
               defaultAddress: defaultAddress.trim(),
               passcode,
+              nickname: regNickname.trim(),
+              email: regEmail.trim(),
+              customerType: regCustomerType,
+              businessName: regCustomerType === 'WARUNG_USAHA' ? regBusinessName.trim() : '',
+              addressLabel: regAddressLabel,
+              rtRw: regRtRw.trim(),
+              landmark: regLandmark.trim(),
+              preferredDeliveryMethod: regPreferredDeliveryMethod,
+              preferredDeliveryZone: regPreferredDeliveryZone,
+              preferredPaymentMethod: regPreferredPaymentMethod,
+              defaultDeliveryNote: regDefaultDeliveryNote.trim(),
             }
           : {phone: phone.trim(), passcode};
 
@@ -524,6 +607,20 @@ export function CustomerAccountModal({
     }
   };
 
+  const handleAvatarPhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProfileError('');
+    setProfileSaved('');
+    try {
+      const compressed = await compressImageFileToDataUrl(file, 480, 0.78);
+      setEditAvatarPhoto(compressed);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Gagal memuat foto profil.');
+    }
+    e.target.value = '';
+  };
+
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!customerToken) return;
@@ -543,12 +640,29 @@ export function CustomerAccountModal({
             name: editName.trim(),
             defaultAddress: editAddr.trim(),
             savedCoords: editSavedCoords,
+            avatarPhoto: editAvatarPhoto,
+            nickname: editNickname.trim(),
+            email: editEmail.trim(),
+            gender: editGender,
+            birthDate: editBirthDate.trim(),
+            secondaryPhone: editSecondaryPhone.trim(),
+            customerType: editCustomerType,
+            businessName: editCustomerType === 'WARUNG_USAHA' ? editBusinessName.trim() : '',
+            addressLabel: editAddressLabel,
+            rtRw: editRtRw.trim(),
+            landmark: editLandmark.trim(),
+            preferredDeliveryMethod: editPreferredDeliveryMethod,
+            preferredDeliveryZone: editPreferredDeliveryZone,
+            preferredPaymentMethod: editPreferredPaymentMethod,
+            preferredDeliverySlot: editPreferredDeliverySlot,
+            defaultDeliveryNote: editDefaultDeliveryNote.trim(),
+            allowPromoWhatsapp: editAllowPromoWhatsapp,
           }),
         }
       );
       if (res.ok && res.data.customer) {
         onAuthenticated(customerToken, res.data.customer);
-        setProfileSaved('Profil, alamat & pin lokasi berhasil disimpan.');
+        setProfileSaved('Profil lengkap, alamat & preferensi belanja berhasil disimpan.');
       } else {
         setProfileError(res.data.error || 'Gagal menyimpan profil pelanggan.');
       }
@@ -602,16 +716,32 @@ export function CustomerAccountModal({
       >
         <div className="px-5 sm:px-6 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0 bg-zinc-50/70 dark:bg-zinc-900/70">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white flex items-center justify-center font-display text-sm font-bold shrink-0">
-              {customer ? customerInitials : <User className="w-4 h-4" aria-hidden="true" />}
-            </div>
+            {customer?.avatarPhoto ? (
+              <img
+                src={customer.avatarPhoto}
+                alt={customer.name}
+                className="w-10 h-10 rounded-xl object-cover border border-emerald-200 dark:border-emerald-800 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white flex items-center justify-center font-display text-sm font-bold shrink-0">
+                {customer ? customerInitials : <User className="w-4 h-4" aria-hidden="true" />}
+              </div>
+            )}
             <div className="min-w-0">
               <h2 className="font-display text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                {customer ? customer.name : 'Akun Pelanggan Warga'}
+                {customer
+                  ? customer.nickname
+                    ? `${customer.name} (${customer.nickname})`
+                    : customer.name
+                  : 'Akun Pelanggan Warga'}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                 {customer
-                  ? `${customer.phone} · ${customer.defaultAddress}`
+                  ? `${customer.phone}${
+                      customer.customerType === 'WARUNG_USAHA'
+                        ? ` · ${customer.businessName || 'Warung/Usaha'}`
+                        : ''
+                    } · ${customer.defaultAddress}`
                   : 'Masuk untuk melihat riwayat belanja tanpa mengetik ulang kode pesanan'}
               </p>
             </div>
@@ -760,20 +890,225 @@ export function CustomerAccountModal({
               )}
 
               {authMode === 'register' && (
-                <div>
-                  <label htmlFor="cust-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                    Alamat Utama Pengantaran
-                  </label>
-                  <input
-                    id="cust-addr"
-                    type="text"
-                    required
-                    value={defaultAddress}
-                    onChange={(e) => setDefaultAddress(e.target.value)}
-                    placeholder="Gang Makam RT ..., Gunung Batin Udik"
-                    className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                  />
-                </div>
+                <>
+                  <div>
+                    <label htmlFor="cust-addr" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                      Alamat Utama Pengantaran
+                    </label>
+                    <input
+                      id="cust-addr"
+                      type="text"
+                      required
+                      value={defaultAddress}
+                      onChange={(e) => setDefaultAddress(e.target.value)}
+                      placeholder="Gang Makam RT ..., Gunung Batin Udik"
+                      className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterOptional((v) => !v)}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/50 cursor-pointer"
+                    >
+                      <span>Lengkapi Data Opsional (Panggilan, Patokan, Preferensi)</span>
+                      {showRegisterOptional ? (
+                        <ChevronUp className="w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    {showRegisterOptional && (
+                      <div className="px-3.5 pb-3.5 pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label htmlFor="reg-nick" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nama Panggilan (Opsional)
+                            </label>
+                            <input
+                              id="reg-nick"
+                              type="text"
+                              value={regNickname}
+                              onChange={(e) => setRegNickname(e.target.value)}
+                              placeholder="Contoh: Bu Rina"
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="reg-email" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Email (Opsional)
+                            </label>
+                            <input
+                              id="reg-email"
+                              type="email"
+                              value={regEmail}
+                              onChange={(e) => setRegEmail(e.target.value)}
+                              placeholder="nama@email.com"
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label htmlFor="reg-type" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Tipe Pelanggan
+                            </label>
+                            <select
+                              id="reg-type"
+                              value={regCustomerType}
+                              onChange={(e) => setRegCustomerType(e.target.value as CustomerType)}
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            >
+                              <option value="PRIBADI">Rumah Tangga / Pribadi</option>
+                              <option value="WARUNG_USAHA">Warung / Usaha / Reseller</option>
+                            </select>
+                          </div>
+                          {regCustomerType === 'WARUNG_USAHA' ? (
+                            <div>
+                              <label htmlFor="reg-biz" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                                Nama Warung / Usaha (Opsional)
+                              </label>
+                              <input
+                                id="reg-biz"
+                                type="text"
+                                value={regBusinessName}
+                                onChange={(e) => setRegBusinessName(e.target.value)}
+                                placeholder="Contoh: Warung Bu Rina"
+                                className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label htmlFor="reg-addr-label" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                                Label Alamat
+                              </label>
+                              <select
+                                id="reg-addr-label"
+                                value={regAddressLabel}
+                                onChange={(e) =>
+                                  setRegAddressLabel(e.target.value as CustomerAddressLabel)
+                                }
+                                className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                              >
+                                {Object.entries(CUSTOMER_ADDRESS_LABEL_NAMES).map(([k, lbl]) => (
+                                  <option key={k} value={k}>
+                                    {lbl}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label htmlFor="reg-rtrw" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              RT / RW / Dusun (Opsional)
+                            </label>
+                            <input
+                              id="reg-rtrw"
+                              type="text"
+                              value={regRtRw}
+                              onChange={(e) => setRegRtRw(e.target.value)}
+                              placeholder="Contoh: RT 02 / RW 01"
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="reg-landmark" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Patokan Rumah (Opsional)
+                            </label>
+                            <input
+                              id="reg-landmark"
+                              type="text"
+                              value={regLandmark}
+                              onChange={(e) => setRegLandmark(e.target.value)}
+                              placeholder="Pagar hijau / depan mushola"
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label htmlFor="reg-deliv" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Pengiriman Favorit
+                            </label>
+                            <select
+                              id="reg-deliv"
+                              value={regPreferredDeliveryMethod}
+                              onChange={(e) =>
+                                setRegPreferredDeliveryMethod(
+                                  e.target.value as 'cod' | 'pickup' | ''
+                                )
+                              }
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            >
+                              <option value="">Pilih saat checkout</option>
+                              <option value="cod">Antar Kurir</option>
+                              <option value="pickup">Ambil di Toko</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="reg-zone" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Area Antar
+                            </label>
+                            <select
+                              id="reg-zone"
+                              value={regPreferredDeliveryZone}
+                              onChange={(e) =>
+                                setRegPreferredDeliveryZone(e.target.value as DeliveryZone | '')
+                              }
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            >
+                              <option value="">Otomatis</option>
+                              <option value="SEKITAR_GANG_MAKAM">Gang Makam</option>
+                              <option value="LUAR_GANG_MAKAM">Luar Gang Makam</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="reg-pay" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                              Cara Bayar Favorit
+                            </label>
+                            <select
+                              id="reg-pay"
+                              value={regPreferredPaymentMethod}
+                              onChange={(e) =>
+                                setRegPreferredPaymentMethod(
+                                  e.target.value as CustomerPaymentChoice
+                                )
+                              }
+                              className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                            >
+                              <option value="">Pilih saat checkout</option>
+                              <option value="PAY_ON_DELIVERY">COD / Tunai</option>
+                              <option value="QRIS">QRIS</option>
+                              <option value="TRANSFER">Transfer Bank</option>
+                              <option value="EWALLET">E-Wallet</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label htmlFor="reg-note" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                            Catatan Tetap Kurir (Opsional)
+                          </label>
+                          <input
+                            id="reg-note"
+                            type="text"
+                            value={regDefaultDeliveryNote}
+                            onChange={(e) => setRegDefaultDeliveryNote(e.target.value)}
+                            placeholder="Contoh: Titip di teras kalau pagar tertutup"
+                            className="w-full px-2.5 py-2 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
 
               <div>
@@ -1654,100 +1989,489 @@ export function CustomerAccountModal({
 
               {activeTab === 'profile' && (
                 <div className="space-y-5">
-                  {/* Account Identity Strip */}
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-11 h-11 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
-                        {customerInitials}
+                  {/* Account Identity & Completeness Strip */}
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {editAvatarPhoto || customer.avatarPhoto ? (
+                          <img
+                            src={editAvatarPhoto || customer.avatarPhoto}
+                            alt={customer.name}
+                            className="w-12 h-12 rounded-xl object-cover border border-emerald-200 dark:border-emerald-800 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-[#14532D] dark:bg-emerald-700 text-white font-display font-bold text-sm flex items-center justify-center shrink-0">
+                            {customerInitials}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                            {customer.name}
+                            {customer.nickname ? (
+                              <span className="ml-1.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                                ({customer.nickname})
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono truncate">
+                            {customer.phone} · Bergabung {formatShortDate(customer.createdAt)}
+                          </p>
+                          {customer.customerType === 'WARUNG_USAHA' && (
+                            <p className="inline-flex items-center gap-1 text-[11px] font-medium text-[#14532D] dark:text-emerald-400 mt-0.5">
+                              <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>
+                                {customer.businessName
+                                  ? `Pelanggan Warung / Usaha: ${customer.businessName}`
+                                  : 'Pelanggan Warung / Usaha'}
+                              </span>
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                          {customer.name}
-                        </p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono truncate">
-                          {customer.phone} · Bergabung {formatShortDate(customer.createdAt)}
-                        </p>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={onLogout}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+                      >
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Keluar Akun</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onLogout}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
-                    >
-                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Keluar Akun</span>
-                    </button>
+
+                    <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                          Kelengkapan Profil Pelanggan
+                        </span>
+                        <span className="font-mono font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+                          {profileCompleteness.percent}% ({profileCompleteness.filledCount}/
+                          {profileCompleteness.totalCount})
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                        <div
+                          className="h-full bg-[#14532D] dark:bg-emerald-500 transition-[width] duration-300"
+                          style={{width: `${profileCompleteness.percent}%`}}
+                        />
+                      </div>
+                      {profileCompleteness.missingLabels.length > 0 && (
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Opsional belum diisi: {profileCompleteness.missingLabels.slice(0, 3).join(', ')}
+                          {profileCompleteness.missingLabels.length > 3 ? ', dll.' : ''}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                    {/* Left: Profile & Delivery Pin */}
+                    {/* Left: Complete Profile, Optional Fields, Address & Preferences */}
                     <form
                       onSubmit={handleSaveProfile}
-                      className="md:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-4"
+                      className="md:col-span-7 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-5 space-y-5"
                     >
-                      <div>
-                        <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                          Data Diri &amp; Alamat Pengantaran
-                        </h3>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                          Otomatis terisi saat Anda checkout belanja atau antar kurir.
-                        </p>
+                      {/* Section 1: Foto & Identitas */}
+                      <div className="space-y-3.5">
+                        <div>
+                          <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                            Data Diri &amp; Profil Opsional
+                          </h3>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Semua kolom opsional membantu kasir &amp; kurir mengenal pesanan Anda lebih cepat.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60">
+                          {editAvatarPhoto ? (
+                            <img
+                              src={editAvatarPhoto}
+                              alt="Foto profil"
+                              className="w-12 h-12 rounded-xl object-cover border border-zinc-300 dark:border-zinc-700 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-display font-bold text-sm flex items-center justify-center shrink-0">
+                              {customerInitials}
+                            </div>
+                          )}
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                              Foto Profil (Opsional)
+                            </p>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                              Format JPG, PNG, atau WebP (dikompres otomatis).
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer">
+                              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{editAvatarPhoto ? 'Ganti' : 'Unggah'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleAvatarPhotoChange}
+                                className="hidden"
+                              />
+                            </label>
+                            {editAvatarPhoto && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditAvatarPhoto('');
+                                  setProfileSaved('');
+                                }}
+                                aria-label="Hapus foto profil"
+                                className="p-1.5 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-phone" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nomor HP Utama (Terkunci)
+                            </label>
+                            <input
+                              id="prof-phone"
+                              type="text"
+                              disabled
+                              value={customer.phone}
+                              className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="prof-phone2" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nomor HP Cadangan (Opsional)
+                            </label>
+                            <input
+                              id="prof-phone2"
+                              type="tel"
+                              value={editSecondaryPhone}
+                              onChange={(e) => setEditSecondaryPhone(e.target.value)}
+                              placeholder="No. keluarga / penerima"
+                              className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-name" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nama Lengkap Pemesan
+                            </label>
+                            <input
+                              id="prof-name"
+                              type="text"
+                              required
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="prof-nick" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nama Panggilan / Sapaan (Opsional)
+                            </label>
+                            <input
+                              id="prof-nick"
+                              type="text"
+                              value={editNickname}
+                              onChange={(e) => setEditNickname(e.target.value)}
+                              placeholder="Contoh: Bu Rina / Mas Budi"
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-email" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Email (Opsional)
+                            </label>
+                            <input
+                              id="prof-email"
+                              type="email"
+                              value={editEmail}
+                              onChange={(e) => setEditEmail(e.target.value)}
+                              placeholder="nama@email.com"
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="prof-birth" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Tanggal Lahir (Opsional)
+                            </label>
+                            <input
+                              id="prof-birth"
+                              type="date"
+                              value={editBirthDate}
+                              onChange={(e) => setEditBirthDate(e.target.value)}
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-gender" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Jenis Kelamin (Opsional)
+                            </label>
+                            <select
+                              id="prof-gender"
+                              value={editGender}
+                              onChange={(e) => setEditGender(e.target.value as CustomerGender)}
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="">Tidak disebutkan</option>
+                              <option value="P">Perempuan</option>
+                              <option value="L">Laki-laki</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="prof-type" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Tipe Pelanggan (Opsional)
+                            </label>
+                            <select
+                              id="prof-type"
+                              value={editCustomerType}
+                              onChange={(e) => setEditCustomerType(e.target.value as CustomerType)}
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="PRIBADI">Rumah Tangga / Pribadi</option>
+                              <option value="WARUNG_USAHA">Warung / Usaha / Reseller</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        {editCustomerType === 'WARUNG_USAHA' && (
+                          <div>
+                            <label htmlFor="prof-biz" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Nama Warung / Usaha (Opsional)
+                            </label>
+                            <input
+                              id="prof-biz"
+                              type="text"
+                              value={editBusinessName}
+                              onChange={(e) => setEditBusinessName(e.target.value)}
+                              placeholder="Contoh: Warung Sembako Bu Tini"
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                        )}
                       </div>
 
-                      <div>
-                        <label htmlFor="prof-phone" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                          Nomor HP / WhatsApp Terdaftar
-                        </label>
-                        <input
-                          id="prof-phone"
-                          type="text"
-                          disabled
-                          value={customer.phone}
-                          className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 rounded-lg"
+                      {/* Section 2: Alamat & Patokan */}
+                      <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3.5">
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wide text-zinc-700 dark:text-zinc-300">
+                            Detail Alamat &amp; Patokan Pengantaran
+                          </h4>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Otomatis digabungkan ke alamat antar saat Anda checkout.
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-addr-label" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Label Alamat
+                            </label>
+                            <select
+                              id="prof-addr-label"
+                              value={editAddressLabel}
+                              onChange={(e) =>
+                                setEditAddressLabel(e.target.value as CustomerAddressLabel)
+                              }
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              {Object.entries(CUSTOMER_ADDRESS_LABEL_NAMES).map(([k, lbl]) => (
+                                <option key={k} value={k}>
+                                  {lbl}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="prof-rtrw" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              RT / RW &amp; Dusun (Opsional)
+                            </label>
+                            <input
+                              id="prof-rtrw"
+                              type="text"
+                              value={editRtRw}
+                              onChange={(e) => setEditRtRw(e.target.value)}
+                              placeholder="Contoh: RT 02 / RW 01, Dusun II"
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label htmlFor="prof-addr" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                            Alamat Jalan / Gang Utama
+                          </label>
+                          <textarea
+                            id="prof-addr"
+                            rows={2}
+                            required
+                            value={editAddr}
+                            onChange={(e) => setEditAddr(e.target.value)}
+                            className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="prof-landmark" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                            Patokan Rumah / Ciri Bangunan (Opsional)
+                          </label>
+                          <input
+                            id="prof-landmark"
+                            type="text"
+                            value={editLandmark}
+                            onChange={(e) => setEditLandmark(e.target.value)}
+                            placeholder="Contoh: Rumah cat krem pagar hijau, sebelah mushola"
+                            className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                        </div>
+
+                        <CustomerLocationPicker
+                          mapInstanceId="account-profile-pin-map"
+                          coords={editSavedCoords}
+                          onChangeCoords={(pt) => {
+                            setEditSavedCoords(pt);
+                            setProfileSaved('');
+                          }}
+                          addressText={editAddr}
+                          customerLabel={editName.trim() || customer.name}
+                          storeName={settings?.name}
+                          storeAddress={settings?.fullAddress}
+                          storeCoords={settings?.storeCoords}
                         />
                       </div>
 
-                      <div>
-                        <label htmlFor="prof-name" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                          Nama Lengkap Pemesan
-                        </label>
-                        <input
-                          id="prof-name"
-                          type="text"
-                          required
-                          value={editName}
-                          onChange={(e) => setEditName(e.target.value)}
-                          className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                        />
-                      </div>
+                      {/* Section 3: Preferensi Belanja & Pengantaran */}
+                      <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3.5">
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wide text-zinc-700 dark:text-zinc-300">
+                            Preferensi Belanja &amp; Pengantaran (Opsional)
+                          </h4>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                            Dipilih otomatis di keranjang belanja agar checkout lebih cepat.
+                          </p>
+                        </div>
 
-                      <div>
-                        <label htmlFor="prof-addr" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
-                          Alamat / Patokan Gang Utama
-                        </label>
-                        <textarea
-                          id="prof-addr"
-                          rows={2}
-                          required
-                          value={editAddr}
-                          onChange={(e) => setEditAddr(e.target.value)}
-                          className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                        />
-                      </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-pref-deliv" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Metode Pengiriman Favorit
+                            </label>
+                            <select
+                              id="prof-pref-deliv"
+                              value={editPreferredDeliveryMethod}
+                              onChange={(e) =>
+                                setEditPreferredDeliveryMethod(
+                                  e.target.value as 'cod' | 'pickup' | ''
+                                )
+                              }
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="">Pilih saat checkout</option>
+                              <option value="cod">Antar Kurir ke Rumah</option>
+                              <option value="pickup">Ambil Sendiri di Toko</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="prof-pref-zone" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Zona Antar Langganan
+                            </label>
+                            <select
+                              id="prof-pref-zone"
+                              value={editPreferredDeliveryZone}
+                              onChange={(e) =>
+                                setEditPreferredDeliveryZone(e.target.value as DeliveryZone | '')
+                              }
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="">Deteksi Otomatis / Default</option>
+                              <option value="SEKITAR_GANG_MAKAM">Gang Makam &amp; Sekitar</option>
+                              <option value="LUAR_GANG_MAKAM">Luar Gang Makam / Antardusun</option>
+                            </select>
+                          </div>
+                        </div>
 
-                      <CustomerLocationPicker
-                        mapInstanceId="account-profile-pin-map"
-                        coords={editSavedCoords}
-                        onChangeCoords={(pt) => {
-                          setEditSavedCoords(pt);
-                          setProfileSaved('');
-                        }}
-                        addressText={editAddr}
-                        customerLabel={editName.trim() || customer.name}
-                        storeName={settings?.name}
-                        storeAddress={settings?.fullAddress}
-                        storeCoords={settings?.storeCoords}
-                      />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="prof-pref-pay" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Cara Bayar Favorit
+                            </label>
+                            <select
+                              id="prof-pref-pay"
+                              value={editPreferredPaymentMethod}
+                              onChange={(e) =>
+                                setEditPreferredPaymentMethod(
+                                  e.target.value as CustomerPaymentChoice
+                                )
+                              }
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="">Pilih saat checkout</option>
+                              <option value="PAY_ON_DELIVERY">Bayar COD / Tunai di Toko</option>
+                              <option value="QRIS">QRIS</option>
+                              <option value="TRANSFER">Transfer Bank</option>
+                              <option value="EWALLET">E-Wallet (DANA/GoPay/OVO)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="prof-pref-slot" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                              Waktu Antar Favorit
+                            </label>
+                            <select
+                              id="prof-pref-slot"
+                              value={editPreferredDeliverySlot}
+                              onChange={(e) =>
+                                setEditPreferredDeliverySlot(
+                                  e.target.value as CustomerDeliverySlot
+                                )
+                              }
+                              className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                            >
+                              <option value="">Tidak ditentukan</option>
+                              {Object.entries(CUSTOMER_DELIVERY_SLOT_LABELS).map(([k, lbl]) => (
+                                <option key={k} value={k}>
+                                  {lbl}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label htmlFor="prof-pref-note" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                            Catatan Tetap untuk Kasir &amp; Kurir (Opsional)
+                          </label>
+                          <textarea
+                            id="prof-pref-note"
+                            rows={2}
+                            value={editDefaultDeliveryNote}
+                            onChange={(e) => setEditDefaultDeliveryNote(e.target.value)}
+                            placeholder="Contoh: Tolong pilih telur ukuran sedang; kalau pagar dikunci titip di teras."
+                            className="w-full px-3 py-2 text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                          />
+                        </div>
+
+                        <label className="flex items-start gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={editAllowPromoWhatsapp}
+                            onChange={(e) => setEditAllowPromoWhatsapp(e.target.checked)}
+                            className="mt-0.5 rounded border-zinc-300 dark:border-zinc-600 text-[#14532D] focus:ring-[#14532D]"
+                          />
+                          <span>
+                            Saya bersedia menerima info promo sembako &amp; jadwal toko melalui WhatsApp (opsional).
+                          </span>
+                        </label>
+                      </div>
 
                       {profileError && (
                         <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-2.5">
@@ -1765,7 +2489,7 @@ export function CustomerAccountModal({
                         disabled={savingProfile}
                         className="w-full py-2.5 px-4 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                       >
-                        {savingProfile ? 'Menyimpan...' : 'Simpan Profil & Alamat'}
+                        {savingProfile ? 'Menyimpan...' : 'Simpan Profil Lengkap & Preferensi'}
                       </button>
                     </form>
 

@@ -30,6 +30,8 @@ import {
 import {
   buildOrderVerificationCode,
   computeDeliveryFeeSummary,
+  CUSTOMER_DELIVERY_SLOT_LABELS,
+  formatCustomerDeliveryAddress,
   formatReceiptTaxLabel,
   formatRupiah,
   getVariantStockGrams,
@@ -142,12 +144,30 @@ export function CartDrawer({
       return {};
     }
   };
+  const buildDefaultNotesFromProfile = (cust?: CustomerProfile | null): string => {
+    if (!cust) return '';
+    const slotText =
+      cust.preferredDeliverySlot && cust.preferredDeliverySlot in CUSTOMER_DELIVERY_SLOT_LABELS
+        ? `Waktu: ${CUSTOMER_DELIVERY_SLOT_LABELS[cust.preferredDeliverySlot]}`
+        : '';
+    const noteText = cust.defaultDeliveryNote?.trim() || '';
+    return [slotText, noteText].filter(Boolean).join(' · ');
+  };
+
   const initialDraft = loadDraft();
+  const hasSavedDraftRef = useRef(Object.keys(initialDraft).length > 0);
+  const appliedCustomerPrefIdRef = useRef<string | null>(null);
 
   const [customerName, setCustomerName] = useState(customer?.name || '');
   const [phone, setPhone] = useState(customer?.phone || '');
   const [deliveryMethod, setDeliveryMethod] = useState<'cod' | 'pickup'>(
-    initialDraft.deliveryMethod === 'pickup' ? 'pickup' : 'cod'
+    initialDraft.deliveryMethod === 'pickup'
+      ? 'pickup'
+      : initialDraft.deliveryMethod === 'cod'
+        ? 'cod'
+        : customer?.preferredDeliveryMethod === 'pickup'
+          ? 'pickup'
+          : 'cod'
   );
   const [paymentChoice, setPaymentChoice] = useState<
     'PAY_ON_DELIVERY' | 'QRIS' | 'TRANSFER' | 'EWALLET'
@@ -155,15 +175,26 @@ export function CartDrawer({
     initialDraft.paymentChoice &&
       ['PAY_ON_DELIVERY', 'QRIS', 'TRANSFER', 'EWALLET'].includes(initialDraft.paymentChoice)
       ? initialDraft.paymentChoice
-      : 'PAY_ON_DELIVERY'
+      : customer?.preferredPaymentMethod &&
+          ['PAY_ON_DELIVERY', 'QRIS', 'TRANSFER', 'EWALLET'].includes(
+            customer.preferredPaymentMethod
+          )
+        ? customer.preferredPaymentMethod
+        : 'PAY_ON_DELIVERY'
   );
   const [areaZone, setAreaZone] = useState<'SEKITAR_GANG_MAKAM' | 'LUAR_GANG_MAKAM'>(
-    initialDraft.areaZone === 'LUAR_GANG_MAKAM' ? 'LUAR_GANG_MAKAM' : 'SEKITAR_GANG_MAKAM'
+    initialDraft.areaZone === 'LUAR_GANG_MAKAM'
+      ? 'LUAR_GANG_MAKAM'
+      : initialDraft.areaZone === 'SEKITAR_GANG_MAKAM'
+        ? 'SEKITAR_GANG_MAKAM'
+        : customer?.preferredDeliveryZone === 'LUAR_GANG_MAKAM'
+          ? 'LUAR_GANG_MAKAM'
+          : 'SEKITAR_GANG_MAKAM'
   );
   const [addressNote, setAddressNote] = useState(
-    initialDraft.addressNote || customer?.defaultAddress || 'Gang Makam, Gunung Batin Udik'
+    initialDraft.addressNote || formatCustomerDeliveryAddress(customer)
   );
-  const [notes, setNotes] = useState(initialDraft.notes || '');
+  const [notes, setNotes] = useState(initialDraft.notes || buildDefaultNotesFromProfile(customer));
   const [submitting, setSubmitting] = useState(false);
   const [confirmingQris, setConfirmingQris] = useState(false);
   const [qrisError, setQrisError] = useState('');
@@ -206,14 +237,35 @@ export function CartDrawer({
   }, [deliveryMethod, paymentChoice, areaZone, addressNote, notes, customerCoords]);
 
   useEffect(() => {
-    if (customer) {
-      setCustomerName((prev) => prev || customer.name);
-      setPhone((prev) => prev || customer.phone);
-      setAddressNote((prev) =>
-        prev === 'Gang Makam, Gunung Batin Udik' || !prev ? customer.defaultAddress : prev
-      );
-      if (customer.savedCoords) {
-        setCustomerCoords((prev) => prev ?? customer.savedCoords ?? null);
+    if (!customer) {
+      appliedCustomerPrefIdRef.current = null;
+      return;
+    }
+    setCustomerName((prev) => prev || customer.name);
+    setPhone((prev) => prev || customer.phone);
+    setAddressNote((prev) =>
+      prev === 'Gang Makam, Gunung Batin Udik' || !prev
+        ? formatCustomerDeliveryAddress(customer)
+        : prev
+    );
+    if (customer.savedCoords) {
+      setCustomerCoords((prev) => prev ?? customer.savedCoords ?? null);
+    }
+    const profileKey = `${customer.id}:${customer.preferredDeliveryMethod || ''}:${customer.preferredPaymentMethod || ''}:${customer.preferredDeliveryZone || ''}:${customer.preferredDeliverySlot || ''}:${customer.defaultDeliveryNote || ''}`;
+    if (!hasSavedDraftRef.current && appliedCustomerPrefIdRef.current !== profileKey) {
+      appliedCustomerPrefIdRef.current = profileKey;
+      if (customer.preferredDeliveryMethod) {
+        setDeliveryMethod(customer.preferredDeliveryMethod);
+      }
+      if (customer.preferredPaymentMethod) {
+        setPaymentChoice(customer.preferredPaymentMethod);
+      }
+      if (customer.preferredDeliveryZone) {
+        setAreaZone(customer.preferredDeliveryZone);
+      }
+      const profileNote = buildDefaultNotesFromProfile(customer);
+      if (profileNote) {
+        setNotes((prev) => prev || profileNote);
       }
     }
   }, [customer]);
@@ -481,8 +533,14 @@ export function CartDrawer({
     if (!customer) {
       setCustomerName('');
       setPhone('');
+      setNotes('');
+    } else {
+      setAddressNote(formatCustomerDeliveryAddress(customer));
+      if (customer.preferredDeliveryMethod) setDeliveryMethod(customer.preferredDeliveryMethod);
+      if (customer.preferredPaymentMethod) setPaymentChoice(customer.preferredPaymentMethod);
+      if (customer.preferredDeliveryZone) setAreaZone(customer.preferredDeliveryZone);
+      setNotes(buildDefaultNotesFromProfile(customer));
     }
-    setNotes('');
     setCustomerCoords(customer?.savedCoords ?? null);
     onClose();
   };
@@ -1187,10 +1245,26 @@ export function CartDrawer({
               </div>
 
               <div className="space-y-3">
-                <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Data Pemesan {customer ? '(Terisi dari Akun Anda)' : ''}</span>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Data Pemesan {customer ? '(Terisi dari Profil)' : ''}</span>
+                  </p>
+                  {customer &&
+                    (customer.preferredDeliveryMethod ||
+                      customer.preferredPaymentMethod ||
+                      customer.landmark ||
+                      customer.secondaryPhone) && (
+                      <span className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400">
+                        Preferensi tersimpan aktif
+                      </span>
+                    )}
+                </div>
+                {customer?.secondaryPhone && (
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Kontak cadangan profil: <span className="font-mono">{customer.secondaryPhone}</span>
+                  </p>
+                )}
 
                 <div>
                   <label htmlFor="order-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">

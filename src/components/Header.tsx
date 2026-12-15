@@ -172,8 +172,20 @@ export function Header({
               onClick={onOpenAccount}
               className="inline-flex items-center gap-1.5 text-[#14532D] dark:text-emerald-400 hover:text-[#166534] dark:hover:text-emerald-300 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{customer ? `Akun: ${customer.name.split(' ')[0]}` : 'Akun Saya'}</span>
+              {customer?.avatarPhoto ? (
+                <img
+                  src={customer.avatarPhoto}
+                  alt={customer.name}
+                  className="w-5 h-5 rounded-full object-cover border border-emerald-200 dark:border-emerald-700 shrink-0"
+                />
+              ) : (
+                <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {customer
+                  ? `Akun: ${customer.nickname || customer.name.split(' ')[0]}`
+                  : 'Akun Saya'}
+              </span>
             </button>
 
             <button
@@ -321,15 +333,25 @@ export function Header({
                 className="w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/50 text-[#14532D] dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/70 transition-colors cursor-pointer text-left"
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-[#14532D] dark:text-emerald-300 inline-flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4" aria-hidden="true" />
-                  </span>
+                  {customer?.avatarPhoto ? (
+                    <img
+                      src={customer.avatarPhoto}
+                      alt={customer.name}
+                      className="w-9 h-9 rounded-lg object-cover border border-emerald-200 dark:border-emerald-700 shrink-0"
+                    />
+                  ) : (
+                    <span className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-[#14532D] dark:text-emerald-300 inline-flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                  )}
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold truncate">
-                      {customer ? `Akun: ${customer.name}` : 'Akun Saya & Riwayat'}
+                      {customer
+                        ? `Akun: ${customer.nickname || customer.name}`
+                        : 'Akun Saya & Riwayat'}
                     </span>
                     <span className="block text-xs text-[#14532D]/80 dark:text-emerald-300/80 truncate">
-                      Riwayat belanja &amp; pesan ulang cepat
+                      Profil, riwayat belanja &amp; pesan ulang cepat
                     </span>
                   </span>
                 </span>

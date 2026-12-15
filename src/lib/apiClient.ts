@@ -15,6 +15,7 @@ import {
   type RoundingStep,
 } from './scaleCalculator';
 import {
+  buildCustomerProfileResponse,
   CATALOG_SEED_VERSION,
   CATEGORY_FALLBACK_IMAGES,
   computeDeliveryFeeSummary,
@@ -23,6 +24,7 @@ import {
   INITIAL_PUBLIC_PRODUCTS,
   migrateCatalogProductsToSeed,
   resolveStorefrontContent,
+  sanitizeCustomerOptionalFields,
   sanitizeStorefrontContent,
   SEED_VARIANT_COSTS,
   setVariantStockGrams,
@@ -67,14 +69,8 @@ interface LocalStaffRecord {
   createdAt: string;
 }
 
-interface LocalCustomerRecord {
-  id: string;
-  name: string;
-  phone: string;
-  defaultAddress: string;
-  savedCoords?: GeoPoint | null;
+interface LocalCustomerRecord extends CustomerProfile {
   passcodeHash: string;
-  createdAt: string;
 }
 
 interface LocalCustomerResetOtpRecord {
@@ -968,6 +964,18 @@ async function handleStaticFallback(
         data: {error: 'Nama min. 2 karakter, nomor HP valid, dan kata sandi min. 6 karakter.'},
       };
     }
+    if (
+      typeof body.email === 'string' &&
+      body.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email.trim())
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Format email opsional tidak valid.'},
+      };
+    }
     if (db.customers.some((c) => normalizePhoneDigits(c.phone) === phone)) {
       return {
         ok: false,
@@ -976,11 +984,16 @@ async function handleStaticFallback(
         data: {error: 'Nomor HP ini sudah terdaftar. Silakan masuk.'},
       };
     }
+    const optionalFields = sanitizeCustomerOptionalFields(body);
+    const parsedCoords =
+      body.savedCoords !== undefined ? parseLocalGeoPoint(body.savedCoords) : null;
     const rec: LocalCustomerRecord = {
       id: randomId('cst'),
       name,
       phone,
       defaultAddress: defaultAddress || 'Gang Makam, Gunung Batin Udik',
+      savedCoords: parsedCoords,
+      ...optionalFields,
       passcodeHash: await hashLocalPasscode(passcode),
       createdAt: new Date().toISOString(),
     };
@@ -988,14 +1001,7 @@ async function handleStaticFallback(
     writeLocalDb(db);
     const customerToken = randomId('ctok');
     memoryCustomerSessions.set(customerToken, rec.id);
-    const profile: CustomerProfile = {
-      id: rec.id,
-      name: rec.name,
-      phone: rec.phone,
-      defaultAddress: rec.defaultAddress,
-      savedCoords: rec.savedCoords ?? null,
-      createdAt: rec.createdAt,
-    };
+    const profile: CustomerProfile = buildCustomerProfileResponse(rec);
     return {ok: true, status: 201, storageMode: 'browser', data: {customerToken, customer: profile}};
   }
 
@@ -1013,14 +1019,7 @@ async function handleStaticFallback(
     }
     const customerToken = randomId('ctok');
     memoryCustomerSessions.set(customerToken, rec.id);
-    const profile: CustomerProfile = {
-      id: rec.id,
-      name: rec.name,
-      phone: rec.phone,
-      defaultAddress: rec.defaultAddress,
-      savedCoords: rec.savedCoords ?? null,
-      createdAt: rec.createdAt,
-    };
+    const profile: CustomerProfile = buildCustomerProfileResponse(rec);
     return {ok: true, status: 200, storageMode: 'browser', data: {customerToken, customer: profile}};
   }
 
@@ -1030,14 +1029,7 @@ async function handleStaticFallback(
       return {ok: false, status: 401, storageMode: 'browser', data: {error: 'Silakan masuk.'}};
     }
     const custPhoneDigits = normalizePhoneDigits(cust.phone);
-    const profile: CustomerProfile = {
-      id: cust.id,
-      name: cust.name,
-      phone: cust.phone,
-      defaultAddress: cust.defaultAddress,
-      savedCoords: cust.savedCoords ?? null,
-      createdAt: cust.createdAt,
-    };
+    const profile: CustomerProfile = buildCustomerProfileResponse(cust);
     const orders = db.orders
       .filter((o) => doesCustomerOwnLocalOrder(cust, o))
       .map(sanitizeOrderForLocalPublic);
@@ -1054,6 +1046,13 @@ async function handleStaticFallback(
     if (!cust) {
       return {ok: false, status: 401, storageMode: 'browser', data: {error: 'Silakan masuk.'}};
     }
+    if (
+      typeof body.email === 'string' &&
+      body.email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email.trim())
+    ) {
+      return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Format email opsional tidak valid.'}};
+    }
     if (String(body.name || '').trim().length >= 2) cust.name = String(body.name).trim();
     if (String(body.defaultAddress || '').trim().length >= 4) {
       cust.defaultAddress = String(body.defaultAddress).trim();
@@ -1064,20 +1063,14 @@ async function handleStaticFallback(
       const parsed = parseLocalGeoPoint(body.savedCoords);
       if (parsed) cust.savedCoords = parsed;
     }
+    Object.assign(cust, sanitizeCustomerOptionalFields(body, cust));
     writeLocalDb(db);
     return {
       ok: true,
       status: 200,
       storageMode: 'browser',
       data: {
-        customer: {
-          id: cust.id,
-          name: cust.name,
-          phone: cust.phone,
-          defaultAddress: cust.defaultAddress,
-          savedCoords: cust.savedCoords ?? null,
-          createdAt: cust.createdAt,
-        },
+        customer: buildCustomerProfileResponse(cust),
       },
     };
   }
@@ -1957,7 +1950,7 @@ async function handleStaticFallback(
             : [],
         staff: isLeadership ? db.staff.map(({passcodeHash: _h, ...rest}) => rest) : [],
         customers: isLeadership
-          ? db.customers.map(({passcodeHash: _h, ...rest}) => rest)
+          ? db.customers.map(buildCustomerProfileResponse)
           : [],
       },
     };

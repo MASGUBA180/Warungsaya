@@ -13,8 +13,8 @@ import type {
   AuditLogEntry,
   CashierShift,
   ComplaintRecord,
+  CustomerProfile,
   DivisionRole,
-  GeoPoint,
   KasbonRecord,
   LedgerEntry,
   Order,
@@ -35,14 +35,8 @@ export interface StoredStaff {
   createdAt: string;
 }
 
-export interface StoredCustomer {
-  id: string;
-  name: string;
-  phone: string;
-  defaultAddress: string;
-  savedCoords?: GeoPoint | null;
+export interface StoredCustomer extends CustomerProfile {
   passcodeHash: string;
-  createdAt: string;
 }
 
 export interface StoredWhatsappGateway {
