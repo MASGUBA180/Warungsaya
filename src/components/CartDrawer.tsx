@@ -541,6 +541,14 @@ export function CartDrawer({
                       ? 'Silakan bayar melalui E-Wallet toko sesuai nominal lalu konfirmasi ke kasir via WhatsApp.'
                       : 'Pesanan Anda telah masuk ke sistem kasir & gudang Toko Dimas Jaya.'}
               </p>
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#14532D] dark:text-emerald-400">
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {receipt.deliveryMethod === 'pickup'
+                    ? 'Siap diambil di toko ±10–15 menit setelah diproses kasir.'
+                    : 'Estimasi tiba ±20–45 menit setelah pesanan disiapkan.'}
+                </span>
+              </p>
               <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
                 Verifikasi: {buildOrderVerificationCode(receipt)} · {formatReceiptTaxLabel(settings.isPkp)}
               </p>
@@ -1070,6 +1078,10 @@ export function CartDrawer({
                             Perkiraan jarak titik rumah: ±{feeInfo.distanceKm.toFixed(1)} km (Radius lokal ≤ {feeInfo.localRadiusKm} km).
                           </p>
                         ) : null}
+                        <p className="flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-400 pt-0.5">
+                          <Clock className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                          <span>Estimasi tiba ±20–45 menit setelah pesanan disiapkan toko.</span>
+                        </p>
                       </div>
                     </motion.div>
                   ) : (
@@ -1092,7 +1104,9 @@ export function CartDrawer({
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-400">
                         <Clock className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                        <span>Jam buka: {settings.hours} · Tanpa biaya kirim</span>
+                        <span>
+                          Siap diambil ±10–15 menit setelah diproses · Jam buka: {settings.hours} · Tanpa biaya kirim
+                        </span>
                       </div>
                     </motion.div>
                   )}

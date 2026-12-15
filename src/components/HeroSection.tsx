@@ -144,6 +144,7 @@ export function HeroSection({
                 alt={`Suasana rak sembako dan pelayanan di ${settings.name}`}
                 className="w-full h-full object-cover"
                 fallbackLabel={settings.name}
+                loading="eager"
               />
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-5">
                 <div className="flex flex-wrap items-center gap-2">

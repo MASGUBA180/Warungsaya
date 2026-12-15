@@ -6,6 +6,7 @@ interface ResilientImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  loading?: 'lazy' | 'eager';
 }
 
 export function ResilientImage({
@@ -13,11 +14,14 @@ export function ResilientImage({
   alt,
   className = 'w-full h-full object-cover',
   fallbackLabel,
+  loading = 'lazy',
 }: ResilientImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     setHasError(false);
+    setIsLoaded(false);
   }, [src]);
 
   if (!src || hasError) {
@@ -39,9 +43,14 @@ export function ResilientImage({
     <img
       src={src}
       alt={alt}
+      loading={loading}
+      decoding="async"
       referrerPolicy="no-referrer"
+      onLoad={() => setIsLoaded(true)}
       onError={() => setHasError(true)}
-      className={className}
+      className={`${className} transition-opacity duration-200 motion-reduce:transition-none ${
+        isLoaded ? 'opacity-100' : 'opacity-0'
+      }`}
     />
   );
 }

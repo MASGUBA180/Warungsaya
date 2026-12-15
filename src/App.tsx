@@ -826,6 +826,7 @@ function AppContent() {
         onSendTestNotification={handleSendTestNotification}
         onOrderSynced={(ord) => processOrderStatusUpdates([ord])}
         onCatalogChanged={fetchStoreCatalog}
+        onReorderItems={handleReorderItems}
       />
 
       <CustomerAccountModal

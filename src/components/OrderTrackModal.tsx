@@ -9,6 +9,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  ShoppingBag,
   Smartphone,
   Trash2,
   Truck,
@@ -41,6 +42,7 @@ import type {
   DeliveryTrackingInfo,
   DeliveryZone,
   GeoPoint,
+  Order,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -64,11 +66,14 @@ interface TrackedOrder {
   notes?: string;
   status: OrderStatus;
   items: {
+    productId?: string;
     productName: string;
+    variantId?: string;
     variantLabel: string;
     quantity: number;
     unitPrice: number;
     isWeighedItem?: boolean;
+    weightGrams?: number;
     weightDisplay?: string;
     pricePerKg?: number;
   }[];
@@ -101,6 +106,7 @@ interface OrderTrackModalProps {
     updatedAt: string;
   }) => void;
   onCatalogChanged?: () => void;
+  onReorderItems?: (items: Order['items']) => void;
 }
 
 const DELIVERY_METHOD_LABELS: Record<TrackedOrder['deliveryMethod'], string> = {
@@ -136,6 +142,7 @@ export function OrderTrackModal({
   onSendTestNotification,
   onOrderSynced,
   onCatalogChanged,
+  onReorderItems,
 }: OrderTrackModalProps) {
   const [code, setCode] = useState(initialCode);
   const [phoneLast4, setPhoneLast4] = useState('');
@@ -563,6 +570,19 @@ export function OrderTrackModal({
                               : result.status === 'DIANTAR'
                                 ? 'Estimasi tiba 15–30 menit (kurir dalam perjalanan)'
                                 : 'Estimasi antar 20–45 menit setelah pesanan selesai disiapkan'}
+                          </span>
+                        </p>
+                      )}
+                    {result.deliveryMethod === 'pickup' &&
+                      (result.status === 'MENUNGGU' ||
+                        result.status === 'DISIAPKAN' ||
+                        result.status === 'DIANTAR') && (
+                        <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold text-[#14532D] dark:text-emerald-300 tabular-price">
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            {result.status === 'DIANTAR'
+                              ? 'Pesanan sudah siap diambil di kasir toko'
+                              : 'Siap diambil di toko ±10–15 menit setelah diproses'}
                           </span>
                         </p>
                       )}
@@ -1081,6 +1101,36 @@ export function OrderTrackModal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {onReorderItems &&
+                    result.items.some((item) => item.productId && item.variantId) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reorderPayload: Order['items'] = result.items
+                            .filter((item) => item.productId && item.variantId)
+                            .map((item) => ({
+                              productId: item.productId!,
+                              productName: item.productName,
+                              variantId: item.variantId!,
+                              variantLabel: item.variantLabel,
+                              unitPrice: item.unitPrice,
+                              costPrice: 0,
+                              quantity: item.quantity,
+                              isWeighedItem: item.isWeighedItem,
+                              weightGrams: item.weightGrams,
+                              weightDisplay: item.weightDisplay,
+                              pricePerKg: item.pricePerKg,
+                            }));
+                          onClose();
+                          onReorderItems(reorderPayload);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Pesan Lagi</span>
+                      </button>
+                    )}
+
                   <button
                     type="button"
                     onClick={() => window.print()}

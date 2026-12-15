@@ -29,7 +29,7 @@ export function toSafeCsvCell(value: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-export const CATALOG_SEED_VERSION = 7;
+export const CATALOG_SEED_VERSION = 8;
 
 export const DEPRECATED_BUNDLED_PRODUCT_IDS = [
   'sayur-hijau-harian',
@@ -155,7 +155,7 @@ export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
   heroTitle: 'Belanja Sembako & Kebutuhan Harian Dekat Rumah',
   heroDescription:
     'Toko Dimas Jaya melayani warga sekitar setiap hari. Tersedia sayur segar, lauk harian, beras & sembako lengkap, susu & popok bayi, perawatan diri, hingga gas LPG dan galon siap antar ke rumah.',
-  heroSearchPlaceholder: 'Cari beras, sayur segar, gas LPG, susu...',
+  heroSearchPlaceholder: 'Cari beras, telur, sayur...',
   heroPrimaryCta: 'Lihat Katalog Lengkap',
   heroSecondaryCta: 'Lokasi & Jam Buka',
   heroPhotoLabel: '',
@@ -167,7 +167,7 @@ export const DEFAULT_STOREFRONT_CONTENT: StorefrontContentConfig = {
   highlights: DEFAULT_STORE_HIGHLIGHTS_LIST.map((h) => ({...h})),
   catalogBadge: 'Katalog Toko · Stok & Harga Real-Time',
   catalogTitle: 'Daftar Kebutuhan Pokok, Sayur Segar & Minimarket',
-  catalogSearchPlaceholder: 'Cari beras, sayur, susu, gas LPG, obat...',
+  catalogSearchPlaceholder: 'Cari beras, sayur, susu, gas...',
   locationBadge: 'Lokasi Fisik & Area Layanan',
   locationTitle: '',
   showOrderGuide: true,
@@ -384,7 +384,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 12000,
     description:
       'Kangkung petik pagi daun hijau segar, batang renyah. Bebas pilih berat timbangan mulai 1 ons (Rp 1.200) sesuai kebutuhan masak.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/sayur_kangkung_segar_1797309342127.jpg',
     imageAlt: 'Kangkung segar siap timbang di Toko Dimas Jaya',
     variants: [
       {
@@ -434,7 +434,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 48000,
     description:
       'Cabai merah keriting segar pedas dan wangi. Bisa beli ecer mulai 1 ons (100 gram) sampai kiloan.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/sayur_cabai_merah_1797309341247.jpg',
     imageAlt: 'Cabai merah keriting segar',
     variants: [
       {
@@ -459,7 +459,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 16000,
     description:
       'Tomat merah segar berdaging tebal untuk sambal, tumisan, dan sayur sop. Bebas pilih berat timbangan mulai 1 ons.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/sayur_tomat_segar_1797309341359.jpg',
     imageAlt: 'Tomat sayur merah segar',
     variants: [
       {
@@ -484,7 +484,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 18000,
     description:
       'Wortel oranye manis dan renyah untuk sayur sop, capcay, atau jus sehat keluarga.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/sayur_wortel_segar_1797309342154.jpg',
     imageAlt: 'Wortel segar pilihan',
     variants: [
       {
@@ -509,7 +509,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 20000,
     description:
       'Kentang kuning pulen cocok untuk balado, perkedel, dan sayur sop harian.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/sayur_kentang_kuning_1797309342375.jpg',
     imageAlt: 'Kentang kuning segar',
     variants: [
       {
@@ -534,7 +534,7 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     pricePerKg: 24000,
     description:
       'Jeruk manis kaya vitamin C untuk konsumsi keluarga. Bisa beli mulai 1 ons, ½ kg, 1 kg, atau lebih.',
-    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    image: '/src/assets/images/buah_jeruk_manis_1797309343781.jpg',
     imageAlt: 'Jeruk manis segar',
     variants: [
       {
@@ -1907,7 +1907,11 @@ export function migrateCatalogProductsToSeed(
         description: seedProduct.description,
         sellByWeight: true,
         pricePerKg: effectivePricePerKg,
-        image: existing.image || seedProduct.image,
+        image:
+          !existing.image || existing.image === CATEGORY_FALLBACK_IMAGES['Sayur & Buah']
+            ? seedProduct.image
+            : existing.image,
+        imageAlt: seedProduct.imageAlt,
         variants: [nextVar],
       });
       continue;

@@ -486,6 +486,22 @@ function readLocalDb(): LocalStoreDb {
           parsed.settings.tagline = DEFAULT_STORE_SETTINGS.tagline;
         }
         if (
+          parsed.settings.storefrontContent?.heroSearchPlaceholder ===
+            'Cari beras, sayur segar, gas LPG, susu...' &&
+          DEFAULT_STORE_SETTINGS.storefrontContent
+        ) {
+          parsed.settings.storefrontContent.heroSearchPlaceholder =
+            DEFAULT_STORE_SETTINGS.storefrontContent.heroSearchPlaceholder;
+        }
+        if (
+          parsed.settings.storefrontContent?.catalogSearchPlaceholder ===
+            'Cari beras, sayur, susu, gas LPG, obat...' &&
+          DEFAULT_STORE_SETTINGS.storefrontContent
+        ) {
+          parsed.settings.storefrontContent.catalogSearchPlaceholder =
+            DEFAULT_STORE_SETTINGS.storefrontContent.catalogSearchPlaceholder;
+        }
+        if (
           parsed.settings.promoBanner?.title ===
             'Gratis Ongkir Gang Makam & Hemat Paket Sembako Harian' &&
           DEFAULT_STORE_SETTINGS.promoBanner
