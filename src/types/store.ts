@@ -95,11 +95,16 @@ export interface WhatsappNotification {
   sentAt: string;
 }
 
+export type VariantDiscountReason = 'NEAR_EXPIRY' | 'PRICE_DROP' | 'PROMO';
+
 export interface ProductVariant {
   id: string;
   label: string;
   sku?: string;
   price: number;
+  compareAtPrice?: number;
+  discountReason?: VariantDiscountReason;
+  discountNote?: string;
   costPrice?: number;
   stock: number;
   stockGrams?: number;

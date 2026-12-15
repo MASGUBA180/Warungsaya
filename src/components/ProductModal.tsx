@@ -10,7 +10,14 @@ import {
   SCALE_UNIT_SHORT,
   type ScaleUnit,
 } from '../lib/scaleCalculator';
-import {formatRupiah, getVariantStockGrams} from '../lib/storeData';
+import {
+  formatRupiah,
+  formatStockCountWithUnit,
+  getDiscountReasonBadge,
+  getVariantDiscountPercent,
+  getVariantStockGrams,
+  isVariantDiscounted,
+} from '../lib/storeData';
 import type {Product, ProductVariant} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
@@ -270,7 +277,9 @@ export function ProductModal({
                       </span>
                     ) : (
                       <span className={maxStock <= 0 ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
-                        {maxStock > 0 ? `Stok ${maxStock} unit` : 'Stok Habis'}
+                        {maxStock > 0
+                          ? `Stok ${formatStockCountWithUnit(maxStock, activeVariant.label)}`
+                          : 'Stok Habis'}
                       </span>
                     )}
                     {isWeighable && (
@@ -310,6 +319,35 @@ export function ProductModal({
                 >
                   {product.name}
                 </h3>
+
+                {isVariantDiscounted(activeVariant) && (() => {
+                  const badge = getDiscountReasonBadge(activeVariant.discountReason);
+                  const pct = getVariantDiscountPercent(activeVariant);
+                  return (
+                    <div
+                      className={`mt-2.5 rounded-lg border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        badge.tone === 'expiry'
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                          : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-[#14532D] dark:text-emerald-200'
+                      }`}
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {badge.label} · Hemat {pct}%
+                        </p>
+                        {activeVariant.discountNote && (
+                          <p className="text-[11px] opacity-90 mt-0.5">{activeVariant.discountNote}</p>
+                        )}
+                      </div>
+                      {activeVariant.compareAtPrice && (
+                        <span className="font-mono text-xs line-through opacity-75 tabular-price">
+                          {formatRupiah(activeVariant.compareAtPrice)}
+                          {isWeighable ? '/kg' : ''}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed mt-2">
                   {product.description}
@@ -549,8 +587,19 @@ export function ProductModal({
                                 aria-hidden="true"
                               />
                             )}
-                            <span className="relative z-10">
-                              {variant.label} · {formatRupiah(variant.price)}
+                            <span className="relative z-10 inline-flex items-center gap-1.5">
+                              <span>
+                                {variant.label} · {formatRupiah(variant.price)}
+                              </span>
+                              {isVariantDiscounted(variant) && variant.compareAtPrice && (
+                                <span
+                                  className={`line-through text-[10px] ${
+                                    isSelected ? 'text-white/70' : 'text-zinc-400 dark:text-zinc-500'
+                                  }`}
+                                >
+                                  {formatRupiah(variant.compareAtPrice)}
+                                </span>
+                              )}
                             </span>
                           </motion.button>
                         );

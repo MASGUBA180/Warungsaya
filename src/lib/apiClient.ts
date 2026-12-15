@@ -55,6 +55,7 @@ import type {
   StoreGalleryItem,
   StoreSettings,
   SupplierDelivery,
+  VariantDiscountReason,
   WhatsappGatewayPublicStatus,
   WhatsappNotification,
 } from '../types/store';
@@ -643,6 +644,8 @@ function appendLocalWhatsappNotification(
       (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''),
     storeName: db.settings.name,
     discountAmount: order.discountAmount,
+    cashPaid: trigger === 'POS_STRUK' ? order.cashPaid : undefined,
+    changeDue: trigger === 'POS_STRUK' ? order.changeDue : undefined,
     items: trigger === 'POS_STRUK' ? order.items : undefined,
   });
   const notif: WhatsappNotification = {
@@ -3575,6 +3578,44 @@ async function handleStaticFallback(
     if (body.costPrice !== undefined) variant.costPrice = Math.max(0, Math.round(Number(body.costPrice)));
     if (body.minStock !== undefined) variant.minStock = Math.max(0, Math.floor(Number(body.minStock)));
     if (body.expiryDate !== undefined) variant.expiryDate = String(body.expiryDate || '').trim() || undefined;
+    if (body.clearDiscount) {
+      delete variant.compareAtPrice;
+      delete variant.discountReason;
+      delete variant.discountNote;
+    } else {
+      if (body.compareAtPrice !== undefined) {
+        const nextCompare = Math.round(Number(body.compareAtPrice || 0));
+        if (Number.isFinite(nextCompare) && nextCompare > variant.price) {
+          variant.compareAtPrice = nextCompare;
+        } else {
+          delete variant.compareAtPrice;
+          delete variant.discountReason;
+          delete variant.discountNote;
+        }
+      }
+      if (variant.compareAtPrice && variant.compareAtPrice <= variant.price) {
+        delete variant.compareAtPrice;
+        delete variant.discountReason;
+        delete variant.discountNote;
+      }
+      if (
+        body.discountReason !== undefined &&
+        variant.compareAtPrice &&
+        variant.compareAtPrice > variant.price
+      ) {
+        const rawReason = String(body.discountReason || '').trim();
+        if (rawReason === 'NEAR_EXPIRY' || rawReason === 'PRICE_DROP' || rawReason === 'PROMO') {
+          variant.discountReason = rawReason;
+        }
+      }
+      if (
+        body.discountNote !== undefined &&
+        variant.compareAtPrice &&
+        variant.compareAtPrice > variant.price
+      ) {
+        variant.discountNote = String(body.discountNote || '').trim().slice(0, 120) || undefined;
+      }
+    }
     syncProductAvailability(product);
     const marginWarning = getLocalNegativeMarginWarning(product, variant);
     recordLocalAuditLog(
@@ -3583,6 +3624,97 @@ async function handleStaticFallback(
       'UBAH_HARGA',
       `${product.name} (${variant.label})`,
       `Jual Rp ${prevPrice}->Rp ${variant.price}, Modal Rp ${prevCost}->Rp ${variant.costPrice ?? 0}${marginWarning ? ' [MARGIN NEGATIF/IMPAS]' : ''}`
+    );
+    writeLocalDb(db);
+    return {ok: true, status: 200, storageMode: 'browser', data: {product, marginWarning}};
+  }
+
+  if (path.startsWith('/api/ops/products/') && path.endsWith('/discount') && method === 'POST') {
+    if (!['PEMILIK', 'DIREKTUR', 'GUDANG'].includes(user.role)) {
+      return {ok: false, status: 403, storageMode: 'browser', data: {error: 'Khusus Gudang / Pimpinan.'}};
+    }
+    const segments = path.split('/');
+    const productId = segments[4];
+    const variantId = segments[6];
+    const product = db.products.find((p) => p.id === productId);
+    const variant = product?.variants.find((v) => v.id === variantId);
+    if (!product || !variant) {
+      return {ok: false, status: 404, storageMode: 'browser', data: {error: 'Produk atau varian tidak ditemukan.'}};
+    }
+    const mode = String(body.mode || 'APPLY').toUpperCase();
+    if (mode === 'RESTORE') {
+      const prevPrice = variant.price;
+      const restoredPrice =
+        typeof variant.compareAtPrice === 'number' && variant.compareAtPrice > variant.price
+          ? variant.compareAtPrice
+          : variant.price;
+      variant.price = restoredPrice;
+      delete variant.compareAtPrice;
+      delete variant.discountReason;
+      delete variant.discountNote;
+      if (product.sellByWeight && product.variants[0]?.id === variant.id) {
+        product.pricePerKg = restoredPrice;
+      }
+      syncProductAvailability(product);
+      const marginWarning = getLocalNegativeMarginWarning(product, variant);
+      recordLocalAuditLog(
+        db,
+        user,
+        'PULIHKAN_HARGA',
+        `${product.name} (${variant.label})`,
+        `Kembalikan harga normal Rp ${prevPrice} -> Rp ${restoredPrice}`
+      );
+      writeLocalDb(db);
+      return {ok: true, status: 200, storageMode: 'browser', data: {product, marginWarning}};
+    }
+
+    const normalBase =
+      typeof variant.compareAtPrice === 'number' && variant.compareAtPrice > variant.price
+        ? variant.compareAtPrice
+        : variant.price;
+    const discountType = String(body.discountType || 'PERCENT').toUpperCase();
+    const rawValue = Number(body.discountValue ?? 0);
+    let nextPrice = variant.price;
+    if (discountType === 'FIXED_PRICE') {
+      if (!Number.isFinite(rawValue) || rawValue < 500) {
+        return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Harga promo minimal Rp 500.'}};
+      }
+      nextPrice = Math.round(rawValue);
+    } else {
+      if (!Number.isFinite(rawValue) || rawValue < 1 || rawValue > 90) {
+        return {ok: false, status: 400, storageMode: 'browser', data: {error: 'Persentase diskon harus 1% sampai 90%.'}};
+      }
+      const computed = Math.round((normalBase * (100 - rawValue)) / 100 / 100) * 100;
+      nextPrice = Math.max(500, Math.min(normalBase - 100, computed));
+    }
+    if (nextPrice >= normalBase) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Harga diskon harus lebih rendah dari harga normal.'},
+      };
+    }
+    const rawReason = String(body.reason || 'NEAR_EXPIRY').toUpperCase();
+    const reason: VariantDiscountReason =
+      rawReason === 'PRICE_DROP' || rawReason === 'PROMO' ? rawReason : 'NEAR_EXPIRY';
+    const note = String(body.note || '').trim().slice(0, 120) || undefined;
+    variant.compareAtPrice = normalBase;
+    variant.price = nextPrice;
+    variant.discountReason = reason;
+    variant.discountNote = note;
+    if (product.sellByWeight && product.variants[0]?.id === variant.id) {
+      product.pricePerKg = nextPrice;
+    }
+    syncProductAvailability(product);
+    const marginWarning = getLocalNegativeMarginWarning(product, variant);
+    const pct = Math.max(1, Math.round(((normalBase - nextPrice) / normalBase) * 100));
+    recordLocalAuditLog(
+      db,
+      user,
+      'TERAPKAN_DISKON',
+      `${product.name} (${variant.label})`,
+      `[${reason}] -${pct}%: Rp ${normalBase} -> Rp ${nextPrice}`
     );
     writeLocalDb(db);
     return {ok: true, status: 200, storageMode: 'browser', data: {product, marginWarning}};
@@ -3631,21 +3763,54 @@ async function handleStaticFallback(
       product.category = body.category as Exclude<ProductCategory, 'Semua'>;
     }
     if (String(body.description || '').trim()) product.description = String(body.description).trim();
+    const defaultUnitLabel = String(body.defaultUnitLabel || '').trim().slice(0, 48);
     if (typeof body.sellByWeight === 'boolean') {
-      product.sellByWeight = body.sellByWeight;
-      if (product.sellByWeight && product.variants[0]) {
-        product.pricePerKg = product.pricePerKg || product.variants[0].price;
-        product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
+      if (body.sellByWeight) {
+        product.sellByWeight = true;
+        if (product.variants[0]) {
+          product.pricePerKg = product.pricePerKg || product.variants[0].price;
+          product.variants[0].label = 'Timbang (per kg)';
+          product.variants[0].stockGrams = getVariantStockGrams(product.variants[0]);
+        }
         product.unitSummary = 'Pilih timbangan: 1 ons – 50 kg';
-      } else if (!product.sellByWeight) {
+      } else {
+        delete product.sellByWeight;
+        delete product.pricePerKg;
+        for (const v of product.variants) {
+          delete v.stockGrams;
+        }
+        if (product.variants[0]) {
+          if (defaultUnitLabel) {
+            product.variants[0].label = defaultUnitLabel;
+          } else if (/timbang/i.test(product.variants[0].label)) {
+            product.variants[0].label = '1 Pcs';
+          }
+        }
         product.unitSummary = product.variants.map((v) => v.label).join(' · ');
       }
+    } else if (!product.sellByWeight && defaultUnitLabel && product.variants[0]) {
+      product.variants[0].label = defaultUnitLabel;
+      product.unitSummary = product.variants.map((v) => v.label).join(' · ');
     }
-    if (body.pricePerKg !== undefined) {
+    if (!product.sellByWeight && body.unitPrice !== undefined && product.variants[0]) {
+      const nextUnitPrice = Math.round(Number(body.unitPrice));
+      if (Number.isFinite(nextUnitPrice) && nextUnitPrice >= 500) {
+        product.variants[0].price = nextUnitPrice;
+        if (
+          product.variants[0].compareAtPrice &&
+          product.variants[0].compareAtPrice <= nextUnitPrice
+        ) {
+          delete product.variants[0].compareAtPrice;
+          delete product.variants[0].discountReason;
+          delete product.variants[0].discountNote;
+        }
+      }
+    }
+    if (body.pricePerKg !== undefined && product.sellByWeight) {
       const nextKg = Math.round(Number(body.pricePerKg));
       if (Number.isFinite(nextKg) && nextKg >= 500) {
         product.pricePerKg = nextKg;
-        if (product.sellByWeight && product.variants[0]) product.variants[0].price = nextKg;
+        if (product.variants[0]) product.variants[0].price = nextKg;
       }
     }
     if (

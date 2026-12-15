@@ -21,14 +21,21 @@ import {
 import {FormEvent, type KeyboardEvent, useEffect, useRef, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {renderQrDataUrl} from '../../lib/qris';
+import {buildCourierWhatsappMessage, normalizeWhatsappNumber} from '../../lib/qrisHelpers';
 import {
   buildOrderVerificationCode,
   DEFAULT_STORE_SETTINGS,
+  extractShortUnitWord,
   formatRupiah,
   formatShortDate,
+  getDiscountReasonBadge,
+  getProductSellingMode,
+  getVariantDiscountPercent,
   getVariantStockGrams,
+  isVariantDiscounted,
   ORDER_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
+  ProductSellingMode,
   STORE_CATEGORIES,
 } from '../../lib/storeData';
 import {
@@ -63,7 +70,6 @@ import {
   DEFAULT_SCALE_SETTINGS,
   formatGramsSummary,
   formatRupiahInt,
-  formatWeighedItemDescription,
 } from '../../lib/scaleCalculator';
 
 type PosBasketItem =
@@ -121,45 +127,34 @@ interface CashierPosTabProps {
 
 const HELD_POS_KEY = 'tdj_pos_held_v1';
 
-function buildPosWhatsappReceiptLink(order: Order, storeName = 'Toko Dimas Jaya'): string {
+function buildPosWhatsappReceiptLink(
+  order: Order & {cashPaid?: number; changeDue?: number},
+  storeName = 'Toko Dimas Jaya'
+): string {
   const digits = (order.phone || '').replace(/\D/g, '');
-  const waPhone =
-    digits.length >= 8
-      ? digits.startsWith('0')
-        ? `62${digits.slice(1)}`
-        : digits.startsWith('62')
-          ? digits
-          : `62${digits}`
-      : '';
-  const itemLines = order.items
-    .map((i) => {
-      if (i.isWeighedItem) {
-        const roundNote =
-          i.rawSubtotalBeforeRounding !== undefined &&
-          i.rawSubtotalBeforeRounding !== i.unitPrice * i.quantity
-            ? ` (sblm bulat ${formatRupiah(i.rawSubtotalBeforeRounding)})`
-            : '';
-        return `- ${formatWeighedItemDescription(i)} = ${formatRupiah(
-          i.unitPrice * i.quantity
-        )}${roundNote}`;
-      }
-      return `- ${i.productName} (${i.variantLabel}) x${i.quantity}: ${formatRupiah(
-        i.unitPrice * i.quantity
-      )}`;
-    })
-    .join('\n');
-  const discountLine =
-    (order.discountAmount || 0) > 0
-      ? `\nDiskon: -${formatRupiah(order.discountAmount || 0)}`
-      : '';
-  const webLink =
-    typeof window !== 'undefined' && window.location?.origin
-      ? `\nLacak & belanja ulang di web: ${window.location.origin}/?lacak=${encodeURIComponent(order.orderNumber)}`
-      : '';
-  const text = `Struk Belanja *${storeName}*\nNo: #${order.orderNumber}\nPembeli: ${order.customerName}\n\n${itemLines}${discountLine}\n*Total: ${formatRupiah(order.total)}* (${order.paymentMethod})\n\nTerima kasih sudah berbelanja di ${storeName}.${webLink}`;
+  const waPhone = digits.length >= 8 ? normalizeWhatsappNumber(digits) : '';
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const message = buildCourierWhatsappMessage({
+    customerName: order.customerName || 'Pembeli Toko',
+    orderNumber: order.orderNumber,
+    courierName: order.courierName || 'Kasir Toko',
+    addressNote: order.addressNote || '',
+    total: order.total,
+    paymentStatus: order.paymentStatus,
+    paymentMethod: order.paymentMethod,
+    deliveryMethod: order.deliveryMethod,
+    trigger: 'POS_STRUK',
+    storeUrl: origin,
+    storeName,
+    discountAmount: order.discountAmount,
+    cashPaid: order.cashPaid,
+    changeDue: order.changeDue,
+    items: order.items,
+  });
   return waPhone
-    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
-    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
 function playOnlineOrderChime() {
@@ -226,7 +221,9 @@ export function CashierPosTab({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [searchPos, setSearchPos] = useState('');
   const [posCategory, setPosCategory] = useState<ProductCategory>('Semua');
+  const [posSellingMode, setPosSellingMode] = useState<'ALL' | ProductSellingMode>('ALL');
   const [posInStockOnly, setPosInStockOnly] = useState(false);
+  const [posPromoOnly, setPosPromoOnly] = useState(false);
   const [scanNotice, setScanNotice] = useState('');
   const [basket, setBasket] = useState<PosBasketItem[]>([]);
   const [customerName, setCustomerName] = useState('Pembeli Toko');
@@ -258,9 +255,13 @@ export function CashierPosTab({
   const [printingThermalId, setPrintingThermalId] = useState<string | null>(null);
   const [printerFeedback, setPrinterFeedback] = useState<{ok: boolean; text: string} | null>(null);
   const [sendingWaId, setSendingWaId] = useState<string | null>(null);
-  const [waFeedback, setWaFeedback] = useState<{orderId: string; ok: boolean; text: string} | null>(
-    null
-  );
+  const [waFeedback, setWaFeedback] = useState<{
+    orderId: string;
+    orderNumber: string;
+    ok: boolean;
+    text: string;
+    fallbackWaLink?: string;
+  } | null>(null);
 
   // Incoming online order audio alarm & closing summary toggle
   const [alarmEnabled, setAlarmEnabled] = useState(true);
@@ -335,7 +336,9 @@ export function CashierPosTab({
 
   const filteredProducts = products.filter((p) => {
     if (posCategory !== 'Semua' && p.category !== posCategory) return false;
+    if (posSellingMode !== 'ALL' && getProductSellingMode(p) !== posSellingMode) return false;
     if (posInStockOnly && !p.variants.some((v) => v.stock > 0)) return false;
+    if (posPromoOnly && !p.variants.some((v) => isVariantDiscounted(v))) return false;
     const q = searchPos.trim().toLowerCase();
     return (
       q === '' ||
@@ -886,12 +889,18 @@ export function CashierPosTab({
   };
 
   const handleSendOfficialWhatsappReceipt = async (order: Order) => {
+    const fallbackWaLink = buildPosWhatsappReceiptLink(
+      order,
+      settings?.name || 'Toko Dimas Jaya'
+    );
     const digits = (order.phone || '').replace(/\D/g, '');
     if (digits.length < 8) {
       setWaFeedback({
         orderId: order.id,
+        orderNumber: order.orderNumber,
         ok: false,
-        text: 'Nomor HP/WhatsApp pembeli belum diisi pada transaksi ini.',
+        text: 'Nomor HP/WhatsApp pembeli belum diisi pada transaksi ini. Buka WhatsApp manual untuk memilih kontak.',
+        fallbackWaLink,
       });
       return;
     }
@@ -899,7 +908,7 @@ export function CashierPosTab({
     setWaFeedback(null);
     try {
       const res = await apiFetch<{
-        notification?: {apiStatus?: string; apiDetail?: string};
+        notification?: {apiStatus?: string; apiDetail?: string; waLink?: string};
         error?: string;
       }>(`/api/ops/orders/${order.id}/whatsapp`, {
         method: 'POST',
@@ -912,26 +921,33 @@ export function CashierPosTab({
       if (!res.ok) {
         setWaFeedback({
           orderId: order.id,
+          orderNumber: order.orderNumber,
           ok: false,
-          text: res.data.error || 'Gagal mengirim struk WhatsApp.',
+          text: res.data.error || 'Gagal mengirim struk WhatsApp otomatis.',
+          fallbackWaLink,
         });
         return;
       }
       const n = res.data.notification;
+      const isSent = n?.apiStatus === 'SENT';
       setWaFeedback({
         orderId: order.id,
-        ok: n?.apiStatus === 'SENT',
-        text:
-          n?.apiStatus === 'SENT'
-            ? `Struk #${order.orderNumber} terkirim otomatis via API WhatsApp resmi.`
-            : n?.apiDetail || 'Notifikasi dicatat. Gunakan tombol Link WA manual bila API belum aktif.',
+        orderNumber: order.orderNumber,
+        ok: isSent,
+        text: isSent
+          ? `Struk #${order.orderNumber} terkirim otomatis via API WhatsApp resmi.`
+          : n?.apiDetail ||
+            'API WhatsApp belum aktif atau gagal merespons. Gunakan link WhatsApp manual.',
+        fallbackWaLink: isSent ? undefined : n?.waLink || fallbackWaLink,
       });
       await onRefresh();
     } catch {
       setWaFeedback({
         orderId: order.id,
+        orderNumber: order.orderNumber,
         ok: false,
-        text: 'Gagal terhubung ke server saat mengirim struk WhatsApp.',
+        text: 'Gagal terhubung ke server saat mengirim struk WhatsApp. Anda dapat membuka link WhatsApp manual.',
+        fallbackWaLink,
       });
     } finally {
       setSendingWaId(null);
@@ -1515,6 +1531,28 @@ export function CashierPosTab({
                   >
                     Stok Ada
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setPosPromoOnly((v) => !v)}
+                    className={`px-2.5 py-2 min-h-[38px] rounded-lg border text-xs font-medium whitespace-nowrap cursor-pointer ${
+                      posPromoOnly
+                        ? 'bg-amber-700 text-white border-amber-700'
+                        : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                    }`}
+                  >
+                    Promo / Exp
+                  </button>
+                  <select
+                    aria-label="Filter cara hitung kasir"
+                    value={posSellingMode}
+                    onChange={(e) => setPosSellingMode(e.target.value as 'ALL' | ProductSellingMode)}
+                    className="px-2.5 py-2 min-h-[38px] text-xs font-medium bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  >
+                    <option value="ALL">Semua Hitungan</option>
+                    <option value="IKAT_SEGAR">Per Ikat / Segar</option>
+                    <option value="KEMASAN">Per Pcs / Kemasan</option>
+                    <option value="TIMBANG">Timbang Ons/Kg</option>
+                  </select>
                 </div>
               </div>
 
@@ -1575,13 +1613,27 @@ export function CashierPosTab({
                               {product.category}
                               {isWeighable && (
                                 <span className="ml-1.5 text-[#14532D] dark:text-emerald-400 font-medium tabular-price">
-                                  · {formatRupiah(pricePerKg)}/kg
+                                  ·{' '}
+                                  {isVariantDiscounted(primaryVar) && primaryVar?.compareAtPrice && (
+                                    <span className="line-through text-zinc-400 mr-1">
+                                      {formatRupiah(primaryVar.compareAtPrice)}
+                                    </span>
+                                  )}
+                                  {formatRupiah(pricePerKg)}/kg
                                 </span>
                               )}
                             </p>
-                            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                              {product.name}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                                {product.name}
+                              </p>
+                              {isWeighable && isVariantDiscounted(primaryVar) && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                                  {getDiscountReasonBadge(primaryVar?.discountReason).shortLabel} -
+                                  {getVariantDiscountPercent(primaryVar)}%
+                                </span>
+                              )}
+                            </div>
                           </div>
                           {isWeighable && (
                             <span
@@ -1673,7 +1725,13 @@ export function CashierPosTab({
                                   }`}
                                 >
                                   <span className="tabular-price">
-                                    {variant.label} · {formatRupiah(variant.price)}{' '}
+                                    {variant.label} ·{' '}
+                                    {isVariantDiscounted(variant) && variant.compareAtPrice && (
+                                      <span className="line-through text-zinc-400 mr-1">
+                                        {formatRupiah(variant.compareAtPrice)}
+                                      </span>
+                                    )}
+                                    {formatRupiah(variant.price)}{' '}
                                     <span
                                       className={
                                         variant.stock <= 0 || isCriticalStock
@@ -1681,7 +1739,11 @@ export function CashierPosTab({
                                           : ''
                                       }
                                     >
-                                      ({variant.stock <= 0 ? 'Habis' : variant.stock})
+                                      (
+                                      {variant.stock <= 0
+                                        ? 'Habis'
+                                        : `${variant.stock} ${extractShortUnitWord(variant.label)}`}
+                                      )
                                     </span>
                                     {inCartQty > 0 && (
                                       <strong className="ml-1.5 text-[#14532D] dark:text-emerald-400">
@@ -1689,6 +1751,12 @@ export function CashierPosTab({
                                       </strong>
                                     )}
                                   </span>
+                                  {isVariantDiscounted(variant) && (
+                                    <span className="block text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                      {getDiscountReasonBadge(variant.discountReason).shortLabel} -
+                                      {getVariantDiscountPercent(variant)}%
+                                    </span>
+                                  )}
                                   {variant.sku && (
                                     <span className="block font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
                                       SKU: {variant.sku}
@@ -2526,6 +2594,41 @@ export function CashierPosTab({
           />
         </div>
 
+        {waFeedback && (
+          <div
+            role="status"
+            className={`mx-6 mt-4 px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              waFeedback.ok
+                ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
+                : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
+            }`}
+          >
+            <span>
+              <strong className="font-mono">#{waFeedback.orderNumber}</strong> · {waFeedback.text}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {!waFeedback.ok && waFeedback.fallbackWaLink && (
+                <a
+                  href={waFeedback.fallbackWaLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                  <span>Buka Link WA Manual</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setWaFeedback(null)}
+                className="px-2 py-1 rounded border border-current/25 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+
         {filteredPosOrders.length === 0 ? (
           <div className="p-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
             Belum ada riwayat transaksi kasir POS.
@@ -2567,25 +2670,32 @@ export function CashierPosTab({
                       {formatRupiah(ord.total)}
                     </td>
                     <td className="py-2.5 px-4 text-right">
-                      <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
-                        {whatsappAutoEnabled && (ord.phone || '').replace(/\D/g, '').length >= 8 && (
+                      <div className="inline-flex flex-nowrap justify-end items-center gap-1.5">
+                        {whatsappAutoEnabled &&
+                        (ord.phone || '').replace(/\D/g, '').length >= 8 ? (
                           <button
                             type="button"
                             disabled={sendingWaId === ord.id}
                             onClick={() => handleSendOfficialWhatsappReceipt(ord)}
-                            className="px-2.5 py-1.5 min-h-[36px] rounded bg-[#14532D] dark:bg-emerald-700 text-white font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
+                            title="Kirim struk otomatis ke WhatsApp pembeli"
+                            className="px-2.5 py-1.5 min-h-[36px] rounded bg-[#14532D] dark:bg-emerald-700 text-white font-medium hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                           >
-                            {sendingWaId === ord.id ? '...' : 'Kirim WA'}
+                            {sendingWaId === ord.id ? 'Mengirim...' : 'Kirim WA'}
                           </button>
+                        ) : (
+                          <a
+                            href={buildPosWhatsappReceiptLink(
+                              ord,
+                              settings?.name || 'Toko Dimas Jaya'
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Buka WhatsApp dengan teks struk siap kirim"
+                            className="inline-flex items-center px-2.5 py-1.5 min-h-[36px] rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
+                          >
+                            Kirim WA
+                          </a>
                         )}
-                        <a
-                          href={buildPosWhatsappReceiptLink(ord, settings?.name || 'Toko Dimas Jaya')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center px-2.5 py-1.5 min-h-[36px] rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 font-medium hover:bg-emerald-100 dark:hover:bg-emerald-900/60 whitespace-nowrap"
-                        >
-                          WA
-                        </a>
                         <button
                           type="button"
                           disabled={printingThermalId === ord.id}
@@ -2724,15 +2834,27 @@ export function CashierPosTab({
 
             <div className="p-5 overflow-y-auto space-y-4 print:overflow-visible print:p-2">
               {waFeedback && waFeedback.orderId === receiptModalOrder.id && (
-                <p
-                  className={`text-xs rounded-lg p-2.5 border print:hidden ${
+                <div
+                  role="status"
+                  className={`text-xs rounded-lg p-2.5 border flex flex-wrap items-center justify-between gap-2 print:hidden ${
                     waFeedback.ok
                       ? 'text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900'
                       : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900'
                   }`}
                 >
-                  {waFeedback.text}
-                </p>
+                  <span>{waFeedback.text}</span>
+                  {!waFeedback.ok && waFeedback.fallbackWaLink && (
+                    <a
+                      href={waFeedback.fallbackWaLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                      <span>Buka Link WA Manual</span>
+                    </a>
+                  )}
+                </div>
               )}
 
               <div className="bg-zinc-100 dark:bg-zinc-950/90 rounded-xl p-3 sm:p-4 print:bg-white print:p-0">

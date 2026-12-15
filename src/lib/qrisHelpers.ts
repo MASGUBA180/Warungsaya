@@ -294,6 +294,8 @@ export function buildCourierWhatsappMessage(params: {
   storeUrl?: string;
   storeName?: string;
   discountAmount?: number;
+  cashPaid?: number;
+  changeDue?: number;
   items?: {
     productName: string;
     variantLabel: string;
@@ -360,6 +362,20 @@ export function buildCourierWhatsappMessage(params: {
       lines.push(`Diskon: -${formatRupiahPlain(params.discountAmount)}`);
     }
     lines.push(`*Total Bayar:* *${totalStr}*`);
+    if (
+      params.paymentMethod === 'TUNAI' &&
+      typeof params.cashPaid === 'number' &&
+      params.cashPaid > 0
+    ) {
+      const computedChange = Math.max(
+        0,
+        typeof params.changeDue === 'number'
+          ? params.changeDue
+          : params.cashPaid - params.total
+      );
+      lines.push(`Tunai: ${formatRupiahPlain(params.cashPaid)}`);
+      lines.push(`Kembalian: ${formatRupiahPlain(computedChange)}`);
+    }
     lines.push('Terima kasih telah berbelanja!');
     if (trackUrl) {
       lines.push(`Detail pesanan: ${trackUrl}`);
@@ -443,11 +459,17 @@ export function buildCourierWhatsappLink(params: {
   storeUrl?: string;
   storeName?: string;
   discountAmount?: number;
+  cashPaid?: number;
+  changeDue?: number;
   items?: {
     productName: string;
     variantLabel: string;
     unitPrice: number;
     quantity: number;
+    isWeighedItem?: boolean;
+    weightDisplay?: string;
+    pricePerKg?: number;
+    rawSubtotalBeforeRounding?: number;
   }[];
 }): {waLink: string; message: string} {
   const waNum = normalizeWhatsappNumber(params.phone);

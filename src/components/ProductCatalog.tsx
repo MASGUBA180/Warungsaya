@@ -10,6 +10,7 @@ import {
   Minus,
   Package,
   PackageCheck,
+  Percent,
   Plus,
   RotateCcw,
   Rows3,
@@ -27,11 +28,20 @@ import {
 import {motion} from 'motion/react';
 import {useMemo, useState} from 'react';
 import {calculatePriceFromGrams, formatGramsSummary, formatRupiahInt} from '../lib/scaleCalculator';
-import {formatRupiah, getVariantStockGrams, resolveStorefrontContent, STORE_CATEGORIES} from '../lib/storeData';
+import {
+  formatRupiah,
+  formatStockCountWithUnit,
+  getDiscountReasonBadge,
+  getVariantDiscountPercent,
+  getVariantStockGrams,
+  isVariantDiscounted,
+  resolveStorefrontContent,
+  STORE_CATEGORIES,
+} from '../lib/storeData';
 import type {Product, ProductCategory, ProductVariant, StoreSettings} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
-type CatalogSortMode = 'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC' | 'STOCK_DESC';
+type CatalogSortMode = 'DEFAULT' | 'DISCOUNT_DESC' | 'PRICE_ASC' | 'PRICE_DESC' | 'STOCK_DESC';
 
 const CATEGORY_ICONS: Record<ProductCategory, typeof LayoutGrid> = {
   Semua: LayoutGrid,
@@ -92,6 +102,7 @@ export function ProductCatalog({
 }: ProductCatalogProps) {
   const [sortBy, setSortBy] = useState<CatalogSortMode>('DEFAULT');
   const [inStockOnly, setInStockOnly] = useState(false);
+  const [promoOnly, setPromoOnly] = useState(false);
   const [mobileViewMode, setMobileViewMode] = useState<'compact' | 'detail'>('compact');
   const content = resolveStorefrontContent(settings?.storefrontContent);
 
@@ -106,9 +117,15 @@ export function ProductCatalog({
           product.category.toLowerCase().includes(normalizedQuery) ||
           product.description.toLowerCase().includes(normalizedQuery);
         const hasAvailableStock = product.variants.some((v) => v.stock > 0);
-        return matchesSearch && (!inStockOnly || hasAvailableStock);
+        const hasDiscount = product.variants.some((v) => isVariantDiscounted(v));
+        return matchesSearch && (!inStockOnly || hasAvailableStock) && (!promoOnly || hasDiscount);
       }),
-    [products, normalizedQuery, inStockOnly]
+    [products, normalizedQuery, inStockOnly, promoOnly]
+  );
+
+  const discountedProductCount = useMemo(
+    () => products.filter((p) => p.variants.some((v) => isVariantDiscounted(v))).length,
+    [products]
   );
 
   const categoryCounts = useMemo(() => {
@@ -130,6 +147,11 @@ export function ProductCatalog({
     .slice()
     .sort((a, b) => {
       if (sortBy === 'DEFAULT') return 0;
+      if (sortBy === 'DISCOUNT_DESC') {
+        const aPct = Math.max(0, ...a.variants.map((v) => getVariantDiscountPercent(v)));
+        const bPct = Math.max(0, ...b.variants.map((v) => getVariantDiscountPercent(v)));
+        return bPct - aPct;
+      }
       const aVar = a.variants.find((v) => v.stock > 0) ?? a.variants[0];
       const bVar = b.variants.find((v) => v.stock > 0) ?? b.variants[0];
       const aPrice =
@@ -148,12 +170,17 @@ export function ProductCatalog({
     });
 
   const hasActiveFilters =
-    selectedCategory !== 'Semua' || normalizedQuery !== '' || inStockOnly || sortBy !== 'DEFAULT';
+    selectedCategory !== 'Semua' ||
+    normalizedQuery !== '' ||
+    inStockOnly ||
+    promoOnly ||
+    sortBy !== 'DEFAULT';
 
   const handleResetFilters = () => {
     onSearchChange('');
     onSelectCategory('Semua');
     setInStockOnly(false);
+    setPromoOnly(false);
     setSortBy('DEFAULT');
   };
 
@@ -254,6 +281,22 @@ export function ProductCatalog({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {discountedProductCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={promoOnly}
+                  onClick={() => setPromoOnly((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    promoOnly
+                      ? 'bg-amber-700 text-white border-amber-700'
+                      : 'bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                  }`}
+                >
+                  <Percent className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Promo &amp; Hemat ({discountedProductCount})</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 aria-pressed={inStockOnly}
@@ -280,6 +323,7 @@ export function ProductCatalog({
                   className="pl-8 pr-3 py-2 min-h-[38px] text-xs font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                 >
                   <option value="DEFAULT">Urutan: Standar Toko</option>
+                  <option value="DISCOUNT_DESC">Promo: Diskon Terbesar</option>
                   <option value="PRICE_ASC">Harga: Termurah</option>
                   <option value="PRICE_DESC">Harga: Termahal</option>
                   <option value="STOCK_DESC">Stok: Terbanyak</option>
@@ -393,14 +437,16 @@ export function ProductCatalog({
           </div>
         ) : (
           <div
-            key={`${selectedCategory}-${inStockOnly ? 'stock' : 'all'}-${sortBy}`}
+            key={`${selectedCategory}-${inStockOnly ? 'stock' : 'all'}-${promoOnly ? 'promo' : 'all'}-${sortBy}`}
             className={`mt-6 sm:mt-8 grid ${
               mobileViewMode === 'compact' ? 'grid-cols-2 gap-3' : 'grid-cols-1 gap-5'
             } md:grid-cols-2 lg:grid-cols-3 sm:gap-6 lg:gap-8`}
           >
             {filteredProducts.map((product, index) => {
               const defaultVariant =
-                product.variants.find((v) => v.stock > 0) ?? product.variants[0];
+                product.variants.find((v) => v.stock > 0 && isVariantDiscounted(v)) ??
+                product.variants.find((v) => v.stock > 0) ??
+                product.variants[0];
               const pricePerKg = product.pricePerKg ?? defaultVariant?.price ?? 0;
               const isWeighable = Boolean(
                 product.sellByWeight && defaultVariant && pricePerKg >= 500 && onQuickAddWeighed
@@ -422,6 +468,18 @@ export function ProductCatalog({
               const oneOnsPrice = isWeighable
                 ? calculatePriceFromGrams({grossGrams: 100, pricePerKg}).finalSubtotal
                 : 0;
+              const isDiscounted = isVariantDiscounted(defaultVariant);
+              const discountPct = getVariantDiscountPercent(defaultVariant);
+              const discountBadge = isDiscounted
+                ? getDiscountReasonBadge(defaultVariant?.discountReason)
+                : null;
+              const comparePricePerKg =
+                isDiscounted && defaultVariant?.compareAtPrice ? defaultVariant.compareAtPrice : 0;
+              const oneOnsComparePrice =
+                isWeighable && comparePricePerKg > pricePerKg
+                  ? calculatePriceFromGrams({grossGrams: 100, pricePerKg: comparePricePerKg})
+                      .finalSubtotal
+                  : 0;
               const oneOnsQty =
                 isWeighable && defaultVariant
                   ? cartQuantities?.[`${product.id}__${defaultVariant.id}__w100`] || 0
@@ -447,7 +505,7 @@ export function ProductCatalog({
                       onClick={() => onSelectProduct(product)}
                       className="w-full text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500"
                     >
-                      <div className="aspect-4/3 w-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                      <div className="relative aspect-4/3 w-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
                         <ResilientImage
                           src={product.image}
                           alt={product.imageAlt}
@@ -455,6 +513,19 @@ export function ProductCatalog({
                           loading={index < 4 ? 'eager' : 'lazy'}
                           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         />
+                        {discountBadge && (
+                          <span
+                            className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-bold shadow-xs tabular-price ${
+                              discountBadge.tone === 'expiry'
+                                ? 'bg-amber-600 text-white'
+                                : discountBadge.tone === 'drop'
+                                  ? 'bg-[#14532D] text-white'
+                                  : 'bg-emerald-700 text-white'
+                            }`}
+                          >
+                            Hemat {discountPct}% · {discountBadge.shortLabel}
+                          </span>
+                        )}
                       </div>
 
                       <div className={isCompactMobile ? 'p-3 pb-2 sm:p-5 sm:pb-3' : 'p-5 pb-3'}>
@@ -477,7 +548,7 @@ export function ProductCatalog({
                             <span className={isOutOfStock ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
                               {isOutOfStock
                                 ? 'Habis'
-                                : `${defaultVariant.stock} unit`}
+                                : formatStockCountWithUnit(defaultVariant.stock, defaultVariant.label)}
                             </span>
                           )}
                           {isWeighable ? (
@@ -535,13 +606,27 @@ export function ProductCatalog({
                           <p className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                             1 ons
                           </p>
-                          <p className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
-                            {formatRupiahInt(oneOnsPrice)}
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            <p className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                              {formatRupiahInt(oneOnsPrice)}
+                            </p>
+                            {oneOnsComparePrice > oneOnsPrice && (
+                              <span className="text-[11px] text-zinc-400 dark:text-zinc-500 line-through tabular-price">
+                                {formatRupiahInt(oneOnsComparePrice)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {comparePricePerKg > pricePerKg && (
+                            <p className="text-[10px] text-zinc-400 dark:text-zinc-500 line-through tabular-price">
+                              {formatRupiah(comparePricePerKg)}/kg
+                            </p>
+                          )}
+                          <p className="text-[10px] sm:text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price truncate">
+                            {formatRupiah(pricePerKg)}/kg
                           </p>
                         </div>
-                        <p className="text-[10px] sm:text-xs font-medium text-[#14532D] dark:text-emerald-400 tabular-price truncate">
-                          {formatRupiah(pricePerKg)}/kg
-                        </p>
                       </div>
 
                       {isCompactMobile && (
@@ -630,9 +715,16 @@ export function ProductCatalog({
                         <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 truncate">
                           {defaultVariant.label}
                         </p>
-                        <p className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
-                          {formatRupiah(defaultVariant.price)}
-                        </p>
+                        <div className="flex items-baseline gap-1.5 flex-wrap">
+                          <p className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                            {formatRupiah(defaultVariant.price)}
+                          </p>
+                          {isDiscounted && defaultVariant.compareAtPrice && (
+                            <span className="text-[11px] text-zinc-400 dark:text-zinc-500 line-through tabular-price">
+                              {formatRupiah(defaultVariant.compareAtPrice)}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {inCartQty > 0 && onUpdateCartQuantity ? (

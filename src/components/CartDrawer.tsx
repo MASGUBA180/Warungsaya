@@ -29,6 +29,7 @@ import {
   formatDeliveryMethodLabel,
   normalizeWhatsappNumber,
 } from '../lib/qrisHelpers';
+import {calculatePriceFromGrams} from '../lib/scaleCalculator';
 import {
   buildOrderVerificationCode,
   computeDeliveryFeeSummary,
@@ -36,7 +37,9 @@ import {
   formatCustomerDeliveryAddress,
   formatReceiptTaxLabel,
   formatRupiah,
+  getVariantDiscountPercent,
   getVariantStockGrams,
+  isVariantDiscounted,
   parseStoreOpenStatus,
   resolveStorefrontContent,
 } from '../lib/storeData';
@@ -292,6 +295,25 @@ export function CartDrawer({
   if (!isOpen) return null;
 
   const subtotal = items.reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
+  const promoSavings = items.reduce((sum, item) => {
+    if (
+      item.isWeighedItem &&
+      item.weightGrams &&
+      item.variant.compareAtPrice &&
+      item.pricePerKg &&
+      item.variant.compareAtPrice > item.pricePerKg
+    ) {
+      const normalWeighed = calculatePriceFromGrams({
+        grossGrams: item.weightGrams,
+        pricePerKg: item.variant.compareAtPrice,
+      }).finalSubtotal;
+      return sum + Math.max(0, normalWeighed - item.variant.price) * item.quantity;
+    }
+    if (!item.isWeighedItem && isVariantDiscounted(item.variant) && item.variant.compareAtPrice) {
+      return sum + Math.max(0, item.variant.compareAtPrice - item.variant.price) * item.quantity;
+    }
+    return sum;
+  }, 0);
   const feeInfo = computeDeliveryFeeSummary({
     deliveryMethod,
     subtotal,
@@ -954,9 +976,23 @@ export function CartDrawer({
                             ? ` · @ ${formatRupiah(item.pricePerKg)}/kg`
                             : ''}
                         </p>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-price mt-1.5">
-                          {formatRupiah(item.variant.price * item.quantity)}
-                        </p>
+                        <div className="flex items-baseline gap-1.5 flex-wrap mt-1.5">
+                          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-price">
+                            {formatRupiah(item.variant.price * item.quantity)}
+                          </p>
+                          {!item.isWeighedItem &&
+                            isVariantDiscounted(item.variant) &&
+                            item.variant.compareAtPrice && (
+                              <span className="text-[11px] text-zinc-400 dark:text-zinc-500 line-through tabular-price">
+                                {formatRupiah(item.variant.compareAtPrice * item.quantity)}
+                              </span>
+                            )}
+                          {isVariantDiscounted(item.variant) && (
+                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                              Hemat {getVariantDiscountPercent(item.variant)}%
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex flex-col items-end gap-2 shrink-0">
@@ -1367,6 +1403,12 @@ export function CartDrawer({
             </div>
 
             <div className="p-6 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 space-y-2.5">
+              {promoSavings > 0 && (
+                <div className="flex items-center justify-between text-xs font-medium text-[#14532D] dark:text-emerald-400">
+                  <span>Hemat Diskon Promo</span>
+                  <span className="tabular-price">-{formatRupiah(promoSavings)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
                 <span>Subtotal Barang</span>
                 <span className="tabular-price">{formatRupiah(subtotal)}</span>

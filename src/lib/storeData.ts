@@ -16,12 +16,14 @@ import type {
   PaymentStatus,
   Product,
   ProductCategory,
+  ProductVariant,
   StorefrontContentConfig,
   StoreGalleryItem,
   StoreHighlightItem,
   StoreOrderStepItem,
   StoreSettings,
   StoreTestimonialItem,
+  VariantDiscountReason,
 } from '../types/store.ts';
 import {isValidUploadedPhoto} from './imageHelpers.ts';
 
@@ -303,8 +305,10 @@ export const SEED_VARIANT_COSTS: Record<string, number> = {
   'telur-kg': 24500,
   'terigu-kg': 11000,
   'margarin-200g': 7500,
-  'kangkung-kg': 8500,
-  'bayam-kg': 10000,
+  'kangkung-ikat': 2000,
+  'bayam-ikat': 2300,
+  'sawi-ikat': 2300,
+  'daun-bawang-seledri-ikat': 2000,
   'cabai-merah-kg': 39000,
   'tomat-kg': 12000,
   'wortel-kg': 14000,
@@ -386,24 +390,21 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     id: 'kangkung-segar',
     name: 'Kangkung Segar',
     category: 'Sayur & Buah',
-    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    unitSummary: '1 Ikat',
     availability: 'Segar Pagi Ini',
-    sellByWeight: true,
-    pricePerKg: 12000,
     description:
-      'Kangkung petik pagi daun hijau segar, batang renyah. Bebas pilih berat timbangan mulai 1 ons (Rp 1.200) sesuai kebutuhan masak.',
+      'Kangkung petik pagi daun hijau segar dan batang renyah, dijual praktis per ikat siap tumis.',
     image: '/src/assets/images/sayur_kangkung_segar_1797309342127.jpg',
-    imageAlt: 'Kangkung segar siap timbang di Toko Dimas Jaya',
+    imageAlt: 'Kangkung segar per ikat di Toko Dimas Jaya',
     variants: [
       {
-        id: 'kangkung-kg',
-        label: 'Timbang (per kg)',
+        id: 'kangkung-ikat',
+        label: '1 Ikat',
         sku: '8992001',
-        price: 12000,
-        stock: 25,
-        stockGrams: 25000,
-        minStock: 5,
-        expiryDate: daysFromNowIso(3),
+        price: 3000,
+        stock: 35,
+        minStock: 8,
+        expiryDate: daysFromNowIso(2),
       },
     ],
   },
@@ -411,24 +412,65 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     id: 'bayam-hijau-segar',
     name: 'Bayam Hijau Segar',
     category: 'Sayur & Buah',
-    unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
+    unitSummary: '1 Ikat',
     availability: 'Segar Pagi Ini',
-    sellByWeight: true,
-    pricePerKg: 14000,
     description:
-      'Bayam hijau segar petik pagi dari kebun warga sekitar Gunung Batin. Tinggal pilih timbangan 1 ons, 2,5 ons, ½ kg, atau sesuai kebutuhan.',
+      'Bayam hijau segar petik pagi dari kebun warga sekitar Gunung Batin, dijual per ikat besar siap sayur bening.',
     image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
-    imageAlt: 'Bayam hijau segar pilihan',
+    imageAlt: 'Bayam hijau segar per ikat pilihan',
     variants: [
       {
-        id: 'bayam-kg',
-        label: 'Timbang (per kg)',
+        id: 'bayam-ikat',
+        label: '1 Ikat',
         sku: '8992002',
-        price: 14000,
-        stock: 20,
-        stockGrams: 20000,
-        minStock: 5,
-        expiryDate: daysFromNowIso(3),
+        price: 3500,
+        stock: 30,
+        minStock: 8,
+        expiryDate: daysFromNowIso(2),
+      },
+    ],
+  },
+  {
+    id: 'sawi-hijau-segar',
+    name: 'Sawi Hijau / Caisim Segar',
+    category: 'Sayur & Buah',
+    unitSummary: '1 Ikat',
+    availability: 'Segar Pagi Ini',
+    description:
+      'Sawi hijau caisim segar daun lebar untuk campuran mi goreng, bakso, atau tumisan harian, dijual per ikat.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Sawi hijau caisim segar per ikat',
+    variants: [
+      {
+        id: 'sawi-ikat',
+        label: '1 Ikat',
+        sku: '8992009',
+        price: 3500,
+        stock: 25,
+        minStock: 6,
+        expiryDate: daysFromNowIso(2),
+      },
+    ],
+  },
+  {
+    id: 'daun-bawang-seledri',
+    name: 'Daun Bawang & Seledri',
+    category: 'Sayur & Buah',
+    unitSummary: '1 Ikat',
+    availability: 'Segar Pagi Ini',
+    description:
+      'Ikatan daun bawang dan seledri segar harum untuk pelengkap sayur sop, bakso, soto, dan telur dadar.',
+    image: CATEGORY_FALLBACK_IMAGES['Sayur & Buah'],
+    imageAlt: 'Daun bawang dan seledri segar per ikat',
+    variants: [
+      {
+        id: 'daun-bawang-seledri-ikat',
+        label: '1 Ikat',
+        sku: '8992010',
+        price: 3000,
+        stock: 24,
+        minStock: 6,
+        expiryDate: daysFromNowIso(2),
       },
     ],
   },
@@ -437,9 +479,9 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     name: 'Cabai Merah Keriting',
     category: 'Sayur & Buah',
     unitSummary: 'Pilih timbangan: 1 ons – 5 kg',
-    availability: 'Segar Pagi Ini',
+    availability: 'Harga Turun · Segar',
     sellByWeight: true,
-    pricePerKg: 48000,
+    pricePerKg: 40000,
     description:
       'Cabai merah keriting segar pedas dan wangi. Bisa beli ecer mulai 1 ons (100 gram) sampai kiloan.',
     image: '/src/assets/images/sayur_cabai_merah_1797309341247.jpg',
@@ -449,7 +491,10 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
         id: 'cabai-merah-kg',
         label: 'Timbang (per kg)',
         sku: '8992003',
-        price: 48000,
+        price: 40000,
+        compareAtPrice: 48000,
+        discountReason: 'PRICE_DROP',
+        discountNote: 'Harga pasar cabai merah sedang turun',
         stock: 15,
         stockGrams: 15000,
         minStock: 3,
@@ -689,7 +734,18 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     image: CATEGORY_FALLBACK_IMAGES['Lauk & Frozen'],
     imageAlt: 'Tahu putih segar',
     variants: [
-      {id: 'tahu-putih-isi10', label: 'Isi 10 Potong', sku: '8993001', price: 9000, stock: 20, minStock: 5, expiryDate: daysFromNowIso(3)},
+      {
+        id: 'tahu-putih-isi10',
+        label: 'Isi 10 Potong',
+        sku: '8993001',
+        price: 7500,
+        compareAtPrice: 9000,
+        discountReason: 'NEAR_EXPIRY',
+        discountNote: 'Diskon segar harian agar langsung habis terjual',
+        stock: 20,
+        minStock: 5,
+        expiryDate: daysFromNowIso(3),
+      },
     ],
   },
   {
@@ -1016,7 +1072,18 @@ export const INITIAL_PUBLIC_PRODUCTS: Product[] = [
     image: CATEGORY_FALLBACK_IMAGES['Snack & Roti'],
     imageAlt: 'Roti tawar kupas lembut',
     variants: [
-      {id: 'roti-tawar-kupas', label: '1 Pak Roti Tawar', sku: '8996001', price: 16500, stock: 14, minStock: 4, expiryDate: daysFromNowIso(6)},
+      {
+        id: 'roti-tawar-kupas',
+        label: '1 Pak Roti Tawar',
+        sku: '8996001',
+        price: 14000,
+        compareAtPrice: 16500,
+        discountReason: 'NEAR_EXPIRY',
+        discountNote: 'Cuci gudang batch minggu ini',
+        stock: 14,
+        minStock: 4,
+        expiryDate: daysFromNowIso(6),
+      },
     ],
   },
   {
@@ -1888,6 +1955,141 @@ export function setVariantStockGrams(
   variant.stock = clamped > 0 ? Math.max(1, Math.floor(clamped / 1000)) : 0;
 }
 
+export function getExpiryDaysRemaining(expiryDate?: string): number | null {
+  const raw = (expiryDate || '').trim();
+  if (!raw) return null;
+  const isoDayMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoDayMatch) {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const expStart = new Date(
+      Number(isoDayMatch[1]),
+      Number(isoDayMatch[2]) - 1,
+      Number(isoDayMatch[3])
+    ).getTime();
+    return Math.round((expStart - todayStart) / (1000 * 60 * 60 * 24));
+  }
+  const ts = new Date(raw).getTime();
+  if (!Number.isFinite(ts)) return null;
+  return Math.floor((ts - Date.now()) / (1000 * 60 * 60 * 24));
+}
+
+export function isVariantDiscounted(
+  variant?: Pick<ProductVariant, 'price' | 'compareAtPrice'> | null
+): boolean {
+  return Boolean(
+    variant &&
+      typeof variant.compareAtPrice === 'number' &&
+      Number.isFinite(variant.compareAtPrice) &&
+      variant.compareAtPrice > variant.price
+  );
+}
+
+export function getVariantDiscountPercent(
+  variant?: Pick<ProductVariant, 'price' | 'compareAtPrice'> | null
+): number {
+  if (!variant || !isVariantDiscounted(variant) || !variant.compareAtPrice) return 0;
+  return Math.max(
+    1,
+    Math.round(((variant.compareAtPrice - variant.price) / variant.compareAtPrice) * 100)
+  );
+}
+
+export function getDiscountReasonBadge(reason?: VariantDiscountReason): {
+  label: string;
+  shortLabel: string;
+  tone: 'expiry' | 'drop' | 'promo';
+} {
+  if (reason === 'NEAR_EXPIRY') {
+    return {
+      label: 'Cuci Gudang · Dekat Kadaluarsa',
+      shortLabel: 'Dekat Exp',
+      tone: 'expiry',
+    };
+  }
+  if (reason === 'PRICE_DROP') {
+    return {
+      label: 'Harga Sedang Turun',
+      shortLabel: 'Harga Turun',
+      tone: 'drop',
+    };
+  }
+  return {
+    label: 'Promo Toko',
+    shortLabel: 'Promo',
+    tone: 'promo',
+  };
+}
+
+export const WARUNG_UNIT_GROUPS: {group: string; labels: string[]}[] = [
+  {
+    group: 'Sayur & Pasar',
+    labels: ['1 Ikat', '1 Sisir', '1 Papan', '1 Potong', '1 Buah'],
+  },
+  {
+    group: 'Eceran / Harian',
+    labels: ['1 Pcs', '1 Bungkus', '1 Sachet', '1 Botol', '1 Kaleng'],
+  },
+  {
+    group: 'Grosir / Pak',
+    labels: ['1 Renceng', '1 Pak', '1 Kotak', '1 Slop', '1 Dus', '1 Karung'],
+  },
+];
+
+export type ProductSellingMode = 'TIMBANG' | 'IKAT_SEGAR' | 'KEMASAN';
+
+export function getProductSellingMode(product: Pick<Product, 'sellByWeight' | 'variants'>): ProductSellingMode {
+  if (product.sellByWeight) return 'TIMBANG';
+  const joinedLabels = product.variants.map((v) => v.label.toLowerCase()).join(' ');
+  if (/(ikat|sisir|papan|potong|buah)/.test(joinedLabels)) {
+    return 'IKAT_SEGAR';
+  }
+  return 'KEMASAN';
+}
+
+export function extractShortUnitWord(label?: string): string {
+  const norm = (label || '').trim().toLowerCase();
+  if (!norm) return 'unit';
+  if (norm.includes('ikat')) return 'ikat';
+  if (norm.includes('sisir')) return 'sisir';
+  if (norm.includes('papan')) return 'papan';
+  if (norm.includes('potong')) return 'ptg';
+  if (norm.includes('buah')) return 'buah';
+  if (norm.includes('pcs')) return 'pcs';
+  if (norm.includes('bungkus')) return 'bks';
+  if (norm.includes('sachet')) return 'sch';
+  if (norm.includes('renceng')) return 'rcg';
+  if (norm.includes('botol')) return 'btl';
+  if (norm.includes('kaleng')) return 'klg';
+  if (norm.includes('kotak') || norm.includes('box')) return 'ktk';
+  if (norm.includes('slop')) return 'slop';
+  if (norm.includes('dus')) return 'dus';
+  if (norm.includes('karung')) return 'krg';
+  if (norm.includes('galon')) return 'gln';
+  if (norm.includes('tabung')) return 'tbg';
+  if (norm.includes('loyang')) return 'lyg';
+  if (norm.includes('pouch')) return 'pch';
+  if (norm.includes('pack') || norm.includes('pak')) return 'pak';
+  if (norm.includes('tube')) return 'tube';
+  if (norm.includes('band')) return 'band';
+  return 'unit';
+}
+
+export function formatStockCountWithUnit(
+  stock: number,
+  variantLabel?: string
+): string {
+  return `${stock} ${extractShortUnitWord(variantLabel)}`;
+}
+
+export function getRecommendedExpiryDiscountPct(daysLeft: number | null): number {
+  if (daysLeft === null) return 10;
+  if (daysLeft <= 2) return 30;
+  if (daysLeft <= 5) return 20;
+  if (daysLeft <= 14) return 15;
+  return 10;
+}
+
 export function migrateCatalogProductsToSeed(
   existingProducts: Product[],
   seededProducts: Product[]
@@ -1903,6 +2105,19 @@ export function migrateCatalogProductsToSeed(
   for (const seedProduct of seededProducts) {
     const existing = existingMap.get(seedProduct.id);
     if (!existing) {
+      migratedSeeded.push({
+        ...seedProduct,
+        variants: seedProduct.variants.map((v) => ({...v})),
+      });
+      continue;
+    }
+
+    // Migrate legacy weighed leafy greens (kangkung-kg / bayam-kg) to per ikat
+    const isLegacyWeighedLeafy =
+      !seedProduct.sellByWeight &&
+      Boolean(existing.sellByWeight) &&
+      existing.variants.some((v) => v.id === 'kangkung-kg' || v.id === 'bayam-kg');
+    if (isLegacyWeighedLeafy) {
       migratedSeeded.push({
         ...seedProduct,
         variants: seedProduct.variants.map((v) => ({...v})),
@@ -1955,6 +2170,9 @@ export function migrateCatalogProductsToSeed(
         sku: ev.sku || seedVar.sku,
         expiryDate: ev.expiryDate || seedVar.expiryDate,
         costPrice: ev.costPrice === undefined ? seedVar.costPrice : ev.costPrice,
+        compareAtPrice: ev.compareAtPrice,
+        discountReason: ev.discountReason,
+        discountNote: ev.discountNote,
       };
     });
     const updatedName =
