@@ -466,6 +466,11 @@ export function StaffPortal({
     } catch {
       // ignore storage errors
     }
+    setLoginPasscode('');
+    setClaimPasscode('');
+    setAuthError('');
+    setShowProfileModal(false);
+    setMobileSidebarOpen(false);
     onStaffAuthChange(null, null);
     setOverview(null);
     setAuthTab(authStatus?.ownerClaimed ? 'login' : 'claim');
@@ -516,15 +521,15 @@ export function StaffPortal({
     const canClaimOwner = authStatus ? !authStatus.ownerClaimed : false;
 
     return (
-      <div className="min-h-screen bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6 transition-colors">
-        <div className="max-w-md w-full mx-auto my-auto space-y-6">
+      <div className="min-h-screen bg-gradient-to-br from-[#0F3F22] via-[#14532D] to-[#1D6B3C] dark:from-[#04170C] dark:via-[#082616] dark:to-[#0C3520] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6 transition-colors">
+        <div className="max-w-md w-full mx-auto my-auto space-y-4">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={onBackToStorefront}
-              className="inline-flex items-center gap-2 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-xl bg-white/15 hover:bg-white/25 border border-emerald-200/35 text-sm font-semibold text-white whitespace-nowrap shrink-0 shadow-sm transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Kembali ke Etalase Toko</span>
             </button>
 
@@ -533,36 +538,41 @@ export function StaffPortal({
               onClick={toggleTheme}
               aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-200/30 text-xs font-semibold text-emerald-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {isDark ? (
                 <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                  <Sun className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
                   <span>Terang</span>
                 </>
               ) : (
                 <>
-                  <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Moon className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
                   <span>Gelap</span>
                 </>
               )}
             </button>
           </div>
 
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 sm:p-8 space-y-6">
-            <div>
-              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Toko Dimas Jaya · Gang Makam, Gunung Batin Udik
-              </p>
-              <h1 className="font-display text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">
+          <div className="bg-white dark:bg-zinc-900 border border-emerald-200/70 dark:border-emerald-800/70 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="bg-gradient-to-r from-emerald-50 via-[#ECFDF5] to-emerald-50/70 dark:from-emerald-950/70 dark:via-emerald-900/40 dark:to-emerald-950/60 border-b border-emerald-100 dark:border-emerald-900/60 px-6 sm:px-8 py-5">
+              <div className="flex items-center gap-2.5 text-xs font-semibold text-[#14532D] dark:text-emerald-300">
+                <span className="w-7 h-7 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white inline-flex items-center justify-center shrink-0">
+                  <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                <span>Toko Dimas Jaya · Gang Makam, Gunung Batin Udik</span>
+              </div>
+              <h1 className="font-display text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-2.5 text-balance">
                 Portal Pemilik, Direktur &amp; Divisi Toko
               </h1>
-              <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1.5 leading-relaxed">
+              <p className="text-sm text-zinc-600 dark:text-zinc-300 mt-1.5 leading-relaxed">
                 {canClaimOwner && authTab === 'claim'
                   ? 'Buat ID dan kata sandi Pemilik Anda sekarang untuk masuk dan mengatur Direktur serta seluruh divisi toko.'
                   : 'Masuk menggunakan ID/username dan kata sandi akun Pemilik, Direktur, atau staf divisi.'}
               </p>
             </div>
+
+            <div className="p-6 sm:p-8 space-y-6">
 
             {!authStatus ? (
               <div className="space-y-3 animate-pulse py-4">
@@ -752,6 +762,7 @@ export function StaffPortal({
                 )}
               </>
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -804,9 +815,9 @@ export function StaffPortal({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row transition-colors">
+    <div className="min-h-screen bg-[#EEF5F0] dark:bg-[#07130C] text-zinc-900 dark:text-zinc-100 flex flex-col lg:flex-row transition-colors">
       {/* Desktop Sidebar navigation (256px) */}
-      <aside className="hidden lg:flex lg:w-64 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 flex-col justify-between shrink-0 print:hidden">
+      <aside className="hidden lg:flex lg:w-64 bg-white dark:bg-zinc-900 border-r border-emerald-200/80 dark:border-emerald-900/60 flex-col justify-between shrink-0 print:hidden">
         <div>
           <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2.5">
             {settings?.logoImage ? (
@@ -1097,7 +1108,7 @@ export function StaffPortal({
 
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
+        <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-emerald-200/80 dark:border-emerald-900/60 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1183,6 +1194,17 @@ export function StaffPortal({
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Etalase Toko</span>
               <span className="sm:hidden">Toko</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Keluar dari akun"
+              title="Keluar dari akun"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[38px] rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-950/70 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Keluar</span>
             </button>
           </div>
         </header>

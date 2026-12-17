@@ -2,6 +2,7 @@ import {
   ChevronRight,
   ExternalLink,
   Home,
+  LogOut,
   MapPinned,
   Menu,
   MessageCircle,
@@ -31,6 +32,7 @@ interface HeaderProps {
   onOpenCart: () => void;
   onOpenTracker: () => void;
   onOpenAccount: () => void;
+  onCustomerLogout?: () => void;
   onOpenPortal: () => void;
 }
 
@@ -45,6 +47,7 @@ export function Header({
   onOpenCart,
   onOpenTracker,
   onOpenAccount,
+  onCustomerLogout,
   onOpenPortal,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -93,7 +96,7 @@ export function Header({
           <button
             type="button"
             onClick={() => handleSelectSection('beranda')}
-            className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500 rounded-md px-1 -ml-1"
+            className="inline-flex items-center gap-2 min-w-0 font-display text-base sm:text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14532D] dark:focus-visible:ring-emerald-500 rounded-md px-1 -ml-1"
           >
             {logoImage ? (
               <img
@@ -106,13 +109,13 @@ export function Header({
                 <Store className="w-4 h-4" aria-hidden="true" />
               </span>
             )}
-            <span>{storeName}</span>
+            <span className="truncate max-w-[130px] sm:max-w-[200px] lg:max-w-[170px] xl:max-w-none">{storeName}</span>
           </button>
 
           {/* Zone 2: Concise single-line desktop nav links with crisp icons & active underline */}
           <nav
             aria-label="Navigasi utama"
-            className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-sm font-medium text-zinc-600 dark:text-zinc-300"
+            className="hidden lg:flex items-center gap-2.5 xl:gap-4 text-sm font-medium text-zinc-600 dark:text-zinc-300"
           >
             <button
               type="button"
@@ -181,12 +184,25 @@ export function Header({
               ) : (
                 <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               )}
-              <span>
+              <span className="max-w-[120px] truncate">
                 {customer
                   ? `Akun: ${customer.nickname || customer.name.split(' ')[0]}`
                   : 'Akun Saya'}
               </span>
             </button>
+
+            {customer && onCustomerLogout && (
+              <button
+                type="button"
+                onClick={onCustomerLogout}
+                aria-label="Keluar dari akun pelanggan"
+                title="Keluar dari akun pelanggan"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Keluar</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -262,6 +278,19 @@ export function Header({
                 </motion.span>
               )}
             </button>
+
+            {customer && onCustomerLogout && (
+              <button
+                type="button"
+                onClick={onCustomerLogout}
+                aria-label="Keluar dari akun pelanggan"
+                title="Keluar dari akun"
+                className="lg:hidden inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              >
+                <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Keluar</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -357,6 +386,30 @@ export function Header({
                 </span>
                 <ChevronRight className="w-4 h-4 text-[#14532D]/70 dark:text-emerald-400/70 shrink-0" aria-hidden="true" />
               </button>
+
+              {customer && onCustomerLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onCustomerLogout();
+                  }}
+                  className="w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/80 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 transition-colors cursor-pointer text-left"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-lg bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 inline-flex items-center justify-center shrink-0">
+                      <LogOut className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold truncate">Keluar dari Akun</span>
+                      <span className="block text-xs text-red-600/80 dark:text-red-300/80 truncate">
+                        Akhiri sesi pelanggan {customer.nickname || customer.name}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-red-500/80 dark:text-red-400/80 shrink-0" aria-hidden="true" />
+                </button>
+              )}
 
               <button
                 type="button"

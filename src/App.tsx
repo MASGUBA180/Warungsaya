@@ -678,6 +678,22 @@ function AppContent() {
     []
   );
 
+  const handleCustomerLogout = useCallback(
+    (showNotice = false) => {
+      setCustomerToken(null);
+      setCustomer(null);
+      try {
+        window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      if (showNotice) {
+        setToast({text: 'Anda telah keluar dari akun pelanggan.'});
+      }
+    },
+    []
+  );
+
   if (viewMode === 'portal') {
     return (
       <>
@@ -714,6 +730,9 @@ function AppContent() {
             setIsTrackerOpen(true);
           }}
           onOpenAccount={() => setIsAccountOpen(true)}
+          onCustomerLogout={
+            customer && customerToken ? () => handleCustomerLogout(true) : undefined
+          }
           onOpenPortal={() => setViewMode('portal')}
         />
 
@@ -844,15 +863,7 @@ function AppContent() {
           setCustomerToken(token);
           setCustomer(profile);
         }}
-        onLogout={() => {
-          setCustomerToken(null);
-          setCustomer(null);
-          try {
-            window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
-          } catch {
-            // ignore
-          }
-        }}
+        onLogout={() => handleCustomerLogout(false)}
         onOpenOrderTracker={(code) => {
           setTrackerInitialCode(code);
           setIsTrackerOpen(true);
