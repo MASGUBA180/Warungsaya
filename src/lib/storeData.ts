@@ -24,6 +24,9 @@ import type {
   StoreSettings,
   StoreTestimonialItem,
   VariantDiscountReason,
+  WarehouseUnitOption,
+  WarehouseUnitOptionGroup,
+  WarehouseUnitSettings,
 } from '../types/store.ts';
 import {isValidUploadedPhoto} from './imageHelpers.ts';
 
@@ -229,6 +232,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   ewalletInfo: 'DANA / GoPay / ShopeePay / OVO a.n. Toko Dimas Jaya — 085769535733',
   isPkp: false,
   npwp: '',
+  outsideHoursPolicy: 'ALLOW_PREORDER',
+  maskCustomerPhoneForStaff: false,
+  defaultKasbonLimit: 0,
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',
@@ -239,6 +245,29 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     targetCategory: 'Sayur & Buah',
   },
   storefrontContent: DEFAULT_STOREFRONT_CONTENT,
+  unitSettings: {
+    defaultSellingMode: 'UNIT',
+    defaultMinStock: 5,
+    options: [
+      {id: 'ikat', label: '1 Ikat', shortUnit: 'ikat', group: 'SEGAR_IKAT', enabled: true, defaultMinStock: 8, isBuiltIn: true},
+      {id: 'sisir', label: '1 Sisir', shortUnit: 'sisir', group: 'SEGAR_IKAT', enabled: true, defaultMinStock: 3, isBuiltIn: true},
+      {id: 'papan', label: '1 Papan', shortUnit: 'papan', group: 'SEGAR_IKAT', enabled: true, defaultMinStock: 6, isBuiltIn: true},
+      {id: 'potong', label: '1 Potong', shortUnit: 'ptg', group: 'SEGAR_IKAT', enabled: true, defaultMinStock: 5, isBuiltIn: true},
+      {id: 'buah', label: '1 Buah', shortUnit: 'buah', group: 'SEGAR_IKAT', enabled: true, defaultMinStock: 5, isBuiltIn: true},
+      {id: 'pcs', label: '1 Pcs', shortUnit: 'pcs', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 10, isBuiltIn: true},
+      {id: 'lembar', label: '1 Lembar', shortUnit: 'lembar', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 10, isBuiltIn: true},
+      {id: 'bungkus', label: '1 Bungkus', shortUnit: 'bks', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 10, isBuiltIn: true},
+      {id: 'sachet', label: '1 Sachet', shortUnit: 'sch', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 12, isBuiltIn: true},
+      {id: 'botol', label: '1 Botol', shortUnit: 'btl', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 6, isBuiltIn: true},
+      {id: 'kaleng', label: '1 Kaleng', shortUnit: 'klg', group: 'ECERAN_SATUAN', enabled: true, defaultMinStock: 6, isBuiltIn: true},
+      {id: 'renceng', label: '1 Renceng', shortUnit: 'rcg', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 12, defaultMinStock: 5, isBuiltIn: true},
+      {id: 'pak', label: '1 Pak', shortUnit: 'pak', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 10, defaultMinStock: 4, isBuiltIn: true},
+      {id: 'kotak', label: '1 Kotak', shortUnit: 'ktk', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 12, defaultMinStock: 4, isBuiltIn: true},
+      {id: 'slop', label: '1 Slop', shortUnit: 'slop', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 10, defaultMinStock: 2, isBuiltIn: true},
+      {id: 'dus', label: '1 Dus', shortUnit: 'dus', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 40, defaultMinStock: 2, isBuiltIn: true},
+      {id: 'karung', label: '1 Karung', shortUnit: 'krg', group: 'GROSIR_DUS', enabled: true, defaultContentQty: 25, defaultMinStock: 2, isBuiltIn: true},
+    ],
+  },
 };
 
 export const STORE_CATEGORIES: ProductCategory[] = [
@@ -1939,6 +1968,27 @@ export function computePkpTaxBreakdown(totalAmount: number): {dpp: number; ppn: 
   };
 }
 
+export const LEDGER_OPERATIONAL_CATEGORIES = [
+  'Kulakan Barang',
+  'Plastik & Kemasan',
+  'Gaji Karyawan',
+  'Listrik & Air',
+  'Bensin Kurir',
+  'Sewa & Perawatan',
+  'Operasional Toko',
+  'Modal Tambahan',
+] as const;
+
+export const APPROVAL_ACTION_LABELS: Record<
+  'HAPUS_KAS' | 'BATAL_ORDER' | 'KOREKSI_STOK_BESAR' | 'OVERRIDE_KASBON',
+  string
+> = {
+  HAPUS_KAS: 'Hapus Catatan Kas',
+  BATAL_ORDER: 'Pembatalan Transaksi / Order',
+  KOREKSI_STOK_BESAR: 'Penyesuaian / Catat Rusak Stok Besar',
+  OVERRIDE_KASBON: 'Tambah Kasbon Melebihi Limit',
+};
+
 export function getVariantStockGrams(variant: {stock: number; stockGrams?: number}): number {
   if (typeof variant.stockGrams === 'number' && Number.isFinite(variant.stockGrams)) {
     return Math.max(0, Math.round(variant.stockGrams));
@@ -2021,6 +2071,15 @@ export function getDiscountReasonBadge(reason?: VariantDiscountReason): {
   };
 }
 
+export const WAREHOUSE_UNIT_GROUP_LABELS: Record<WarehouseUnitOptionGroup, string> = {
+  SEGAR_IKAT: 'Sayur, Ikat & Segar',
+  ECERAN_SATUAN: 'Eceran, Lembar & Pcs',
+  GROSIR_DUS: 'Grosir, Pak & Dus',
+};
+
+export const DEFAULT_WAREHOUSE_UNIT_SETTINGS: WarehouseUnitSettings =
+  DEFAULT_STORE_SETTINGS.unitSettings!;
+
 export const WARUNG_UNIT_GROUPS: {group: string; labels: string[]}[] = [
   {
     group: 'Sayur & Pasar',
@@ -2028,13 +2087,81 @@ export const WARUNG_UNIT_GROUPS: {group: string; labels: string[]}[] = [
   },
   {
     group: 'Eceran / Harian',
-    labels: ['1 Pcs', '1 Bungkus', '1 Sachet', '1 Botol', '1 Kaleng'],
+    labels: ['1 Pcs', '1 Lembar', '1 Bungkus', '1 Sachet', '1 Botol', '1 Kaleng'],
   },
   {
     group: 'Grosir / Pak',
     labels: ['1 Renceng', '1 Pak', '1 Kotak', '1 Slop', '1 Dus', '1 Karung'],
   },
 ];
+
+export function resolveWarehouseUnitSettings(
+  raw?: Partial<WarehouseUnitSettings> | null
+): WarehouseUnitSettings {
+  const base = DEFAULT_WAREHOUSE_UNIT_SETTINGS;
+  if (!raw || typeof raw !== 'object') {
+    return {
+      defaultSellingMode: base.defaultSellingMode,
+      defaultMinStock: base.defaultMinStock,
+      options: base.options.map((o) => ({...o})),
+    };
+  }
+  const rawList = Array.isArray(raw.options) ? raw.options : [];
+  const validGroups = new Set<WarehouseUnitOptionGroup>([
+    'SEGAR_IKAT',
+    'ECERAN_SATUAN',
+    'GROSIR_DUS',
+  ]);
+  const sanitized = rawList
+    .filter((o): o is WarehouseUnitOption => Boolean(o && typeof o === 'object' && o.label))
+    .slice(0, 40)
+    .map((o, idx) => {
+      const label = String(o.label).trim().slice(0, 36);
+      const shortUnit =
+        String(o.shortUnit || '')
+          .trim()
+          .toLowerCase()
+          .slice(0, 14) || extractShortUnitWord(label);
+      const group: WarehouseUnitOptionGroup = validGroups.has(o.group)
+        ? o.group
+        : 'ECERAN_SATUAN';
+      const defaultContentQty =
+        typeof o.defaultContentQty === 'number' &&
+        Number.isFinite(o.defaultContentQty) &&
+        o.defaultContentQty >= 2
+          ? Math.min(1000, Math.round(o.defaultContentQty))
+          : undefined;
+      const defaultMinStock =
+        typeof o.defaultMinStock === 'number' &&
+        Number.isFinite(o.defaultMinStock) &&
+        o.defaultMinStock >= 0
+          ? Math.min(500, Math.round(o.defaultMinStock))
+          : undefined;
+      return {
+        id:
+          String(o.id || '')
+            .trim()
+            .replace(/[^a-zA-Z0-9_-]/g, '')
+            .slice(0, 32) || `unit-${idx + 1}`,
+        label,
+        shortUnit,
+        group,
+        enabled: o.enabled !== false,
+        defaultContentQty,
+        defaultMinStock,
+        isBuiltIn: Boolean(o.isBuiltIn),
+      };
+    });
+
+  return {
+    defaultSellingMode: raw.defaultSellingMode === 'TIMBANG' ? 'TIMBANG' : 'UNIT',
+    defaultMinStock:
+      typeof raw.defaultMinStock === 'number' && Number.isFinite(raw.defaultMinStock)
+        ? Math.max(0, Math.min(200, Math.round(raw.defaultMinStock)))
+        : base.defaultMinStock,
+    options: sanitized.length > 0 ? sanitized : base.options.map((o) => ({...o})),
+  };
+}
 
 export type ProductSellingMode = 'TIMBANG' | 'IKAT_SEGAR' | 'KEMASAN';
 
@@ -2047,10 +2174,26 @@ export function getProductSellingMode(product: Pick<Product, 'sellByWeight' | 'v
   return 'KEMASAN';
 }
 
-export function extractShortUnitWord(label?: string): string {
+export function extractShortUnitWord(
+  label?: string,
+  unitOptions?: WarehouseUnitOption[]
+): string {
   const norm = (label || '').trim().toLowerCase();
   if (!norm) return 'unit';
+  if (Array.isArray(unitOptions)) {
+    const exactMatch = unitOptions.find((o) => o.label.trim().toLowerCase() === norm);
+    if (exactMatch?.shortUnit) return exactMatch.shortUnit;
+    const partialMatch = unitOptions.find(
+      (o) => o.shortUnit && norm.includes(o.shortUnit.trim().toLowerCase())
+    );
+    if (partialMatch?.shortUnit) return partialMatch.shortUnit;
+  }
   if (norm.includes('ikat')) return 'ikat';
+  if (norm.includes('lembar')) return 'lembar';
+  if (norm.includes('lusin')) return 'lsn';
+  if (norm.includes('kodi')) return 'kodi';
+  if (norm.includes('krat')) return 'krat';
+  if (norm.includes('bal')) return 'bal';
   if (norm.includes('sisir')) return 'sisir';
   if (norm.includes('papan')) return 'papan';
   if (norm.includes('potong')) return 'ptg';
@@ -2077,9 +2220,10 @@ export function extractShortUnitWord(label?: string): string {
 
 export function formatStockCountWithUnit(
   stock: number,
-  variantLabel?: string
+  variantLabel?: string,
+  unitOptions?: WarehouseUnitOption[]
 ): string {
-  return `${stock} ${extractShortUnitWord(variantLabel)}`;
+  return `${stock} ${extractShortUnitWord(variantLabel, unitOptions)}`;
 }
 
 export function getRecommendedExpiryDiscountPct(daysLeft: number | null): number {

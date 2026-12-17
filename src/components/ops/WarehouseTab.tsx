@@ -10,17 +10,19 @@ import {
   RotateCcw,
   Scale,
   Search,
+  SlidersHorizontal,
   Tag,
   Trash2,
   TrendingDown,
   X,
 } from 'lucide-react';
-import {ChangeEvent, FormEvent, useState} from 'react';
+import {ChangeEvent, FormEvent, useEffect, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
 import {formatGramsSummary} from '../../lib/scaleCalculator';
 import {
   CATEGORY_FALLBACK_IMAGES,
+  DEFAULT_WAREHOUSE_UNIT_SETTINGS,
   extractShortUnitWord,
   formatRupiah,
   formatShortDate,
@@ -34,9 +36,10 @@ import {
   isVariantDiscounted,
   ORDER_STATUS_LABELS,
   ProductSellingMode,
+  resolveWarehouseUnitSettings,
   STORE_CATEGORIES,
   toSafeCsvCell,
-  WARUNG_UNIT_GROUPS,
+  WAREHOUSE_UNIT_GROUP_LABELS,
 } from '../../lib/storeData';
 import type {
   Order,
@@ -44,7 +47,11 @@ import type {
   ProductCategory,
   ProductVariant,
   StockMovement,
+  StoreSettings,
   VariantDiscountReason,
+  WarehouseUnitOption,
+  WarehouseUnitOptionGroup,
+  WarehouseUnitSettings,
 } from '../../types/store';
 import {BarcodeScannerModal} from './BarcodeScannerModal';
 
@@ -52,6 +59,7 @@ interface WarehouseTabProps {
   products: Product[];
   stockMovements: StockMovement[];
   orders?: Order[];
+  settings?: StoreSettings | null;
   pendingSupplierCount?: number;
   onOpenSupplierTab?: () => void;
   authToken: string;
@@ -67,11 +75,26 @@ export function WarehouseTab({
   products,
   stockMovements,
   orders = [],
+  settings = null,
   pendingSupplierCount = 0,
   onOpenSupplierTab,
   authToken,
   onRefresh,
 }: WarehouseTabProps) {
+  const unitSettings = resolveWarehouseUnitSettings(settings?.unitSettings);
+  const activeUnitOptions = unitSettings.options.filter((o) => o.enabled);
+  const unitOptionGroups = (
+    ['SEGAR_IKAT', 'ECERAN_SATUAN', 'GROSIR_DUS'] as WarehouseUnitOptionGroup[]
+  )
+    .map((group) => ({
+      group,
+      title: WAREHOUSE_UNIT_GROUP_LABELS[group],
+      items: activeUnitOptions.filter((o) => o.group === group),
+    }))
+    .filter((g) => g.items.length > 0);
+  const fallbackUnitOptions =
+    activeUnitOptions.length > 0 ? activeUnitOptions : DEFAULT_WAREHOUSE_UNIT_SETTINGS.options;
+
   const [filterMode, setFilterMode] = useState<
     'ALL' | 'LOW' | 'EXPIRY' | 'DISCOUNTED' | 'NEGATIVE_MARGIN'
   >('ALL');
@@ -80,19 +103,43 @@ export function WarehouseTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddProduct, setShowAddProduct] = useState(false);
   const [showShelfLabels, setShowShelfLabels] = useState(false);
+  const [showUnitSettings, setShowUnitSettings] = useState(false);
+
+  // Advanced Unit Settings Draft State
+  const [unitDraft, setUnitDraft] = useState<WarehouseUnitSettings>(() =>
+    resolveWarehouseUnitSettings(settings?.unitSettings)
+  );
+  const [savingUnitSettings, setSavingUnitSettings] = useState(false);
+  const [customUnitLabel, setCustomUnitLabel] = useState('');
+  const [customUnitShort, setCustomUnitShort] = useState('');
+  const [customUnitGroup, setCustomUnitGroup] =
+    useState<WarehouseUnitOptionGroup>('ECERAN_SATUAN');
+  const [customUnitContentQty, setCustomUnitContentQty] = useState('');
+  const [customUnitMinStock, setCustomUnitMinStock] = useState('');
+
+  useEffect(() => {
+    setUnitDraft(resolveWarehouseUnitSettings(settings?.unitSettings));
+  }, [settings?.unitSettings]);
 
   // Add Product Form
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<Exclude<ProductCategory, 'Semua'>>('Sembako');
-  const [newVariantLabel, setNewVariantLabel] = useState('1 Pcs');
+  const [newVariantLabel, setNewVariantLabel] = useState(
+    unitSettings.defaultSellingMode === 'TIMBANG'
+      ? 'Timbang (per kg)'
+      : fallbackUnitOptions[0]?.label || '1 Pcs'
+  );
   const [newSku, setNewSku] = useState('');
   const [newCostPrice, setNewCostPrice] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newStock, setNewStock] = useState('');
+  const [newMinStock, setNewMinStock] = useState(String(unitSettings.defaultMinStock));
   const [newExpiry, setNewExpiry] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newImage, setNewImage] = useState('');
-  const [newSellByWeight, setNewSellByWeight] = useState(false);
+  const [newSellByWeight, setNewSellByWeight] = useState(
+    unitSettings.defaultSellingMode === 'TIMBANG'
+  );
   const [prodError, setProdError] = useState('');
   const [savingProd, setSavingProd] = useState(false);
 
@@ -147,6 +194,18 @@ export function WarehouseTab({
   const [stockNote, setStockNote] = useState('');
   const [recordExpense, setRecordExpense] = useState(true);
   const [savingStock, setSavingStock] = useState(false);
+  const [pendingStockApproval, setPendingStockApproval] = useState<{
+    productId: string;
+    productName: string;
+    variantId: string;
+    variantLabel: string;
+    type: 'OPNAME' | 'RUSAK';
+    quantity: number;
+    note: string;
+    serverMessage: string;
+  } | null>(null);
+  const [stockApprovalReason, setStockApprovalReason] = useState('');
+  const [submittingStockApproval, setSubmittingStockApproval] = useState(false);
 
   // Camera Barcode Scanner & Pecah Karung / Eceran conversion state
   const [scannerTarget, setScannerTarget] = useState<
@@ -372,6 +431,7 @@ export function WarehouseTab({
             costPrice: Number(newCostPrice || 0),
             price: Number(newPrice || 0),
             stock: Number(newStock || 0),
+            minStock: Math.max(0, Math.floor(Number(newMinStock || unitSettings.defaultMinStock))),
             expiryDate: newExpiry.trim() || undefined,
             description: newDesc.trim(),
             image: newImage || undefined,
@@ -387,16 +447,20 @@ export function WarehouseTab({
       if (res.data.marginWarning) {
         setMarginNotice(res.data.marginWarning);
       }
+      const isDefaultWeigh = unitSettings.defaultSellingMode === 'TIMBANG';
       setNewName('');
-      setNewVariantLabel('1 Pcs');
+      setNewVariantLabel(
+        isDefaultWeigh ? 'Timbang (per kg)' : fallbackUnitOptions[0]?.label || '1 Pcs'
+      );
       setNewSku('');
       setNewCostPrice('');
       setNewPrice('');
       setNewStock('');
+      setNewMinStock(String(unitSettings.defaultMinStock));
       setNewExpiry('');
       setNewDesc('');
       setNewImage('');
-      setNewSellByWeight(false);
+      setNewSellByWeight(isDefaultWeigh);
       setShowAddProduct(false);
       await onRefresh();
     } catch {
@@ -404,6 +468,118 @@ export function WarehouseTab({
     } finally {
       setSavingProd(false);
     }
+  };
+
+  const handleToggleUnitOption = (id: string) => {
+    setUnitDraft((prev) => ({
+      ...prev,
+      options: prev.options.map((opt) =>
+        opt.id === id ? {...opt, enabled: !opt.enabled} : opt
+      ),
+    }));
+  };
+
+  const handleUpdateUnitOptionField = (
+    id: string,
+    patch: Partial<WarehouseUnitOption>
+  ) => {
+    setUnitDraft((prev) => ({
+      ...prev,
+      options: prev.options.map((opt) => (opt.id === id ? {...opt, ...patch} : opt)),
+    }));
+  };
+
+  const handleRemoveCustomUnit = (id: string) => {
+    setUnitDraft((prev) => ({
+      ...prev,
+      options: prev.options.filter((opt) => opt.id !== id),
+    }));
+  };
+
+  const handleAddCustomUnitOption = () => {
+    const label = customUnitLabel.trim();
+    if (label.length < 2) {
+      setActionError('Nama satuan kustom minimal 2 karakter (misalnya: 1 Lembar atau 1 Lusin).');
+      return;
+    }
+    if (
+      unitDraft.options.some(
+        (opt) => opt.label.trim().toLowerCase() === label.toLowerCase()
+      )
+    ) {
+      setActionError(`Satuan "${label}" sudah ada di daftar.`);
+      return;
+    }
+    const shortUnit =
+      customUnitShort.trim().toLowerCase() || extractShortUnitWord(label, unitDraft.options);
+    const parsedContent = Number(customUnitContentQty);
+    const parsedMin = Number(customUnitMinStock);
+    const newOpt: WarehouseUnitOption = {
+      id: `custom-${Date.now().toString(36)}`,
+      label,
+      shortUnit,
+      group: customUnitGroup,
+      enabled: true,
+      defaultContentQty:
+        customUnitContentQty.trim() !== '' && Number.isFinite(parsedContent) && parsedContent >= 2
+          ? Math.min(1000, Math.round(parsedContent))
+          : undefined,
+      defaultMinStock:
+        customUnitMinStock.trim() !== '' && Number.isFinite(parsedMin) && parsedMin >= 0
+          ? Math.min(500, Math.round(parsedMin))
+          : undefined,
+      isBuiltIn: false,
+    };
+    setUnitDraft((prev) => ({
+      ...prev,
+      options: [...prev.options, newOpt],
+    }));
+    setCustomUnitLabel('');
+    setCustomUnitShort('');
+    setCustomUnitContentQty('');
+    setCustomUnitMinStock('');
+    setActionError('');
+  };
+
+  const handleSaveUnitSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    setActionError('');
+    setActionSuccess('');
+    if (!unitDraft.options.some((o) => o.enabled)) {
+      setActionError('Minimal aktifkan 1 opsi satuan produk sebelum menyimpan.');
+      return;
+    }
+    setSavingUnitSettings(true);
+    try {
+      const res = await apiFetch<{unitSettings?: WarehouseUnitSettings; error?: string}>(
+        '/api/ops/warehouse/unit-settings',
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify(unitDraft),
+        }
+      );
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal menyimpan pengaturan satuan produk.');
+        return;
+      }
+      setActionSuccess(
+        'Pengaturan lanjutan opsi satuan produk berhasil disimpan dan langsung aktif di gudang, kasir, dan katalog.'
+      );
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat menyimpan pengaturan satuan.');
+    } finally {
+      setSavingUnitSettings(false);
+    }
+  };
+
+  const handleResetUnitSettingsDraft = () => {
+    setUnitDraft(resolveWarehouseUnitSettings(DEFAULT_WAREHOUSE_UNIT_SETTINGS));
+    setActionError('');
   };
 
   const handleSaveEditProduct = async (e: FormEvent) => {
@@ -574,9 +750,12 @@ export function WarehouseTab({
     e.preventDefault();
     if (!stockTarget) return;
     setActionError('');
+    setActionSuccess('');
+    setPendingStockApproval(null);
     setSavingStock(true);
     try {
-      const res = await apiFetch<{error?: string}>('/api/ops/stock', {
+      const numericQty = Number(stockQty);
+      const res = await apiFetch<{error?: string; requiresApproval?: boolean}>('/api/ops/stock', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -586,23 +765,94 @@ export function WarehouseTab({
           productId: stockTarget.productId,
           variantId: stockTarget.variantId,
           type: stockType,
-          quantity: Number(stockQty),
+          quantity: numericQty,
           note: stockNote.trim(),
           recordExpense: stockType === 'MASUK' && recordExpense,
         }),
       });
       if (!res.ok) {
+        if (
+          res.status === 403 &&
+          res.data.requiresApproval &&
+          (stockType === 'OPNAME' || stockType === 'RUSAK')
+        ) {
+          setPendingStockApproval({
+            productId: stockTarget.productId,
+            productName: stockTarget.productName,
+            variantId: stockTarget.variantId,
+            variantLabel: stockTarget.variantLabel,
+            type: stockType,
+            quantity: numericQty,
+            note: stockNote.trim(),
+            serverMessage:
+              res.data.error ||
+              'Penyesuaian stok skala besar memerlukan persetujuan Pemilik atau Direktur.',
+          });
+          setStockApprovalReason(stockNote.trim());
+          return;
+        }
         setActionError(res.data.error || 'Gagal menyimpan perubahan stok.');
         return;
       }
       setStockTarget(null);
       setStockQty('');
       setStockNote('');
+      setPendingStockApproval(null);
       await onRefresh();
     } catch {
       setActionError('Gagal menghubungi server saat menyimpan perubahan stok.');
     } finally {
       setSavingStock(false);
+    }
+  };
+
+  const handleRequestStockApproval = async () => {
+    if (!pendingStockApproval) return;
+    const reason = stockApprovalReason.trim() || pendingStockApproval.note;
+    if (reason.length < 4) {
+      setActionError('Mohon isi alasan penyesuaian stok minimal 4 karakter untuk Pemilik.');
+      return;
+    }
+    setActionError('');
+    setSubmittingStockApproval(true);
+    try {
+      const res = await apiFetch<{error?: string}>('/api/ops/approvals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          actionType: 'KOREKSI_STOK_BESAR',
+          targetId: `${pendingStockApproval.productId}:${pendingStockApproval.variantId}`,
+          targetLabel: `${pendingStockApproval.productName} (${pendingStockApproval.variantLabel}) · ${pendingStockApproval.type} ${pendingStockApproval.quantity}`,
+          reason,
+          payload: {
+            productId: pendingStockApproval.productId,
+            variantId: pendingStockApproval.variantId,
+            type: pendingStockApproval.type,
+            quantity: pendingStockApproval.quantity,
+            note: reason,
+          },
+        }),
+      });
+      if (!res.ok) {
+        setActionError(res.data.error || 'Gagal mengirim pengajuan persetujuan koreksi stok.');
+        return;
+      }
+      setPendingStockApproval(null);
+      setStockTarget(null);
+      setStockQty('');
+      setStockNote('');
+      setStockApprovalReason('');
+      setActionSuccess(
+        'Pengajuan koreksi stok skala besar berhasil dikirim ke Antrean Persetujuan Pemilik.'
+      );
+      await onRefresh();
+    } catch {
+      setActionError('Gagal menghubungi server saat mengajukan persetujuan stok.');
+    } finally {
+      setSubmittingStockApproval(false);
     }
   };
 
@@ -613,11 +863,14 @@ export function WarehouseTab({
       product.variants[product.variants.length - 1];
     const target =
       product.variants.find((v) => v.id !== source.id) || product.variants[0];
+    const matchedOpt = unitSettings.options.find(
+      (o) => o.label.trim().toLowerCase() === source.label.trim().toLowerCase()
+    );
     setConvertTarget(product);
     setConvertFromVarId(source.id);
     setConvertToVarId(target.id);
     setConvertSourceQty('1');
-    setConvertRatio('10');
+    setConvertRatio(String(matchedOpt?.defaultContentQty ?? 10));
     setConvertNote('');
     setActionError('');
     setActionSuccess('');
@@ -1029,6 +1282,27 @@ export function WarehouseTab({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              setShowUnitSettings((v) => {
+                const next = !v;
+                if (next) {
+                  setUnitDraft(resolveWarehouseUnitSettings(settings?.unitSettings));
+                }
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+              showUnitSettings
+                ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
+                : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{showUnitSettings ? 'Tutup Pengaturan Satuan' : 'Pengaturan Satuan'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowShelfLabels((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
               showShelfLabels
@@ -1042,7 +1316,20 @@ export function WarehouseTab({
 
           <button
             type="button"
-            onClick={() => setShowAddProduct((v) => !v)}
+            onClick={() => {
+              setShowAddProduct((v) => {
+                const next = !v;
+                if (next) {
+                  const isWeigh = unitSettings.defaultSellingMode === 'TIMBANG';
+                  setNewSellByWeight(isWeigh);
+                  setNewVariantLabel(
+                    isWeigh ? 'Timbang (per kg)' : fallbackUnitOptions[0]?.label || '1 Pcs'
+                  );
+                  setNewMinStock(String(unitSettings.defaultMinStock));
+                }
+                return next;
+              });
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -1050,6 +1337,361 @@ export function WarehouseTab({
           </button>
         </div>
       </div>
+
+      {/* Advanced Warehouse Unit Options Settings Panel */}
+      {showUnitSettings && (
+        <form
+          onSubmit={handleSaveUnitSettings}
+          className="bg-white dark:bg-zinc-900 border border-emerald-300 dark:border-emerald-900 rounded-xl p-5 space-y-5 print:hidden"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+            <div>
+              <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>Pengaturan Lanjutan Opsi Satuan Produk Warung</span>
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                Atur satuan yang tampil di form gudang (seperti <strong>1 Ikat</strong>,{' '}
+                <strong>1 Lembar</strong>, <strong>1 Dus</strong>), singkatan stok, rasio isi
+                grosir untuk Pecah Stok, serta batas minimal stok default.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetUnitSettingsDraft}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Reset Standar Warung</span>
+            </button>
+          </div>
+
+          {/* Default Selling Mode & Default Min Stock */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4">
+            <div>
+              <span className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5">
+                Mode Bawaan Saat Tambah Produk Baru
+              </span>
+              <div className="inline-flex rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUnitDraft((prev) => ({...prev, defaultSellingMode: 'UNIT'}))
+                  }
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                    unitDraft.defaultSellingMode === 'UNIT'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'text-zinc-700 dark:text-zinc-300'
+                  }`}
+                >
+                  Per Pcs / Ikat / Lembar / Dus
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUnitDraft((prev) => ({...prev, defaultSellingMode: 'TIMBANG'}))
+                  }
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                    unitDraft.defaultSellingMode === 'TIMBANG'
+                      ? 'bg-[#14532D] dark:bg-emerald-700 text-white'
+                      : 'text-zinc-700 dark:text-zinc-300'
+                  }`}
+                >
+                  Timbangan (Ons / Kg)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="unit-default-min"
+                className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1.5"
+              >
+                Batas Min. Stok Aman Default (jika produk baru tidak mengisi khusus)
+              </label>
+              <input
+                id="unit-default-min"
+                type="number"
+                min={0}
+                max={200}
+                value={unitDraft.defaultMinStock}
+                onChange={(e) =>
+                  setUnitDraft((prev) => ({
+                    ...prev,
+                    defaultMinStock: Math.max(
+                      0,
+                      Math.min(200, Math.round(Number(e.target.value || 0)))
+                    ),
+                  }))
+                }
+                className="w-36 px-3 py-1.5 text-sm tabular-price bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+          </div>
+
+          {/* Grouped Unit Options Editor */}
+          <div className="space-y-4">
+            {(['SEGAR_IKAT', 'ECERAN_SATUAN', 'GROSIR_DUS'] as WarehouseUnitOptionGroup[]).map(
+              (grp) => {
+                const items = unitDraft.options.filter((o) => o.group === grp);
+                return (
+                  <div
+                    key={grp}
+                    className="border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden"
+                  >
+                    <div className="px-4 py-2.5 bg-zinc-50 dark:bg-zinc-800/60 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wide text-zinc-700 dark:text-zinc-300">
+                        {WAREHOUSE_UNIT_GROUP_LABELS[grp]}
+                      </h4>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-price">
+                        {items.filter((i) => i.enabled).length}/{items.length} aktif
+                      </span>
+                    </div>
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                      {items.length === 0 ? (
+                        <p className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
+                          Belum ada satuan di kelompok ini.
+                        </p>
+                      ) : (
+                        items.map((opt) => (
+                          <div
+                            key={opt.id}
+                            className={`px-4 py-2.5 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center text-xs ${
+                              opt.enabled
+                                ? 'bg-white dark:bg-zinc-900'
+                                : 'bg-zinc-50/70 dark:bg-zinc-950/50 opacity-70'
+                            }`}
+                          >
+                            <label className="md:col-span-4 flex items-center gap-2.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={opt.enabled}
+                                onChange={() => handleToggleUnitOption(opt.id)}
+                                className="rounded border-zinc-300 text-[#14532D] focus:ring-[#14532D]"
+                              />
+                              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                                {opt.label}
+                              </span>
+                              {!opt.isBuiltIn && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-[#14532D] dark:text-emerald-300 text-[10px] font-semibold">
+                                  Kustom
+                                </span>
+                              )}
+                            </label>
+
+                            <div className="md:col-span-3 flex items-center gap-1.5">
+                              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                                Singkatan:
+                              </span>
+                              <input
+                                type="text"
+                                value={opt.shortUnit}
+                                maxLength={14}
+                                onChange={(e) =>
+                                  handleUpdateUnitOptionField(opt.id, {
+                                    shortUnit: e.target.value.toLowerCase(),
+                                  })
+                                }
+                                aria-label={`Singkatan stok untuk ${opt.label}`}
+                                className="w-full px-2 py-1 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                              />
+                            </div>
+
+                            <div className="md:col-span-2 flex items-center gap-1.5">
+                              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                                Isi Default:
+                              </span>
+                              <input
+                                type="number"
+                                min={2}
+                                max={1000}
+                                placeholder="—"
+                                value={opt.defaultContentQty ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const num = Number(raw);
+                                  handleUpdateUnitOptionField(opt.id, {
+                                    defaultContentQty:
+                                      raw !== '' && Number.isFinite(num) && num >= 2
+                                        ? Math.min(1000, Math.round(num))
+                                        : undefined,
+                                  });
+                                }}
+                                aria-label={`Isi default konversi untuk ${opt.label}`}
+                                className="w-16 px-2 py-1 text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                              />
+                            </div>
+
+                            <div className="md:col-span-2 flex items-center gap-1.5">
+                              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                                Min. Stok:
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={500}
+                                placeholder={String(unitDraft.defaultMinStock)}
+                                value={opt.defaultMinStock ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value.trim();
+                                  const num = Number(raw);
+                                  handleUpdateUnitOptionField(opt.id, {
+                                    defaultMinStock:
+                                      raw !== '' && Number.isFinite(num) && num >= 0
+                                        ? Math.min(500, Math.round(num))
+                                        : undefined,
+                                  });
+                                }}
+                                aria-label={`Minimal stok default untuk ${opt.label}`}
+                                className="w-16 px-2 py-1 text-xs tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded"
+                              />
+                            </div>
+
+                            <div className="md:col-span-1 flex justify-end">
+                              {!opt.isBuiltIn && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCustomUnit(opt.id)}
+                                  aria-label={`Hapus satuan kustom ${opt.label}`}
+                                  className="p-1.5 rounded text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+            )}
+          </div>
+
+          {/* Add Custom Unit Option Inline Builder */}
+          <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/70 dark:bg-zinc-950/60 p-4 space-y-3">
+            <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+              Tambah Opsi Satuan Kustom Warung (contoh: 1 Lembar, 1 Lusin, 1 Bal, 1 Krat)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+              <div className="lg:col-span-2">
+                <label htmlFor="cu-label" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                  Nama Satuan
+                </label>
+                <input
+                  id="cu-label"
+                  type="text"
+                  value={customUnitLabel}
+                  onChange={(e) => setCustomUnitLabel(e.target.value)}
+                  placeholder="Contoh: 1 Lusin / 1 Bal"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cu-short" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                  Singkatan Stok
+                </label>
+                <input
+                  id="cu-short"
+                  type="text"
+                  value={customUnitShort}
+                  onChange={(e) => setCustomUnitShort(e.target.value)}
+                  placeholder="lsn / bal"
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
+              <div>
+                <label htmlFor="cu-group" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                  Kelompok
+                </label>
+                <select
+                  id="cu-group"
+                  value={customUnitGroup}
+                  onChange={(e) =>
+                    setCustomUnitGroup(e.target.value as WarehouseUnitOptionGroup)
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                >
+                  {(['SEGAR_IKAT', 'ECERAN_SATUAN', 'GROSIR_DUS'] as WarehouseUnitOptionGroup[]).map(
+                    (g) => (
+                      <option key={g} value={g}>
+                        {WAREHOUSE_UNIT_GROUP_LABELS[g]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <label htmlFor="cu-qty" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                    Isi (Ops)
+                  </label>
+                  <input
+                    id="cu-qty"
+                    type="number"
+                    min={2}
+                    max={1000}
+                    value={customUnitContentQty}
+                    onChange={(e) => setCustomUnitContentQty(e.target.value)}
+                    placeholder="12"
+                    className="w-full px-2 py-1.5 text-xs tabular-price bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cu-min" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
+                    Min (Ops)
+                  </label>
+                  <input
+                    id="cu-min"
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={customUnitMinStock}
+                    onChange={(e) => setCustomUnitMinStock(e.target.value)}
+                    placeholder="3"
+                    className="w-full px-2 py-1.5 text-xs tabular-price bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddCustomUnitOption}
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-[#14532D] text-[#14532D] dark:text-emerald-300 dark:border-emerald-600 bg-white dark:bg-zinc-900 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Tambah Satuan</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Total aktif:{' '}
+              <strong className="text-zinc-900 dark:text-zinc-100 tabular-price">
+                {unitDraft.options.filter((o) => o.enabled).length} satuan
+              </strong>
+              . Perubahan langsung dipakai pada tombol pilihan cepat produk, Pecah Stok, dan tampilan stok.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUnitSettings(false)}
+                className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="submit"
+                disabled={savingUnitSettings}
+                className="px-4 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+              >
+                {savingUnitSettings ? 'Menyimpan...' : 'Simpan Pengaturan Satuan'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
 
       {/* Printable Shelf Price Labels Panel */}
       {showShelfLabels && (
@@ -1256,23 +1898,28 @@ export function WarehouseTab({
                     </p>
                   </div>
                   <div className="space-y-1.5">
-                    {WARUNG_UNIT_GROUPS.map((grp) => (
+                    {unitOptionGroups.map((grp) => (
                       <div key={grp.group} className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 w-24 shrink-0">
-                          {grp.group}:
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500 w-32 shrink-0">
+                          {grp.title}:
                         </span>
-                        {grp.labels.map((lbl) => (
+                        {grp.items.map((opt) => (
                           <button
-                            key={lbl}
+                            key={opt.id}
                             type="button"
-                            onClick={() => setNewVariantLabel(lbl)}
+                            onClick={() => {
+                              setNewVariantLabel(opt.label);
+                              if (typeof opt.defaultMinStock === 'number') {
+                                setNewMinStock(String(opt.defaultMinStock));
+                              }
+                            }}
                             className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer whitespace-nowrap ${
-                              newVariantLabel.trim().toLowerCase() === lbl.toLowerCase()
+                              newVariantLabel.trim().toLowerCase() === opt.label.toLowerCase()
                                 ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D] dark:border-emerald-700'
                                 : 'bg-white dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-[#14532D]'
                             }`}
                           >
-                            {lbl}
+                            {opt.label}
                           </button>
                         ))}
                       </div>
@@ -1290,7 +1937,7 @@ export function WarehouseTab({
               <label htmlFor="np-cost" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 {newSellByWeight
                   ? 'Harga Modal per 1 kg (Rp)'
-                  : `Harga Modal per ${extractShortUnitWord(newVariantLabel)} (Rp)`}
+                  : `Harga Modal per ${extractShortUnitWord(newVariantLabel, unitSettings.options)} (Rp)`}
               </label>
               <input
                 id="np-cost"
@@ -1307,7 +1954,7 @@ export function WarehouseTab({
               <label htmlFor="np-price" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 {newSellByWeight
                   ? 'Harga Jual per 1 kg (Rp)'
-                  : `Harga Jual per ${extractShortUnitWord(newVariantLabel)} (Rp)`}
+                  : `Harga Jual per ${extractShortUnitWord(newVariantLabel, unitSettings.options)} (Rp)`}
               </label>
               <input
                 id="np-price"
@@ -1325,7 +1972,7 @@ export function WarehouseTab({
               <label htmlFor="np-stock" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                 {newSellByWeight
                   ? 'Stok Awal (kg)'
-                  : `Stok Awal (${extractShortUnitWord(newVariantLabel)})`}
+                  : `Stok Awal (${extractShortUnitWord(newVariantLabel, unitSettings.options)})`}
               </label>
               <input
                 id="np-stock"
@@ -1335,6 +1982,23 @@ export function WarehouseTab({
                 value={newStock}
                 onChange={(e) => setNewStock(e.target.value)}
                 placeholder="20"
+                className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="np-min" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                {newSellByWeight
+                  ? 'Min. Stok Aman (kg)'
+                  : `Min. Stok Aman (${extractShortUnitWord(newVariantLabel, unitSettings.options)})`}
+              </label>
+              <input
+                id="np-min"
+                type="number"
+                min={0}
+                value={newMinStock}
+                onChange={(e) => setNewMinStock(e.target.value)}
+                placeholder={String(unitSettings.defaultMinStock)}
                 className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
@@ -1598,7 +2262,7 @@ export function WarehouseTab({
                   </div>
                   <div className="w-40">
                     <label htmlFor="ep-uprice" className="block text-[11px] text-zinc-600 dark:text-zinc-400 mb-1">
-                      Harga per {extractShortUnitWord(editProdUnitLabel)} (Rp)
+                      Harga per {extractShortUnitWord(editProdUnitLabel, unitSettings.options)} (Rp)
                     </label>
                     <input
                       id="ep-uprice"
@@ -1611,18 +2275,18 @@ export function WarehouseTab({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {WARUNG_UNIT_GROUPS.flatMap((g) => g.labels).map((lbl) => (
+                  {fallbackUnitOptions.map((opt) => (
                     <button
-                      key={lbl}
+                      key={opt.id}
                       type="button"
-                      onClick={() => setEditProdUnitLabel(lbl)}
+                      onClick={() => setEditProdUnitLabel(opt.label)}
                       className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
-                        editProdUnitLabel.trim().toLowerCase() === lbl.toLowerCase()
+                        editProdUnitLabel.trim().toLowerCase() === opt.label.toLowerCase()
                           ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D]'
                           : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-[#14532D]'
                       }`}
                     >
-                      {lbl}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -1707,18 +2371,18 @@ export function WarehouseTab({
               />
               {!editVariantTarget.product.sellByWeight && (
                 <div className="flex flex-wrap gap-1 mt-1.5">
-                  {['1 Pcs', '1 Ikat', '1 Bungkus', '1 Sisir', '1 Papan', '1 Renceng', '1 Pak', '1 Dus'].map((lbl) => (
+                  {fallbackUnitOptions.slice(0, 12).map((opt) => (
                     <button
-                      key={lbl}
+                      key={opt.id}
                       type="button"
-                      onClick={() => setEditVarLabel(lbl)}
+                      onClick={() => setEditVarLabel(opt.label)}
                       className={`px-1.5 py-0.5 rounded text-[10px] font-medium border cursor-pointer ${
-                        editVarLabel.trim().toLowerCase() === lbl.toLowerCase()
+                        editVarLabel.trim().toLowerCase() === opt.label.toLowerCase()
                           ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D]'
                           : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                       }`}
                     >
-                      {lbl}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -1855,18 +2519,23 @@ export function WarehouseTab({
                 className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
-                {['1 Pcs', '1 Ikat', '1 Bungkus', '1 Renceng', '1 Pak', '1 Slop', '1 Dus', '1 Karung'].map((lbl) => (
+                {fallbackUnitOptions.slice(0, 12).map((opt) => (
                   <button
-                    key={lbl}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setAddVarLabel(lbl)}
+                    onClick={() => {
+                      setAddVarLabel(opt.label);
+                      if (typeof opt.defaultMinStock === 'number') {
+                        setAddVarMinStock(String(opt.defaultMinStock));
+                      }
+                    }}
                     className={`px-1.5 py-0.5 rounded text-[10px] font-medium border cursor-pointer ${
-                      addVarLabel.trim().toLowerCase() === lbl.toLowerCase()
+                      addVarLabel.trim().toLowerCase() === opt.label.toLowerCase()
                         ? 'bg-[#14532D] dark:bg-emerald-700 text-white border-[#14532D]'
                         : 'bg-white dark:bg-zinc-950 border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                     }`}
                   >
-                    {lbl}
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -1992,7 +2661,11 @@ export function WarehouseTab({
                 Stok saat ini:{' '}
                 {stockTarget.sellByWeight
                   ? `${formatGramsSummary(stockTarget.stockGrams ?? stockTarget.currentStock * 1000).compactWeightLabel} (${stockTarget.currentStock} kg bulat)`
-                  : `${stockTarget.currentStock} unit`}
+                  : formatStockCountWithUnit(
+                      stockTarget.currentStock,
+                      stockTarget.variantLabel,
+                      unitSettings.options
+                    )}
               </p>
             </div>
             <button
@@ -2096,6 +2769,33 @@ export function WarehouseTab({
               {savingStock ? 'Menyimpan...' : 'Simpan Perubahan Stok'}
             </button>
           </div>
+
+          {pendingStockApproval && (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                {pendingStockApproval.serverMessage}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={stockApprovalReason}
+                  onChange={(e) => setStockApprovalReason(e.target.value)}
+                  placeholder="Jelaskan alasan fisik / kerusakan barang (min. 4 huruf)..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-lg"
+                />
+                <button
+                  type="button"
+                  disabled={submittingStockApproval}
+                  onClick={handleRequestStockApproval}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {submittingStockApproval
+                    ? 'Mengajukan...'
+                    : 'Ajukan Persetujuan Pemilik'}
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       )}
 
@@ -2149,7 +2849,7 @@ export function WarehouseTab({
                   <strong>
                     {product.sellByWeight
                       ? formatGramsSummary(getVariantStockGrams(variant)).compactWeightLabel
-                      : `${variant.stock} unit`}
+                      : formatStockCountWithUnit(variant.stock, variant.label, unitSettings.options)}
                   </strong>
                   {daysLeft !== null && (
                     <span
@@ -2468,6 +3168,15 @@ export function WarehouseTab({
                     const alt = convertTarget.variants.find((v) => v.id !== nextFrom);
                     if (alt) setConvertToVarId(alt.id);
                   }
+                  const fromVar = convertTarget.variants.find((v) => v.id === nextFrom);
+                  if (fromVar) {
+                    const matched = unitSettings.options.find(
+                      (o) => o.label.trim().toLowerCase() === fromVar.label.trim().toLowerCase()
+                    );
+                    if (matched?.defaultContentQty) {
+                      setConvertRatio(String(matched.defaultContentQty));
+                    }
+                  }
                 }}
                 className="w-full px-3 py-2 min-h-[38px] text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
@@ -2717,12 +3426,18 @@ export function WarehouseTab({
                       >
                         {product.sellByWeight
                           ? formatGramsSummary(getVariantStockGrams(variant)).compactWeightLabel
-                          : formatStockCountWithUnit(variant.stock, variant.label)}
+                          : formatStockCountWithUnit(
+                              variant.stock,
+                              variant.label,
+                              unitSettings.options
+                            )}
                       </span>
                       <span className="text-zinc-400 dark:text-zinc-500">
                         {' '}
                         / min {variant.minStock}
-                        {product.sellByWeight ? ' kg' : ` ${extractShortUnitWord(variant.label)}`}
+                        {product.sellByWeight
+                          ? ' kg'
+                          : ` ${extractShortUnitWord(variant.label, unitSettings.options)}`}
                       </span>
                       {variant.stock < 5 && (
                         <span className="block text-[10px] font-sans font-bold text-red-700 dark:text-red-400">
@@ -2832,7 +3547,10 @@ export function WarehouseTab({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setAddVariantTarget(product)}
+                          onClick={() => {
+                            setAddVariantTarget(product);
+                            setAddVarMinStock(String(unitSettings.defaultMinStock));
+                          }}
                           className="px-2 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer whitespace-nowrap"
                         >
                           + Varian

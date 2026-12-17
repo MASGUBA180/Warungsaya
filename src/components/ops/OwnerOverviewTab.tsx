@@ -1,4 +1,7 @@
 import {
+  AlertTriangle,
+  CheckCircle2,
+  DatabaseBackup,
   Download,
   Edit3,
   Eye,
@@ -11,12 +14,15 @@ import {
   ShieldCheck,
   Store,
   Trash2,
+  Upload,
   Users,
+  XCircle,
 } from 'lucide-react';
-import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {useEffect, useMemo, useState, type ChangeEvent, type FormEvent} from 'react';
 import {apiFetch} from '../../lib/apiClient';
 import {formatGramsSummary} from '../../lib/scaleCalculator';
 import {
+  APPROVAL_ACTION_LABELS,
   formatRupiah,
   formatShortDate,
   getVariantStockGrams,
@@ -31,11 +37,14 @@ import type {
   CashierShift,
   CustomerProfile,
   DivisionRole,
+  KasbonRecord,
   LedgerEntry,
   Order,
+  OwnerApprovalRequest,
   Product,
   ProductCategory,
   PublicStaffProfile,
+  StockMovement,
   StoreSettings,
   WhatsappGatewayPublicStatus,
   WhatsappProvider,
@@ -72,6 +81,9 @@ interface OwnerOverviewTabProps {
   orders: Order[];
   ledger?: LedgerEntry[];
   products: Product[];
+  kasbon?: KasbonRecord[];
+  stockMovements?: StockMovement[];
+  approvalRequests?: OwnerApprovalRequest[];
   staff: PublicStaffProfile[];
   customers?: CustomerProfile[];
   shifts: CashierShift[];
@@ -105,6 +117,9 @@ export function OwnerOverviewTab({
   orders,
   ledger = [],
   products,
+  kasbon = [],
+  stockMovements = [],
+  approvalRequests = [],
   staff,
   customers = [],
   shifts,
@@ -163,7 +178,7 @@ export function OwnerOverviewTab({
   const [customerActionError, setCustomerActionError] = useState('');
 
   // Admin sub-navigation & QRIS settings state
-  const [adminSubTab, setAdminSubTab] = useState<'etalase' | 'qris_wa' | 'staf'>('etalase');
+  const [adminSubTab, setAdminSubTab] = useState<'etalase' | 'qris_wa' | 'staf' | 'backup'>('etalase');
   const [qrisMerchantName, setQrisMerchantName] = useState(
     settings.qrisMerchantName || 'TOKO DIMAS JAYA'
   );
@@ -171,6 +186,22 @@ export function OwnerOverviewTab({
   const [savingQris, setSavingQris] = useState(false);
   const [qrisSavedMsg, setQrisSavedMsg] = useState('');
   const [qrisErrorMsg, setQrisErrorMsg] = useState('');
+
+  // Approval Queue & Backup/Restore state
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  const [approvalFeedback, setApprovalFeedback] = useState('');
+  const [approvalError, setApprovalError] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [restorePreview, setRestorePreview] = useState<{
+    fileName: string;
+    exportedAt?: string;
+    counts: {products: number; orders: number; kasbon: number; ledger: number; staff: number};
+    payload: Record<string, unknown>;
+  } | null>(null);
+  const [restoreConfirmed, setRestoreConfirmed] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
 
   // Official WhatsApp API Gateway state (Pemilik only)
   const [waEnabled, setWaEnabled] = useState<boolean>(whatsappGatewayStatus?.enabled ?? false);
@@ -672,6 +703,142 @@ export function OwnerOverviewTab({
     };
   }, [period, orders, ledger, overview, products, staff]);
 
+  const ownerInsights = useMemo(() => {
+    const now = new Date();
+    const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+
+    const overdueKasbonCount = kasbon.filter((k) => {
+      const rem = Math.max(0, k.amountDue - k.totalPaid);
+      if (rem <= 0 || !k.dueDate) return false;
+      return k.dueDate <= todayKey;
+    }).length;
+
+    const todayShifts = shifts.filter((s) => {
+      const openMs = Date.parse(s.openedAt);
+      const closeMs = s.closedAt ? Date.parse(s.closedAt) : NaN;
+      return (
+        s.status === 'TERBUKA' ||
+        (Number.isFinite(openMs) && openMs >= startOfTodayMs) ||
+        (Number.isFinite(closeMs) && closeMs >= startOfTodayMs)
+      );
+    });
+    const shiftOpeningTotal = todayShifts.reduce((s, sh) => s + sh.openingCash, 0);
+    const shiftExpectedTotal = todayShifts.reduce((s, sh) => s + sh.expectedCash, 0);
+    const shiftDiscrepancyTotal = todayShifts
+      .filter((s) => s.status === 'DITUTUP' && typeof s.discrepancy === 'number')
+      .reduce((s, sh) => s + (sh.discrepancy || 0), 0);
+
+    const todayLedgerCashIn = ledger
+      .filter((l) => l.type === 'MASUK' && Date.parse(l.createdAt) >= startOfTodayMs)
+      .reduce((s, l) => s + l.amount, 0);
+    const todayLedgerCashOut = ledger
+      .filter((l) => l.type === 'KELUAR' && Date.parse(l.createdAt) >= startOfTodayMs)
+      .reduce((s, l) => s + l.amount, 0);
+
+    const currentYear = now.getFullYear();
+    const yearStartMs = new Date(currentYear, 0, 1).getTime();
+    const yearRevenue = orders
+      .filter((o) => o.status !== 'DIBATALKAN' && Date.parse(o.createdAt) >= yearStartMs)
+      .reduce((s, o) => s + o.total, 0);
+
+    // 30-day sales velocity restock recommendations
+    const cutoff30Ms = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const velocityMap = new Map<string, number>();
+    for (const ord of orders) {
+      if (ord.status === 'DIBATALKAN') continue;
+      if (Date.parse(ord.createdAt) < cutoff30Ms) continue;
+      for (const item of ord.items) {
+        const key = `${item.productId}__${item.variantId}`;
+        const add = item.isWeighedItem && item.weightGrams
+          ? (item.weightGrams * item.quantity) / 1000
+          : item.quantity;
+        velocityMap.set(key, (velocityMap.get(key) || 0) + add);
+      }
+    }
+    const restockRecommendations = products
+      .flatMap((p) =>
+        p.variants.map((v) => {
+          const sold30 = Math.round((velocityMap.get(`${p.id}__${v.id}`) || 0) * 100) / 100;
+          const currentStock = p.sellByWeight ? Math.round((getVariantStockGrams(v) / 1000) * 100) / 100 : v.stock;
+          const dailyAvg = sold30 / 30;
+          const targetFor7Days = Math.max(v.minStock * 2, Math.ceil(dailyAvg * 7));
+          const suggestedBuy = Math.max(0, Math.ceil(targetFor7Days - currentStock));
+          const daysCover = dailyAvg > 0 ? Math.floor(currentStock / dailyAvg) : currentStock <= v.minStock ? 0 : 99;
+          return {
+            productId: p.id,
+            productName: p.name,
+            variantLabel: v.label,
+            isWeighed: Boolean(p.sellByWeight),
+            currentStock,
+            minStock: v.minStock,
+            sold30,
+            suggestedBuy,
+            daysCover,
+            estimatedCost: suggestedBuy * Number(v.costPrice || 0),
+          };
+        })
+      )
+      .filter((r) => r.suggestedBuy > 0 && (r.currentStock <= r.minStock || r.daysCover <= 7))
+      .sort((a, b) => a.daysCover - b.daysCover || b.sold30 - a.sold30)
+      .slice(0, 8);
+
+    // Shrinkage & Damage report per category
+    const productById = new Map(products.map((p) => [p.id, p]));
+    const shrinkByCategory = new Map<
+      string,
+      {category: string; eventCount: number; damagedUnits: number; opnameLossUnits: number; estimatedLossRp: number}
+    >();
+    for (const m of stockMovements) {
+      const isShrinkEvent = m.type === 'RUSAK' || (m.type === 'OPNAME' && m.quantityDelta < 0);
+      if (!isShrinkEvent) continue;
+      const prod = productById.get(m.productId);
+      const variant = prod?.variants.find((v) => v.id === m.variantId) || prod?.variants[0];
+      const cat = prod?.category || 'Lainnya';
+      const qtyAbs = Math.abs(m.quantityDelta);
+      const unitCost = Number(variant?.costPrice || (variant ? Math.round(variant.price * 0.85) : 0));
+      const cur = shrinkByCategory.get(cat) || {
+        category: cat,
+        eventCount: 0,
+        damagedUnits: 0,
+        opnameLossUnits: 0,
+        estimatedLossRp: 0,
+      };
+      cur.eventCount += 1;
+      if (m.type === 'RUSAK') cur.damagedUnits += qtyAbs;
+      else cur.opnameLossUnits += qtyAbs;
+      cur.estimatedLossRp += Math.round(qtyAbs * unitCost);
+      shrinkByCategory.set(cat, cur);
+    }
+    const shrinkageRows = Array.from(shrinkByCategory.values()).sort(
+      (a, b) => b.estimatedLossRp - a.estimatedLossRp
+    );
+    const totalShrinkageLossRp = shrinkageRows.reduce((s, r) => s + r.estimatedLossRp, 0);
+
+    const lastBackupMs = settings.lastBackupAt ? Date.parse(settings.lastBackupAt) : NaN;
+    const backupStaleDays = Number.isFinite(lastBackupMs)
+      ? Math.floor((Date.now() - lastBackupMs) / (1000 * 60 * 60 * 24))
+      : null;
+
+    return {
+      overdueKasbonCount,
+      todayShiftsCount: todayShifts.length,
+      shiftOpeningTotal,
+      shiftExpectedTotal,
+      shiftDiscrepancyTotal,
+      todayLedgerCashIn,
+      todayLedgerCashOut,
+      currentYear,
+      yearRevenue,
+      restockRecommendations,
+      shrinkageRows,
+      totalShrinkageLossRp,
+      backupStaleDays,
+    };
+  }, [kasbon, shifts, ledger, orders, products, stockMovements, settings.lastBackupAt]);
+
   const filteredAuditLogs = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
     return auditLogs.filter((log) => {
@@ -763,6 +930,188 @@ export function OwnerOverviewTab({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportShrinkageCsv = () => {
+    const header = [
+      'Kategori',
+      'Jumlah Kejadian',
+      'Rusak / Kedaluwarsa',
+      'Selisih Minus Opname',
+      'Estimasi Kerugian Modal (Rp)',
+    ];
+    const rows = ownerInsights.shrinkageRows.map((r) => [
+      r.category,
+      r.eventCount,
+      r.damagedUnits,
+      r.opnameLossUnits,
+      r.estimatedLossRp,
+    ]);
+    const csvContent = [
+      header.map((cell) => toSafeCsvCell(cell)).join(','),
+      ...rows.map((r) => r.map((cell) => toSafeCsvCell(cell)).join(',')),
+    ].join('\n');
+    const blob = new Blob([csvContent], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `laporan-susut-rusak-toko-dimas-jaya-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleProcessApproval = async (id: string, decision: 'APPROVE' | 'REJECT') => {
+    setApprovalError('');
+    setApprovalFeedback('');
+    setApprovalBusyId(id);
+    try {
+      const res = await apiFetch<{approval?: OwnerApprovalRequest; error?: string}>(
+        `/api/ops/approvals/${id}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({decision}),
+        }
+      );
+      if (!res.ok) {
+        setApprovalError(res.data.error || 'Gagal memproses persetujuan.');
+        return;
+      }
+      setApprovalFeedback(
+        decision === 'APPROVE'
+          ? 'Permintaan disetujui dan langsung dijalankan oleh sistem.'
+          : 'Permintaan ditolak dan dicatat di log audit.'
+      );
+      await onRefresh();
+    } catch {
+      setApprovalError('Gagal menghubungi server saat memproses persetujuan.');
+    } finally {
+      setApprovalBusyId(null);
+    }
+  };
+
+  const handleDownloadFullBackup = async () => {
+    if (!isOwner) return;
+    setBackupError('');
+    setBackupMsg('');
+    setBackupBusy(true);
+    try {
+      const res = await apiFetch<{
+        backupFormat?: string;
+        exportedAt?: string;
+        counts?: Record<string, number>;
+        data?: unknown;
+        error?: string;
+      }>('/api/ops/backup', {
+        headers: {Authorization: `Bearer ${authToken}`},
+      });
+      if (!res.ok || !res.data.data) {
+        setBackupError(res.data.error || 'Gagal membuat cadangan database.');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], {
+        type: 'application/json;charset=utf-8;',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `cadangan-penuh-toko-dimas-jaya-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setBackupMsg('File cadangan penuh (.json) berhasil diunduh.');
+      await onRefresh();
+    } catch {
+      setBackupError('Gagal menghubungi server saat mengunduh cadangan.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleSelectRestoreFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    setBackupError('');
+    setBackupMsg('');
+    setRestorePreview(null);
+    setRestoreConfirmed(false);
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        backupFormat?: string;
+        exportedAt?: string;
+        data?: Record<string, unknown>;
+      };
+      const payload = (parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed) as Record<
+        string,
+        unknown
+      >;
+      if (
+        !payload ||
+        !payload.settings ||
+        !Array.isArray(payload.products) ||
+        !Array.isArray(payload.orders) ||
+        !Array.isArray(payload.ledger) ||
+        !Array.isArray(payload.kasbon) ||
+        !Array.isArray(payload.staff)
+      ) {
+        setBackupError('Format file cadangan tidak valid. Pilih file JSON hasil unduhan cadangan toko.');
+        return;
+      }
+      setRestorePreview({
+        fileName: file.name,
+        exportedAt: parsed.exportedAt,
+        counts: {
+          products: payload.products.length,
+          orders: payload.orders.length,
+          kasbon: payload.kasbon.length,
+          ledger: payload.ledger.length,
+          staff: payload.staff.length,
+        },
+        payload,
+      });
+    } catch {
+      setBackupError('File JSON tidak dapat dibaca.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restorePreview || !restoreConfirmed || !isOwner) return;
+    setRestoreBusy(true);
+    setBackupError('');
+    setBackupMsg('');
+    try {
+      const res = await apiFetch<{restored?: boolean; error?: string}>('/api/ops/restore', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({data: restorePreview.payload}),
+      });
+      if (!res.ok) {
+        setBackupError(res.data.error || 'Gagal memulihkan database.');
+        return;
+      }
+      setBackupMsg(
+        `Database berhasil dipulihkan dari ${restorePreview.fileName} (${restorePreview.counts.products} produk, ${restorePreview.counts.orders} transaksi).`
+      );
+      setRestorePreview(null);
+      setRestoreConfirmed(false);
+      await onRefresh();
+    } catch {
+      setBackupError('Gagal menghubungi server saat memulihkan cadangan.');
+    } finally {
+      setRestoreBusy(false);
+    }
   };
 
   const handleCreateStaff = async (e: FormEvent) => {
@@ -1110,6 +1459,9 @@ export function OwnerOverviewTab({
               {id: 'etalase', label: 'Sesuaikan Etalase, Tulisan & Foto', icon: Store},
               {id: 'qris_wa', label: 'QRIS Merchant & WhatsApp API', icon: QrCode},
               {id: 'staf', label: `Akun Staf & Direktur (${staff.length})`, icon: Users},
+              ...(isOwner
+                ? [{id: 'backup', label: 'Cadangan & Pulihkan Data', icon: DatabaseBackup} as const]
+                : []),
             ] as const
           ).map((sub) => {
             const active = adminSubTab === sub.id;
@@ -1931,6 +2283,145 @@ export function OwnerOverviewTab({
             </div>
           </div>
         )}
+
+        {/* SUB-TAB 4: CADANGAN & PULIHKAN DATABASE PENUH (PEMILIK) */}
+        {adminSubTab === 'backup' && isOwner && (
+          <div className="space-y-6">
+            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                    <DatabaseBackup className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Unduh Cadangan Penuh Database (.json)</span>
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-2xl leading-relaxed">
+                    Simpan seluruh data barang, modal, transaksi, buku kas, kasbon warga, suplai pemasok, akun pelanggan, dan pengaturan toko ke perangkat Anda. Token rahasia WhatsApp Gateway tetap disembunyikan demi keamanan.
+                  </p>
+                </div>
+                <span className="text-xs font-medium px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                  {settings.lastBackupAt
+                    ? `Cadangan terakhir: ${formatShortDate(settings.lastBackupAt)}`
+                    : 'Belum pernah dicadangkan'}
+                </span>
+              </div>
+
+              {(backupMsg || backupError) && (
+                <p
+                  className={`text-xs rounded-lg p-3 border ${
+                    backupError
+                      ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+                      : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                  }`}
+                >
+                  {backupError || backupMsg}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={handleDownloadFullBackup}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs sm:text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                  <span>{backupBusy ? 'Menyiapkan Cadangan...' : 'Unduh Cadangan Penuh (.json)'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-900/70 rounded-xl p-6 space-y-4">
+              <div>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                  <Upload className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                  <span>Pulihkan Data dari File Cadangan (.json)</span>
+                </h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                  Gunakan fitur ini bila pindah perangkat atau mengembalikan data setelah kesalahan fatal. Data saat ini akan diganti dengan isi file cadangan yang Anda pilih.
+                </p>
+              </div>
+
+              <div>
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">
+                  <Upload className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                  <span>Pilih File Cadangan (.json)</span>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleSelectRestoreFile}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              {restorePreview && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      Pratinjau File: {restorePreview.fileName}
+                    </p>
+                    {restorePreview.exportedAt && (
+                      <span className="text-zinc-600 dark:text-zinc-400">
+                        Diekspor: {formatShortDate(restorePreview.exportedAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 tabular-price">
+                    <div className="rounded bg-white dark:bg-zinc-900 p-2 border border-zinc-200 dark:border-zinc-800">
+                      <span className="text-zinc-500 block">Produk</span>
+                      <strong className="text-zinc-900 dark:text-zinc-100">{restorePreview.counts.products}</strong>
+                    </div>
+                    <div className="rounded bg-white dark:bg-zinc-900 p-2 border border-zinc-200 dark:border-zinc-800">
+                      <span className="text-zinc-500 block">Transaksi</span>
+                      <strong className="text-zinc-900 dark:text-zinc-100">{restorePreview.counts.orders}</strong>
+                    </div>
+                    <div className="rounded bg-white dark:bg-zinc-900 p-2 border border-zinc-200 dark:border-zinc-800">
+                      <span className="text-zinc-500 block">Buku Kas</span>
+                      <strong className="text-zinc-900 dark:text-zinc-100">{restorePreview.counts.ledger}</strong>
+                    </div>
+                    <div className="rounded bg-white dark:bg-zinc-900 p-2 border border-zinc-200 dark:border-zinc-800">
+                      <span className="text-zinc-500 block">Kasbon</span>
+                      <strong className="text-zinc-900 dark:text-zinc-100">{restorePreview.counts.kasbon}</strong>
+                    </div>
+                    <div className="rounded bg-white dark:bg-zinc-900 p-2 border border-zinc-200 dark:border-zinc-800">
+                      <span className="text-zinc-500 block">Akun Staf</span>
+                      <strong className="text-zinc-900 dark:text-zinc-100">{restorePreview.counts.staff}</strong>
+                    </div>
+                  </div>
+                  <label className="flex items-start gap-2 text-zinc-800 dark:text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={restoreConfirmed}
+                      onChange={(e) => setRestoreConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded border-zinc-400 text-[#14532D]"
+                    />
+                    <span>Saya paham data toko saat ini akan diganti dengan isi file cadangan di atas.</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!restoreConfirmed || restoreBusy}
+                      onClick={handleConfirmRestore}
+                      className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-semibold cursor-pointer"
+                    >
+                      {restoreBusy ? 'Memulihkan...' : 'Pulihkan Database Sekarang'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestorePreview(null);
+                        setRestoreConfirmed(false);
+                      }}
+                      className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -2094,8 +2585,14 @@ export function OwnerOverviewTab({
             <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-price">
               {formatRupiah(overview.totalKasbonOutstanding)}
             </p>
-            <p className="text-[11px] text-[#14532D] dark:text-emerald-400 font-medium">
-              Kelola &amp; tagih di Keuangan →
+            <p className="text-[11px] font-medium text-[#14532D] dark:text-emerald-400">
+              {ownerInsights.overdueKasbonCount > 0 ? (
+                <span className="text-red-700 dark:text-red-400 font-semibold">
+                  {ownerInsights.overdueKasbonCount} jatuh tempo/terlambat · Tagih →
+                </span>
+              ) : (
+                'Kelola & tagih di Keuangan →'
+              )}
             </p>
           </button>
 
@@ -2116,6 +2613,244 @@ export function OwnerOverviewTab({
                   : 'Semua stok dan tanggal aman'}
             </p>
           </button>
+        </div>
+
+        {isOwner && (ownerInsights.backupStaleDays === null || ownerInsights.backupStaleDays >= 7) && (
+          <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs print:hidden">
+            <p className="text-amber-900 dark:text-amber-200 flex items-center gap-2">
+              <DatabaseBackup className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {ownerInsights.backupStaleDays === null
+                  ? 'Toko belum memiliki salinan cadangan penuh. Unduh cadangan rutin agar data aman.'
+                  : `Cadangan penuh terakhir ${ownerInsights.backupStaleDays} hari lalu. Simpan salinan terbaru hari ini.`}
+              </span>
+            </p>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleDownloadFullBackup}
+              className="px-3 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {backupBusy ? 'Mengunduh...' : 'Unduh Cadangan (.json)'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Antrean Persetujuan Pemilik (Aksi Sensitif Divisi) */}
+      {approvalRequests.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden print:hidden">
+          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <span>
+                  Antrean Persetujuan Pemilik ({approvalRequests.filter((a) => a.status === 'MENUNGGU').length} Menunggu)
+                </span>
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Hapus catatan kas, batal transaksi lunas/kasbon, atau koreksi stok besar memerlukan izin pimpinan.
+              </p>
+            </div>
+          </div>
+
+          {(approvalFeedback || approvalError) && (
+            <div className="px-5 pt-3">
+              <p
+                className={`text-xs rounded-lg p-2.5 border ${
+                  approvalError
+                    ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-700 dark:text-red-300'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300'
+                }`}
+              >
+                {approvalError || approvalFeedback}
+              </p>
+            </div>
+          )}
+
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {approvalRequests.slice(0, 8).map((apr) => (
+              <div
+                key={apr.id}
+                className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
+                        apr.status === 'MENUNGGU'
+                          ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                          : apr.status === 'DISETUJUI'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-[#14532D] dark:text-emerald-300'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                      }`}
+                    >
+                      {apr.status}
+                    </span>
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      {APPROVAL_ACTION_LABELS[apr.actionType] || apr.actionType}
+                    </span>
+                    <span className="text-zinc-500 dark:text-zinc-400">· {apr.targetLabel}</span>
+                  </div>
+                  <p className="text-zinc-700 dark:text-zinc-300">
+                    Pemohon: <strong>{apr.requestedByName}</strong> ({apr.requestedByRole}) — {apr.reason}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {formatShortDate(apr.createdAt)}
+                    {apr.reviewedByName ? ` · Diproses oleh ${apr.reviewedByName}` : ''}
+                  </p>
+                </div>
+
+                {apr.status === 'MENUNGGU' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={approvalBusyId === apr.id}
+                      onClick={() => handleProcessApproval(apr.id, 'APPROVE')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 hover:bg-[#166534] text-white font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Setujui</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approvalBusyId === apr.id}
+                      onClick={() => handleProcessApproval(apr.id, 'REJECT')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Tolak</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Ringkasan Tutup Hari Otomatis & Pemantau Omzet Pajak */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Ringkasan Tutup Hari &amp; Rekonsiliasi Otomatis
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Cocokkan laci fisik shift, penjualan sistem, non-tunai rekening, dan setoran kurir hari ini.
+              </p>
+            </div>
+            <span className="text-[11px] font-medium px-2.5 py-1 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+              {ownerInsights.todayShiftsCount} Shift Hari Ini
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs tabular-price">
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
+              <p className="text-zinc-500 dark:text-zinc-400">Modal &amp; Laci Shift</p>
+              <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                {formatRupiah(ownerInsights.shiftExpectedTotal)}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Modal awal: {formatRupiah(ownerInsights.shiftOpeningTotal)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
+              <p className="text-zinc-500 dark:text-zinc-400">Rekening / QRIS Hari Ini</p>
+              <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 mt-0.5">
+                {formatRupiah(overview.todayQrisSales ?? 0)}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Kasbon baru: {formatRupiah(overview.todayKasbonSales ?? 0)}
+              </p>
+            </div>
+            <div className="col-span-2 sm:col-span-1 rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
+              <p className="text-zinc-500 dark:text-zinc-400">Selisih Laci &amp; COD Kurir</p>
+              <p
+                className={`text-sm font-bold mt-0.5 ${
+                  ownerInsights.shiftDiscrepancyTotal === 0 && (overview.unsettledCodAmount ?? 0) === 0
+                    ? 'text-[#14532D] dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }`}
+              >
+                {ownerInsights.shiftDiscrepancyTotal === 0
+                  ? 'Laci Pas'
+                  : `Selisih ${formatRupiah(ownerInsights.shiftDiscrepancyTotal)}`}
+              </p>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                COD di kurir: {formatRupiah(overview.unsettledCodAmount ?? 0)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-400 tabular-price">
+            <span>
+              Arus Buku Kas Hari Ini: Masuk{' '}
+              <strong className="text-zinc-900 dark:text-zinc-100">
+                {formatRupiah(ownerInsights.todayLedgerCashIn)}
+              </strong>{' '}
+              · Keluar{' '}
+              <strong className="text-zinc-900 dark:text-zinc-100">
+                {formatRupiah(ownerInsights.todayLedgerCashOut)}
+              </strong>
+            </span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+              Selisih Harian: {formatRupiah(ownerInsights.todayLedgerCashIn - ownerInsights.todayLedgerCashOut)}
+            </span>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Pemantau Omzet &amp; Ambang Pajak ({ownerInsights.currentYear})
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Status toko: <strong>{settings.isPkp ? 'PKP (Kena PPN)' : 'Non-PKP / UMKM'}</strong>
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-[#14532D] dark:text-emerald-400 tabular-price">
+              {formatRupiah(ownerInsights.yearRevenue)}
+            </span>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="flex justify-between text-zinc-600 dark:text-zinc-400 mb-1 tabular-price">
+                <span>Batas Bebas PPh UMKM OP (Rp 500 Juta)</span>
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                  {Math.min(100, Math.round((ownerInsights.yearRevenue / 500_000_000) * 1000) / 10)}%
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    ownerInsights.yearRevenue >= 500_000_000 ? 'bg-amber-600' : 'bg-[#14532D] dark:bg-emerald-500'
+                  }`}
+                  style={{width: `${Math.min(100, (ownerInsights.yearRevenue / 500_000_000) * 100)}%`}}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-zinc-600 dark:text-zinc-400 mb-1 tabular-price">
+                <span>Ambang Wajib PKP / PPN (Rp 4,8 Miliar)</span>
+                <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                  {Math.min(100, Math.round((ownerInsights.yearRevenue / 4_800_000_000) * 1000) / 10)}%
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    ownerInsights.yearRevenue >= 4_800_000_000 ? 'bg-red-600' : 'bg-zinc-500 dark:bg-zinc-400'
+                  }`}
+                  style={{width: `${Math.min(100, (ownerInsights.yearRevenue / 4_800_000_000) * 100)}%`}}
+                />
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2895,6 +3630,123 @@ export function OwnerOverviewTab({
           </div>
         </div>
       )}
+
+      {/* Rekomendasi Restok Cerdas & Laporan Susut / Rusak per Kategori */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-6 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Rekomendasi Kulakan / Restok (Data Penjualan 30 Hari)
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Saran jumlah belanja agar stok aman minimal 7 hari ke depan.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('pemasok')}
+              className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer print:hidden whitespace-nowrap"
+            >
+              Pesan Suplai →
+            </button>
+          </div>
+          {ownerInsights.restockRecommendations.length === 0 ? (
+            <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              Stok seluruh barang saat ini cukup untuk kebutuhan penjualan 7 hari ke depan.
+            </div>
+          ) : (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+              {ownerInsights.restockRecommendations.map((rec) => (
+                <div
+                  key={`${rec.productId}-${rec.variantLabel}`}
+                  className="px-5 py-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                      {rec.productName}{' '}
+                      <span className="font-normal text-zinc-500">({rec.variantLabel})</span>
+                    </p>
+                    <p className="text-zinc-500 dark:text-zinc-400 tabular-price">
+                      Sisa {rec.currentStock} {rec.isWeighed ? 'kg' : 'unit'} · Terjual 30h:{' '}
+                      {rec.sold30} {rec.isWeighed ? 'kg' : 'unit'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 tabular-price">
+                    <p className="font-bold text-[#14532D] dark:text-emerald-400">
+                      Saran +{rec.suggestedBuy} {rec.isWeighed ? 'kg' : 'unit'}
+                    </p>
+                    {rec.estimatedCost > 0 && (
+                      <p className="text-[11px] text-zinc-500">
+                        Est. modal {formatRupiah(rec.estimatedCost)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-6 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Laporan Susut &amp; Rusak per Kategori
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-price">
+                Total estimasi rugi susut/kedaluwarsa: {formatRupiah(ownerInsights.totalShrinkageLossRp)}
+              </p>
+            </div>
+            {ownerInsights.shrinkageRows.length > 0 && (
+              <button
+                type="button"
+                onClick={handleExportShrinkageCsv}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer print:hidden"
+              >
+                <Download className="w-3 h-3 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                <span>CSV Susut</span>
+              </button>
+            )}
+          </div>
+          {ownerInsights.shrinkageRows.length === 0 ? (
+            <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              Belum ada catatan barang rusak, kedaluwarsa, atau selisih opname minus.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 dark:text-zinc-400">
+                    <th className="py-2.5 px-4 font-medium">Kategori</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Rusak</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Opname (-)</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Est. Rugi Modal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 tabular-price">
+                  {ownerInsights.shrinkageRows.map((row) => (
+                    <tr key={row.category} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
+                      <td className="py-2.5 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
+                        {row.category}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono text-zinc-700 dark:text-zinc-300">
+                        {row.damagedUnits}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono text-zinc-700 dark:text-zinc-300">
+                        {row.opnameLossUnits}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-red-700 dark:text-red-400">
+                        {formatRupiah(row.estimatedLossRp)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Cashier Shifts & Audit Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

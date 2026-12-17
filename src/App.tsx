@@ -781,6 +781,7 @@ function AppContent() {
         onAddToCart={handleAddToCart}
         onAddWeighedToCart={handleAddWeighedToCart}
         cartQuantities={cartQuantities}
+        unitOptions={settings?.unitSettings?.options}
       />
 
       <CartDrawer

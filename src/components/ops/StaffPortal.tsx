@@ -45,6 +45,7 @@ import type {
   KasbonRecord,
   LedgerEntry,
   Order,
+  OwnerApprovalRequest,
   Product,
   PublicStaffProfile,
   StockMovement,
@@ -212,6 +213,7 @@ export function StaffPortal({
   const [complaints, setComplaints] = useState<ComplaintRecord[]>([]);
   const [shifts, setShifts] = useState<CashierShift[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [approvalRequests, setApprovalRequests] = useState<OwnerApprovalRequest[]>([]);
   const [staff, setStaff] = useState<PublicStaffProfile[]>([]);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [couriers, setCouriers] = useState<PublicStaffProfile[]>([]);
@@ -281,6 +283,7 @@ export function StaffPortal({
           complaints?: ComplaintRecord[];
           shifts?: CashierShift[];
           auditLogs?: AuditLogEntry[];
+          approvalRequests?: OwnerApprovalRequest[];
           staff?: PublicStaffProfile[];
           customers?: CustomerProfile[];
           couriers?: PublicStaffProfile[];
@@ -326,6 +329,7 @@ export function StaffPortal({
         setComplaints(data.complaints || []);
         setShifts(data.shifts || []);
         setAuditLogs(data.auditLogs || []);
+        setApprovalRequests(data.approvalRequests || []);
         setStaff(data.staff || []);
         setCustomers(data.customers || []);
         setCouriers(data.couriers || []);
@@ -782,7 +786,10 @@ export function StaffPortal({
     stockAlerts.length > 0 &&
     dismissedStockSignature !== stockAlertSignature;
 
+  const pendingApprovalsBadge = approvalRequests.filter((a) => a.status === 'MENUNGGU').length;
+
   const getTabBadgeCount = (tabId: OpsTab): number => {
+    if (tabId === 'overview') return pendingApprovalsBadge;
     if (tabId === 'kasir') return activeOnlineBadge;
     if (tabId === 'komplain') return openComplaintsBadge;
     if (tabId === 'pemasok') return pendingSupplierBadge;
@@ -1301,6 +1308,9 @@ export function StaffPortal({
                   orders={orders}
                   ledger={ledger}
                   products={products}
+                  kasbon={kasbon}
+                  stockMovements={stockMovements}
+                  approvalRequests={approvalRequests}
                   staff={staff}
                   customers={customers}
                   shifts={shifts}
@@ -1335,6 +1345,7 @@ export function StaffPortal({
                   products={products}
                   stockMovements={stockMovements}
                   orders={orders}
+                  settings={settings}
                   pendingSupplierCount={
                     supplierDeliveries.filter((d) => d.status === 'MENUNGGU_TERIMA').length
                   }

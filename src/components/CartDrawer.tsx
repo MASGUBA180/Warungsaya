@@ -327,6 +327,7 @@ export function CartDrawer({
   const deliveryFee = feeInfo.deliveryFee;
   const grandTotal = subtotal + deliveryFee;
   const storeOpenStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
+  const isClosedBlocked = !storeOpenStatus.isOpen && settings.outsideHoursPolicy === 'BLOCK';
   const waDigits = normalizeWhatsappNumber(settings.whatsappNumber || '6285769535733');
   const cartWhatsappHref = (() => {
     if (!waDigits || items.length === 0) return '';
@@ -374,6 +375,12 @@ export function CartDrawer({
 
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault();
+    if (isClosedBlocked) {
+      setFormError(
+        `Maaf, ${settings.name} sedang tutup (${storeOpenStatus.currentWibTime}) dan pesanan di luar jam buka (${storeOpenStatus.hoursLabel}) sementara ditutup.`
+      );
+      return;
+    }
     if (!customerName.trim() || !phone.trim()) {
       setFormError('Mohon isi nama pemesan dan nomor HP/WhatsApp.');
       return;
@@ -892,9 +899,18 @@ export function CartDrawer({
           <form onSubmit={handleSubmitOrder} className="flex-1 flex flex-col min-h-0">
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {!storeOpenStatus.isOpen && (
-                <div className="rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                <div
+                  className={`rounded-xl border p-3 text-xs leading-relaxed ${
+                    isClosedBlocked
+                      ? 'border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-200'
+                      : 'border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
                   <strong>Toko sedang tutup ({storeOpenStatus.currentWibTime}).</strong> Jam operasional:{' '}
-                  {storeOpenStatus.hoursLabel} ({storeOpenStatus.daysLabel}). Pesanan tetap tercatat dan akan diproses saat toko buka.
+                  {storeOpenStatus.hoursLabel} ({storeOpenStatus.daysLabel}).{' '}
+                  {isClosedBlocked
+                    ? 'Pemesanan online di luar jam buka sedang dinonaktifkan sementara — silakan pesan kembali saat toko buka.'
+                    : 'Pesanan tetap tercatat sebagai pra-pesanan dan akan diproses saat toko buka.'}
                 </div>
               )}
               {onClearCart && (
@@ -1427,18 +1443,20 @@ export function CartDrawer({
               </div>
               <button
                 type="submit"
-                disabled={submitting || feeInfo.outOfRange}
+                disabled={submitting || feeInfo.outOfRange || isClosedBlocked}
                 className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 transition-colors cursor-pointer"
               >
                 {submitting
                   ? 'Mengirim Pesanan...'
-                  : paymentChoice === 'QRIS'
-                    ? `Buat Pesanan & Tampilkan QRIS (${formatDeliveryMethodLabel(deliveryMethod)})`
-                    : paymentChoice === 'TRANSFER'
-                      ? `Buat Pesanan · Transfer Bank (${formatDeliveryMethodLabel(deliveryMethod)})`
-                      : paymentChoice === 'EWALLET'
-                        ? `Buat Pesanan · E-Wallet (${formatDeliveryMethodLabel(deliveryMethod)})`
-                        : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Antar · COD' : 'Ambil di Toko'})`}
+                  : isClosedBlocked
+                    ? 'Toko Sedang Tutup · Pesanan Ditutup'
+                    : paymentChoice === 'QRIS'
+                      ? `Buat Pesanan & Tampilkan QRIS (${formatDeliveryMethodLabel(deliveryMethod)})`
+                      : paymentChoice === 'TRANSFER'
+                        ? `Buat Pesanan · Transfer Bank (${formatDeliveryMethodLabel(deliveryMethod)})`
+                        : paymentChoice === 'EWALLET'
+                          ? `Buat Pesanan · E-Wallet (${formatDeliveryMethodLabel(deliveryMethod)})`
+                          : `Buat Pesanan (${deliveryMethod === 'cod' ? 'Antar · COD' : 'Ambil di Toko'})`}
               </button>
               {cartWhatsappHref && (
                 <a

@@ -18,6 +18,7 @@ import type {
   KasbonRecord,
   LedgerEntry,
   Order,
+  OwnerApprovalRequest,
   Product,
   StockMovement,
   StoreSettings,
@@ -75,6 +76,7 @@ export interface TokoDatabase {
   auditLogs: AuditLogEntry[];
   customers: StoredCustomer[];
   customerResetOtps: CustomerResetOtpRecord[];
+  approvalRequests: OwnerApprovalRequest[];
   staff: StoredStaff[];
   orderSeq: number;
   complaintSeq: number;
@@ -324,6 +326,7 @@ function createInitialDatabase(): TokoDatabase {
     auditLogs: [],
     customers: [],
     customerResetOtps: [],
+    approvalRequests: [],
     staff: [],
     orderSeq: 1002,
     complaintSeq: 100,
@@ -348,6 +351,7 @@ export function loadDatabase(): TokoDatabase {
     if (!Array.isArray(parsed.auditLogs)) parsed.auditLogs = [];
     if (!Array.isArray(parsed.customers)) parsed.customers = [];
     if (!Array.isArray(parsed.customerResetOtps)) parsed.customerResetOtps = [];
+    if (!Array.isArray(parsed.approvalRequests)) parsed.approvalRequests = [];
     if (typeof parsed.complaintSeq !== 'number') parsed.complaintSeq = 100;
     if (!parsed.settings.qrisMerchantName) parsed.settings.qrisMerchantName = 'TOKO DIMAS JAYA';
     if (!parsed.settings.qrisNmid) parsed.settings.qrisNmid = 'ID1020260000188';
@@ -362,6 +366,18 @@ export function loadDatabase(): TokoDatabase {
     }
     if (typeof parsed.settings.isPkp !== 'boolean') {
       parsed.settings.isPkp = false;
+    }
+    if (
+      parsed.settings.outsideHoursPolicy !== 'ALLOW_PREORDER' &&
+      parsed.settings.outsideHoursPolicy !== 'BLOCK'
+    ) {
+      parsed.settings.outsideHoursPolicy = 'ALLOW_PREORDER';
+    }
+    if (typeof parsed.settings.maskCustomerPhoneForStaff !== 'boolean') {
+      parsed.settings.maskCustomerPhoneForStaff = false;
+    }
+    if (typeof parsed.settings.defaultKasbonLimit !== 'number') {
+      parsed.settings.defaultKasbonLimit = 0;
     }
     if (!Array.isArray(parsed.settings.galleryImages) && DEFAULT_STORE_SETTINGS.galleryImages) {
       parsed.settings.galleryImages = DEFAULT_STORE_SETTINGS.galleryImages.map((g) => ({...g}));

@@ -1,7 +1,13 @@
-import {CheckCircle2, Download, MessageCircle, Plus, Trash2, Truck} from 'lucide-react';
-import {FormEvent, useState} from 'react';
+import {Camera, CheckCircle2, Download, Eye, MessageCircle, Plus, Trash2, Truck, X} from 'lucide-react';
+import {ChangeEvent, FormEvent, useState} from 'react';
 import {apiFetch} from '../../lib/apiClient';
-import {formatRupiah, formatShortDate, toSafeCsvCell} from '../../lib/storeData';
+import {compressImageFileToDataUrl} from '../../lib/imageHelpers';
+import {
+  formatRupiah,
+  formatShortDate,
+  LEDGER_OPERATIONAL_CATEGORIES,
+  toSafeCsvCell,
+} from '../../lib/storeData';
 import type {
   DivisionRole,
   KasbonRecord,
@@ -54,7 +60,14 @@ export function FinanceTab({
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('TUNAI');
+  const [ledgerReceiptPhoto, setLedgerReceiptPhoto] = useState('');
+  const [uploadingLedgerPhoto, setUploadingLedgerPhoto] = useState(false);
+  const [previewReceiptPhoto, setPreviewReceiptPhoto] = useState<{
+    title: string;
+    src: string;
+  } | null>(null);
   const [ledgerError, setLedgerError] = useState('');
+  const [ledgerSuccess, setLedgerSuccess] = useState('');
   const [savingLedger, setSavingLedger] = useState(false);
   const [payingKasbonId, setPayingKasbonId] = useState<string | null>(null);
   const [payingKasbonSavingId, setPayingKasbonSavingId] = useState<string | null>(null);
@@ -77,12 +90,17 @@ export function FinanceTab({
   const [dateTo, setDateTo] = useState('');
   const [confirmDeleteLedgerId, setConfirmDeleteLedgerId] = useState<string | null>(null);
   const [deletingLedgerId, setDeletingLedgerId] = useState<string | null>(null);
+  const [pendingDeleteApproval, setPendingDeleteApproval] = useState<{
+    entry: LedgerEntry;
+    reason: string;
+    submitting: boolean;
+  } | null>(null);
 
   // Kasbon filtering & export
   const [kasbonFilter, setKasbonFilter] = useState<'ALL' | 'UNPAID' | 'OVERDUE' | 'PAID'>('ALL');
   const [kasbonSearch, setKasbonSearch] = useState('');
 
-  // Manual Kasbon entry state
+  // Manual Kasbon entry & limit editor state
   const [showAddKasbon, setShowAddKasbon] = useState(false);
   const [kasbonName, setKasbonName] = useState('');
   const [kasbonPhone, setKasbonPhone] = useState('');
@@ -90,9 +108,15 @@ export function FinanceTab({
   const [kasbonAmount, setKasbonAmount] = useState('');
   const [kasbonDueDate, setKasbonDueDate] = useState('');
   const [kasbonNote, setKasbonNote] = useState('');
+  const [kasbonCreditLimit, setKasbonCreditLimit] = useState('');
+  const [kasbonOverrideLimit, setKasbonOverrideLimit] = useState(false);
   const [kasbonError, setKasbonError] = useState('');
   const [savingKasbon, setSavingKasbon] = useState(false);
+  const [editingLimitKasbonId, setEditingLimitKasbonId] = useState<string | null>(null);
+  const [kasbonLimitInput, setKasbonLimitInput] = useState('');
+  const [savingKasbonLimit, setSavingKasbonLimit] = useState(false);
 
+  const isLeader = role === 'PEMILIK' || role === 'DIREKTUR';
   const canWriteLedger = role === 'PEMILIK' || role === 'DIREKTUR' || role === 'KEUANGAN';
   const canSettleCod =
     role === 'PEMILIK' || role === 'DIREKTUR' || role === 'KEUANGAN' || role === 'KASIR';
@@ -275,9 +299,28 @@ export function FinanceTab({
     URL.revokeObjectURL(url);
   };
 
+  const handleLedgerPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLedgerError('');
+    setUploadingLedgerPhoto(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.78);
+      setLedgerReceiptPhoto(dataUrl);
+    } catch (err) {
+      setLedgerError(
+        err instanceof Error ? err.message : 'Gagal membaca file foto bukti nota/kwitansi.'
+      );
+    } finally {
+      setUploadingLedgerPhoto(false);
+    }
+  };
+
   const handleAddLedger = async (e: FormEvent) => {
     e.preventDefault();
     setLedgerError('');
+    setLedgerSuccess('');
     setSavingLedger(true);
     try {
       const res = await apiFetch<{error?: string}>('/api/ops/ledger', {
@@ -292,6 +335,7 @@ export function FinanceTab({
           description: description.trim(),
           amount: Number(amount),
           paymentMethod,
+          receiptPhoto: ledgerReceiptPhoto || undefined,
         }),
       });
       if (!res.ok) {
@@ -300,6 +344,7 @@ export function FinanceTab({
       }
       setDescription('');
       setAmount('');
+      setLedgerReceiptPhoto('');
       await onRefresh();
     } catch {
       setLedgerError('Gagal menghubungi server.');
@@ -313,7 +358,11 @@ export function FinanceTab({
     setKasbonError('');
     setSavingKasbon(true);
     try {
-      const res = await apiFetch<{error?: string}>('/api/ops/kasbon', {
+      const parsedLimit =
+        kasbonCreditLimit !== ''
+          ? Math.max(0, Math.round(Number(kasbonCreditLimit) || 0))
+          : undefined;
+      const res = await apiFetch<{error?: string; code?: string}>('/api/ops/kasbon', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -326,6 +375,8 @@ export function FinanceTab({
           amountDue: Number(kasbonAmount),
           dueDate: kasbonDueDate.trim() || undefined,
           note: kasbonNote.trim(),
+          creditLimit: parsedLimit,
+          overrideCreditLimit: isLeader && kasbonOverrideLimit ? true : undefined,
         }),
       });
       if (!res.ok) {
@@ -338,12 +389,41 @@ export function FinanceTab({
       setKasbonAmount('');
       setKasbonDueDate('');
       setKasbonNote('');
+      setKasbonCreditLimit('');
+      setKasbonOverrideLimit(false);
       setShowAddKasbon(false);
       await onRefresh();
     } catch {
       setKasbonError('Gagal menghubungi server.');
     } finally {
       setSavingKasbon(false);
+    }
+  };
+
+  const handleSaveKasbonLimit = async (record: KasbonRecord) => {
+    setFinanceActionError('');
+    setSavingKasbonLimit(true);
+    try {
+      const nextLimit = Math.max(0, Math.round(Number(kasbonLimitInput || 0)));
+      const res = await apiFetch<{error?: string}>(`/api/ops/kasbon/${record.id}/limit`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({creditLimit: nextLimit}),
+      });
+      if (!res.ok) {
+        setFinanceActionError(res.data.error || 'Gagal menyimpan batas kredit kasbon.');
+        return;
+      }
+      setEditingLimitKasbonId(null);
+      setKasbonLimitInput('');
+      await onRefresh();
+    } catch {
+      setFinanceActionError('Gagal menghubungi server saat menyimpan batas kredit.');
+    } finally {
+      setSavingKasbonLimit(false);
     }
   };
 
@@ -456,12 +536,28 @@ export function FinanceTab({
   const handleDeleteLedger = async (entryId: string) => {
     setDeletingLedgerId(entryId);
     setLedgerError('');
+    setLedgerSuccess('');
     try {
-      const res = await apiFetch<{error?: string}>(`/api/ops/ledger/${entryId}`, {
-        method: 'DELETE',
-        headers: {Authorization: `Bearer ${authToken}`},
-      });
+      const res = await apiFetch<{error?: string; requiresApproval?: boolean}>(
+        `/api/ops/ledger/${entryId}`,
+        {
+          method: 'DELETE',
+          headers: {Authorization: `Bearer ${authToken}`},
+        }
+      );
       if (!res.ok) {
+        if (res.status === 403 && res.data.requiresApproval) {
+          const targetEntry = ledger.find((l) => l.id === entryId);
+          if (targetEntry) {
+            setConfirmDeleteLedgerId(null);
+            setPendingDeleteApproval({
+              entry: targetEntry,
+              reason: '',
+              submitting: false,
+            });
+            return;
+          }
+        }
         setLedgerError(res.data.error || 'Gagal menghapus catatan kas.');
         return;
       }
@@ -471,6 +567,46 @@ export function FinanceTab({
       setLedgerError('Gagal menghubungi server saat menghapus catatan kas.');
     } finally {
       setDeletingLedgerId(null);
+    }
+  };
+
+  const handleSubmitDeleteApproval = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pendingDeleteApproval) return;
+    const {entry, reason} = pendingDeleteApproval;
+    if (reason.trim().length < 4) {
+      setLedgerError('Mohon isi alasan penghapusan kas minimal 4 karakter untuk ditinjau Pemilik.');
+      return;
+    }
+    setLedgerError('');
+    setPendingDeleteApproval({...pendingDeleteApproval, submitting: true});
+    try {
+      const res = await apiFetch<{error?: string}>('/api/ops/approvals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          actionType: 'HAPUS_KAS',
+          targetId: entry.id,
+          targetLabel: `${entry.category} · ${entry.description} (${formatRupiah(entry.amount)})`,
+          reason: reason.trim(),
+        }),
+      });
+      if (!res.ok) {
+        setLedgerError(res.data.error || 'Gagal mengirim permintaan persetujuan hapus kas.');
+        setPendingDeleteApproval((prev) => (prev ? {...prev, submitting: false} : null));
+        return;
+      }
+      setPendingDeleteApproval(null);
+      setLedgerSuccess(
+        'Pengajuan hapus catatan kas berhasil dikirim ke Antrean Persetujuan Pemilik.'
+      );
+      await onRefresh();
+    } catch {
+      setLedgerError('Gagal menghubungi server saat mengirim pengajuan persetujuan.');
+      setPendingDeleteApproval((prev) => (prev ? {...prev, submitting: false} : null));
     }
   };
 
@@ -640,11 +776,11 @@ export function FinanceTab({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               >
-                <option value="Kulakan Barang">Kulakan Barang</option>
-                <option value="Operasional Toko">Operasional Toko</option>
-                <option value="Listrik & Air">Listrik &amp; Air</option>
-                <option value="Bensin Kurir">Bensin Kurir</option>
-                <option value="Modal Tambahan">Modal Tambahan</option>
+                {LEDGER_OPERATIONAL_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -658,7 +794,7 @@ export function FinanceTab({
                 required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Contoh: Beli stok minyak goreng 5 dus"
+                placeholder="Contoh: Beli stok minyak goreng 5 dus / Bayar tagihan listrik"
                 className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
@@ -680,9 +816,52 @@ export function FinanceTab({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">
+              <Camera className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+              <span>{uploadingLedgerPhoto ? 'Mengunggah...' : 'Unggah Foto Bukti Nota (Opsional)'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleLedgerPhotoUpload}
+                className="hidden"
+              />
+            </label>
+            {ledgerReceiptPhoto && (
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-[#14532D] dark:text-emerald-300">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewReceiptPhoto({
+                      title: 'Pratinjau Bukti Nota Kas',
+                      src: ledgerReceiptPhoto,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 font-medium hover:underline cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Lihat Foto Bukti</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLedgerReceiptPhoto('')}
+                  aria-label="Hapus foto bukti"
+                  className="text-zinc-500 hover:text-red-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+
           {ledgerError && (
             <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {ledgerError}
+            </p>
+          )}
+          {ledgerSuccess && (
+            <p className="text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+              {ledgerSuccess}
             </p>
           )}
 
@@ -701,8 +880,8 @@ export function FinanceTab({
 
             <button
               type="submit"
-              disabled={savingLedger}
-              className="px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
+              disabled={savingLedger || uploadingLedgerPhoto}
+              className="px-4 py-2 min-h-[40px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
             >
               {savingLedger ? 'Menyimpan...' : 'Simpan Catatan Kas'}
             </button>
@@ -1107,7 +1286,33 @@ export function FinanceTab({
                   className="w-full px-3 py-2 min-h-[38px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
                 />
               </div>
+              <div>
+                <label htmlFor="ksb-limit" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                  Batas Kredit Pelanggan (Rp, Opsional)
+                </label>
+                <input
+                  id="ksb-limit"
+                  type="number"
+                  min={0}
+                  step={25000}
+                  value={kasbonCreditLimit}
+                  onChange={(e) => setKasbonCreditLimit(e.target.value)}
+                  placeholder="Kosongkan = ikut batas toko"
+                  className="w-full px-3 py-2 min-h-[38px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+                />
+              </div>
             </div>
+            {isLeader && (
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={kasbonOverrideLimit}
+                  onChange={(e) => setKasbonOverrideLimit(e.target.checked)}
+                  className="w-4 h-4 accent-[#14532D] dark:accent-emerald-500 rounded"
+                />
+                <span>Izinkan melampaui batas kredit (Persetujuan Pemilik/Direktur)</span>
+              </label>
+            )}
             {kasbonError && (
               <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
                 {kasbonError}
@@ -1161,6 +1366,57 @@ export function FinanceTab({
                           {k.address}
                           {k.phone ? ` · ${k.phone}` : ''}
                         </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {k.creditLimit && k.creditLimit > 0 ? (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[10px] font-medium text-zinc-700 dark:text-zinc-300 tabular-price">
+                              Limit: {formatRupiah(k.creditLimit)}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-zinc-400 dark:text-zinc-500">
+                              Ikut batas toko
+                            </span>
+                          )}
+                          {canWriteLedger && editingLimitKasbonId !== k.id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLimitKasbonId(k.id);
+                                setKasbonLimitInput(String(k.creditLimit || ''));
+                              }}
+                              className="text-[10px] font-semibold text-[#14532D] dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              Atur Limit
+                            </button>
+                          )}
+                        </div>
+                        {canWriteLedger && editingLimitKasbonId === k.id && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step={25000}
+                              value={kasbonLimitInput}
+                              onChange={(e) => setKasbonLimitInput(e.target.value)}
+                              placeholder="0 = batas toko"
+                              className="w-28 px-2 py-1 text-[11px] tabular-price bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 rounded"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingKasbonLimit}
+                              onClick={() => handleSaveKasbonLimit(k)}
+                              className="px-2 py-1 rounded bg-[#14532D] dark:bg-emerald-700 text-white text-[10px] font-semibold cursor-pointer"
+                            >
+                              {savingKasbonLimit ? '...' : 'Simpan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingLimitKasbonId(null)}
+                              className="text-[10px] text-zinc-500 cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-zinc-600 dark:text-zinc-400">
                         <p>{k.note}</p>
@@ -1358,6 +1614,53 @@ export function FinanceTab({
               </button>
             </div>
           </div>
+          {pendingDeleteApproval && (
+            <form
+              onSubmit={handleSubmitDeleteApproval}
+              className="px-6 py-4 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                  Persetujuan Pemilik Diperlukan untuk Hapus Catatan Kas:{' '}
+                  <span className="font-bold">
+                    {pendingDeleteApproval.entry.category} · {formatRupiah(pendingDeleteApproval.entry.amount)}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteApproval(null)}
+                  className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  value={pendingDeleteApproval.reason}
+                  onChange={(e) =>
+                    setPendingDeleteApproval((prev) =>
+                      prev ? {...prev, reason: e.target.value} : null
+                    )
+                  }
+                  placeholder="Alasan hapus (mis. salah input nominal dobel)..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-lg"
+                />
+                <button
+                  type="submit"
+                  disabled={pendingDeleteApproval.submitting}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {pendingDeleteApproval.submitting
+                    ? 'Mengajukan...'
+                    : 'Ajukan Hapus Kas ke Pemilik'}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
@@ -1380,6 +1683,21 @@ export function FinanceTab({
                       <span className="font-semibold text-zinc-900 dark:text-zinc-100">{entry.category}</span>
                       <span className="text-zinc-400 dark:text-zinc-600 mx-1.5">·</span>
                       <span className="text-zinc-700 dark:text-zinc-300">{entry.description}</span>
+                      {entry.receiptPhoto && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewReceiptPhoto({
+                              title: `Bukti Nota · ${entry.category} (${formatShortDate(entry.createdAt)})`,
+                              src: entry.receiptPhoto!,
+                            })
+                          }
+                          className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-[#14532D] dark:text-emerald-300 text-[10px] font-semibold hover:underline cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" aria-hidden="true" />
+                          <span>Lihat Bukti</span>
+                        </button>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">{entry.paymentMethod}</td>
                     <td className="py-2.5 px-4 text-zinc-600 dark:text-zinc-400">{entry.actorName}</td>
@@ -1426,6 +1744,41 @@ export function FinanceTab({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {previewReceiptPhoto && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setPreviewReceiptPhoto(null)}
+        >
+          <div
+            className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl max-w-lg w-full overflow-hidden shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {previewReceiptPhoto.title}
+              </p>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptPhoto(null)}
+                aria-label="Tutup foto bukti"
+                className="p-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-950 flex justify-center">
+              <img
+                src={previewReceiptPhoto.src}
+                alt={previewReceiptPhoto.title}
+                className="max-h-[70vh] w-auto rounded-lg object-contain"
+              />
+            </div>
           </div>
         </div>
       )}

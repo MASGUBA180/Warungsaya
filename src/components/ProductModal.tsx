@@ -18,7 +18,7 @@ import {
   getVariantStockGrams,
   isVariantDiscounted,
 } from '../lib/storeData';
-import type {Product, ProductVariant} from '../types/store';
+import type {Product, ProductVariant, WarehouseUnitOption} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
 interface ProductModalProps {
@@ -33,6 +33,7 @@ interface ProductModalProps {
     quantity: number
   ) => void;
   cartQuantities?: Record<string, number>;
+  unitOptions?: WarehouseUnitOption[];
 }
 
 const ONS_GRAM_PRESETS: {grams: number; label: string; shortNote?: string}[] = [
@@ -60,6 +61,7 @@ export function ProductModal({
   onAddToCart,
   onAddWeighedToCart,
   cartQuantities,
+  unitOptions,
 }: ProductModalProps) {
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -278,7 +280,7 @@ export function ProductModal({
                     ) : (
                       <span className={maxStock <= 0 ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
                         {maxStock > 0
-                          ? `Stok ${formatStockCountWithUnit(maxStock, activeVariant.label)}`
+                          ? `Stok ${formatStockCountWithUnit(maxStock, activeVariant.label, unitOptions)}`
                           : 'Stok Habis'}
                       </span>
                     )}

@@ -122,6 +122,15 @@ export function StorefrontEditorPanel({
   const [ewalletInfo, setEwalletInfo] = useState(
     settings.ewalletInfo || DEFAULT_STORE_SETTINGS.ewalletInfo || ''
   );
+  const [outsideHoursPolicy, setOutsideHoursPolicy] = useState<'ALLOW_PREORDER' | 'BLOCK'>(
+    settings.outsideHoursPolicy === 'BLOCK' ? 'BLOCK' : 'ALLOW_PREORDER'
+  );
+  const [maskCustomerPhoneForStaff, setMaskCustomerPhoneForStaff] = useState(
+    Boolean(settings.maskCustomerPhoneForStaff)
+  );
+  const [defaultKasbonLimit, setDefaultKasbonLimit] = useState(
+    String(settings.defaultKasbonLimit ?? 0)
+  );
 
   // Promo Banner
   const defaultPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
@@ -179,6 +188,9 @@ export function StorefrontEditorPanel({
     setStoreCoords(settings.storeCoords ?? null);
     setTransferBankInfo(settings.transferBankInfo || DEFAULT_STORE_SETTINGS.transferBankInfo || '');
     setEwalletInfo(settings.ewalletInfo || DEFAULT_STORE_SETTINGS.ewalletInfo || '');
+    setOutsideHoursPolicy(settings.outsideHoursPolicy === 'BLOCK' ? 'BLOCK' : 'ALLOW_PREORDER');
+    setMaskCustomerPhoneForStaff(Boolean(settings.maskCustomerPhoneForStaff));
+    setDefaultKasbonLimit(String(settings.defaultKasbonLimit ?? 0));
 
     const syncedPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
     setPromoEnabled(syncedPromo.enabled);
@@ -388,12 +400,15 @@ export function StorefrontEditorPanel({
           maxDeliveryRadiusKm: Number(maxDeliveryRadiusKm),
           whatsappNumber: whatsappNumber.trim(),
           email: email.trim(),
+          outsideHoursPolicy,
           ...(isOwner
             ? {
                 transferBankInfo: transferBankInfo.trim(),
                 ewalletInfo: ewalletInfo.trim(),
                 isPkp,
                 npwp: npwp.trim(),
+                maskCustomerPhoneForStaff,
+                defaultKasbonLimit: Math.max(0, Math.round(Number(defaultKasbonLimit) || 0)),
               }
             : {}),
           heroImage,
@@ -1616,6 +1631,23 @@ export function StorefrontEditorPanel({
                 className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
               />
             </div>
+            <div>
+              <label htmlFor="cms-outside-hours" className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                Kebijakan Pesanan Online Saat Toko Tutup
+              </label>
+              <select
+                id="cms-outside-hours"
+                value={outsideHoursPolicy}
+                onChange={(e) => {
+                  setOutsideHoursPolicy(e.target.value === 'BLOCK' ? 'BLOCK' : 'ALLOW_PREORDER');
+                  setSavedMsg('');
+                }}
+                className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg"
+              >
+                <option value="ALLOW_PREORDER">Terima Pra-Pesanan (Diproses saat toko buka)</option>
+                <option value="BLOCK">Blokir Pesanan Baru (Tutup tombol pesan di keranjang)</option>
+              </select>
+            </div>
           </div>
 
           {/* Promo banner */}
@@ -1894,6 +1926,55 @@ export function StorefrontEditorPanel({
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 Label status pajak, rincian DPP/PPN (bila PKP), dan NPWP dicetak otomatis di struk kasir thermal, struk belanja pelanggan, maupun pelacakan pesanan.
               </p>
+            </div>
+
+            <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div>
+                  <label htmlFor="cms-default-kasbon-limit" className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Batas Kredit Kasbon Default per Pelanggan (Rp) {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="cms-default-kasbon-limit"
+                    type="number"
+                    min={0}
+                    step={25000}
+                    disabled={!isOwner}
+                    value={defaultKasbonLimit}
+                    onChange={(e) => {
+                      setDefaultKasbonLimit(e.target.value);
+                      setSavedMsg('');
+                    }}
+                    placeholder="0 = tanpa batas bawaan"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500"
+                  />
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                    Isi 0 jika tidak membatasi secara bawaan; atau isi nominal (mis. 300000) untuk menahan kasbon baru di atas plafon.
+                  </p>
+                </div>
+                <div className="pt-1 md:pt-5">
+                  <label className="inline-flex items-start gap-2.5 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      disabled={!isOwner}
+                      checked={maskCustomerPhoneForStaff}
+                      onChange={(e) => {
+                        setMaskCustomerPhoneForStaff(e.target.checked);
+                        setSavedMsg('');
+                      }}
+                      className="mt-0.5 w-4 h-4 accent-[#14532D] dark:accent-emerald-500 rounded cursor-pointer disabled:opacity-60"
+                    />
+                    <span>
+                      <strong className="block font-semibold">
+                        Samarkan Nomor HP Pelanggan untuk Kasir &amp; Kurir {!isOwner && '(Khusus Pemilik)'}
+                      </strong>
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Angka tengah nomor HP disamarkan (*), namun tombol WhatsApp resmi/serah-terima tetap bisa dipakai selama pesanan aktif.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
           </div>
 

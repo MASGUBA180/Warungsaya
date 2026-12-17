@@ -866,10 +866,12 @@ export function CourierTab({
                       : 'DIANTAR',
                 storeUrl: effectiveStoreUrl,
               }).waLink;
-              const directWaLink =
-                latestWa?.waLink && /https?:\/\//i.test(latestWa.message || '')
+              const isPhoneMasked = (ord.phone || '').includes('*');
+              const directWaLink = isPhoneMasked
+                ? ord.waContactLink || generatedWaLink
+                : latestWa?.waLink && /https?:\/\//i.test(latestWa.message || '')
                   ? latestWa.waLink
-                  : generatedWaLink;
+                  : ord.waContactLink || generatedWaLink;
               const distKm =
                 settings.storeCoords && ord.customerCoords
                   ? haversineDistanceKm(settings.storeCoords, ord.customerCoords)
@@ -1005,7 +1007,7 @@ export function CourierTab({
                           <span>Buka Chat WhatsApp Pelanggan</span>
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
-                        {ord.phone && ord.phone !== '-' && (
+                        {ord.phone && ord.phone !== '-' && !isPhoneMasked ? (
                           <a
                             href={`tel:${ord.phone.replace(/[^0-9+]/g, '')}`}
                             className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:underline"
@@ -1013,7 +1015,11 @@ export function CourierTab({
                             <Phone className="w-3 h-3" aria-hidden="true" />
                             <span>Telepon Langsung</span>
                           </a>
-                        )}
+                        ) : isPhoneMasked ? (
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                            Privasi aktif · hubungi via tombol WhatsApp
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </div>

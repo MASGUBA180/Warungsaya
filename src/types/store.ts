@@ -198,6 +198,25 @@ export interface StorefrontContentConfig {
 
 export type DeliveryZone = 'SEKITAR_GANG_MAKAM' | 'LUAR_GANG_MAKAM';
 
+export type WarehouseUnitOptionGroup = 'SEGAR_IKAT' | 'ECERAN_SATUAN' | 'GROSIR_DUS';
+
+export interface WarehouseUnitOption {
+  id: string;
+  label: string;
+  shortUnit: string;
+  group: WarehouseUnitOptionGroup;
+  enabled: boolean;
+  defaultContentQty?: number;
+  defaultMinStock?: number;
+  isBuiltIn?: boolean;
+}
+
+export interface WarehouseUnitSettings {
+  options: WarehouseUnitOption[];
+  defaultSellingMode: 'UNIT' | 'TIMBANG';
+  defaultMinStock: number;
+}
+
 export interface StoreSettings {
   name: string;
   tagline: string;
@@ -228,8 +247,13 @@ export interface StoreSettings {
   ewalletInfo?: string;
   isPkp?: boolean;
   npwp?: string;
+  outsideHoursPolicy?: 'ALLOW_PREORDER' | 'BLOCK';
+  maskCustomerPhoneForStaff?: boolean;
+  defaultKasbonLimit?: number;
+  lastBackupAt?: string;
   promoBanner?: PromotionalBannerConfig;
   storefrontContent?: StorefrontContentConfig;
+  unitSettings?: WarehouseUnitSettings;
 }
 
 export interface OrderItem {
@@ -279,6 +303,7 @@ export interface Order {
   customerCoords?: GeoPoint | null;
   tracking?: DeliveryTrackingInfo;
   whatsappNotifications?: WhatsappNotification[];
+  waContactLink?: string;
   clientRequestId?: string;
   createdAt: string;
   updatedAt: string;
@@ -325,6 +350,7 @@ export interface LedgerEntry {
   description: string;
   amount: number;
   paymentMethod: string;
+  receiptPhoto?: string;
   actorName: string;
   createdAt: string;
 }
@@ -336,6 +362,7 @@ export interface KasbonRecord {
   address: string;
   amountDue: number;
   totalPaid: number;
+  creditLimit?: number;
   dueDate?: string;
   note: string;
   updatedAt: string;
@@ -452,5 +479,30 @@ export interface CustomerProfile {
   defaultDeliveryNote?: string;
   allowPromoWhatsapp?: boolean;
   createdAt: string;
+}
+
+export type ApprovalActionType =
+  | 'HAPUS_KAS'
+  | 'BATAL_ORDER'
+  | 'KOREKSI_STOK_BESAR'
+  | 'OVERRIDE_KASBON';
+
+export type ApprovalStatus = 'MENUNGGU' | 'DISETUJUI' | 'DITOLAK';
+
+export interface OwnerApprovalRequest {
+  id: string;
+  actionType: ApprovalActionType;
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+  payload?: Record<string, unknown>;
+  status: ApprovalStatus;
+  requestedById: string;
+  requestedByName: string;
+  requestedByRole: DivisionRole;
+  reviewedByName?: string;
+  reviewNote?: string;
+  createdAt: string;
+  reviewedAt?: string;
 }
 

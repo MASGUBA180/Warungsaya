@@ -132,7 +132,9 @@ function buildPosWhatsappReceiptLink(
   storeName = 'Toko Dimas Jaya'
 ): string {
   const digits = (order.phone || '').replace(/\D/g, '');
-  const waPhone = digits.length >= 8 ? normalizeWhatsappNumber(digits) : '';
+  const isMasked = (order.phone || '').includes('*');
+  const waFromLink = order.waContactLink?.match(/https:\/\/wa\.me\/(\d+)/i)?.[1] || '';
+  const waPhone = !isMasked && digits.length >= 8 ? normalizeWhatsappNumber(digits) : waFromLink;
   const origin =
     typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const message = buildCourierWhatsappMessage({
@@ -230,6 +232,7 @@ export function CashierPosTab({
   const [phone, setPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TUNAI');
   const [kasbonDueDate, setKasbonDueDate] = useState('');
+  const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
   const [discountMode, setDiscountMode] = useState<'RP' | 'PERCENT'>('RP');
   const [discountAmount, setDiscountAmount] = useState('');
   const [cashReceived, setCashReceived] = useState('');
@@ -244,6 +247,13 @@ export function CashierPosTab({
   >(null);
   const [receiptQrDataUrl, setReceiptQrDataUrl] = useState<string>('');
   const [orderActionError, setOrderActionError] = useState('');
+  const [orderActionSuccess, setOrderActionSuccess] = useState('');
+  const [pendingCancelApproval, setPendingCancelApproval] = useState<{
+    order: Order;
+    reason: string;
+    serverMessage: string;
+    submitting: boolean;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Thermal printer & Official WA state
@@ -635,6 +645,8 @@ export function CashierPosTab({
           paymentMethod,
           cashPaid: paidCashPayload,
           kasbonDueDate: paymentMethod === 'KASBON' && kasbonDueDate ? kasbonDueDate : undefined,
+          overrideCreditLimit:
+            paymentMethod === 'KASBON' && isLeader && overrideCreditLimit ? true : undefined,
           discountAmount: parsedDiscount,
           notes: notes.trim(),
           items: basket.map((i) =>
@@ -689,6 +701,7 @@ export function CashierPosTab({
       setCustomerName('Pembeli Toko');
       setPhone('');
       setKasbonDueDate('');
+      setOverrideCreditLimit(false);
       setDiscountAmount('');
       setCashReceived('');
       setNotes('');
@@ -743,22 +756,81 @@ export function CashierPosTab({
 
   const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
     setOrderActionError('');
+    setOrderActionSuccess('');
     try {
-      const res = await apiFetch<{error?: string}>(`/api/ops/orders/${orderId}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({status}),
-      });
+      const res = await apiFetch<{error?: string; requiresApproval?: boolean}>(
+        `/api/ops/orders/${orderId}/status`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({status}),
+        }
+      );
       if (res.ok) {
+        setPendingCancelApproval(null);
         await onRefresh();
+      } else if (res.status === 403 && res.data.requiresApproval && status === 'DIBATALKAN') {
+        const targetOrder = orders.find((o) => o.id === orderId);
+        if (targetOrder) {
+          setPendingCancelApproval({
+            order: targetOrder,
+            reason: '',
+            serverMessage:
+              res.data.error ||
+              'Pembatalan pesanan LUNAS / KASBON oleh Kasir memerlukan persetujuan Pemilik.',
+            submitting: false,
+          });
+          return;
+        }
+        setOrderActionError(res.data.error || 'Aksi tidak diizinkan untuk peran Anda.');
       } else {
         setOrderActionError(res.data.error || 'Aksi tidak diizinkan untuk peran Anda.');
       }
     } catch {
       setOrderActionError('Gagal memperbarui status pesanan.');
+    }
+  };
+
+  const handleSubmitCancelApproval = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pendingCancelApproval) return;
+    const {order, reason} = pendingCancelApproval;
+    if (reason.trim().length < 4) {
+      setOrderActionError('Mohon isi alasan pembatalan pesanan minimal 4 karakter.');
+      return;
+    }
+    setOrderActionError('');
+    setPendingCancelApproval({...pendingCancelApproval, submitting: true});
+    try {
+      const res = await apiFetch<{error?: string}>('/api/ops/approvals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          actionType: 'BATAL_ORDER',
+          targetId: order.id,
+          targetLabel: `#${order.orderNumber} · ${order.customerName} (${formatRupiah(order.total)})`,
+          reason: reason.trim(),
+        }),
+      });
+      if (!res.ok) {
+        setOrderActionError(res.data.error || 'Gagal mengirim pengajuan batal pesanan.');
+        setPendingCancelApproval((prev) => (prev ? {...prev, submitting: false} : null));
+        return;
+      }
+      setPendingCancelApproval(null);
+      setOrderActionSuccess(
+        `Pengajuan pembatalan #${order.orderNumber} dikirim ke Antrean Persetujuan Pemilik.`
+      );
+      await onRefresh();
+    } catch {
+      setOrderActionError('Gagal menghubungi server saat mengajukan pembatalan.');
+      setPendingCancelApproval((prev) => (prev ? {...prev, submitting: false} : null));
     }
   };
 
@@ -894,7 +966,7 @@ export function CashierPosTab({
       settings?.name || 'Toko Dimas Jaya'
     );
     const digits = (order.phone || '').replace(/\D/g, '');
-    if (digits.length < 8) {
+    if (digits.length < 8 && !order.waContactLink) {
       setWaFeedback({
         orderId: order.id,
         orderNumber: order.orderNumber,
@@ -1742,7 +1814,10 @@ export function CashierPosTab({
                                       (
                                       {variant.stock <= 0
                                         ? 'Habis'
-                                        : `${variant.stock} ${extractShortUnitWord(variant.label)}`}
+                                        : `${variant.stock} ${extractShortUnitWord(
+                                            variant.label,
+                                            settings?.unitSettings?.options
+                                          )}`}
                                       )
                                     </span>
                                     {inCartQty > 0 && (
@@ -2082,7 +2157,11 @@ export function CashierPosTab({
                       <option value="">-- Ketik nama baru atau pilih pelanggan --</option>
                       {uniqueKasbonCustomers.map((k) => (
                         <option key={k.id} value={k.id}>
-                          {k.customerName} (Sisa {formatRupiah(Math.max(0, k.amountDue - k.totalPaid))})
+                          {k.customerName} (Sisa {formatRupiah(Math.max(0, k.amountDue - k.totalPaid))}
+                          {k.creditLimit && k.creditLimit > 0
+                            ? ` / Limit ${formatRupiah(k.creditLimit)}`
+                            : ''}
+                          )
                         </option>
                       ))}
                     </select>
@@ -2100,6 +2179,17 @@ export function CashierPosTab({
                     className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-md"
                   />
                 </div>
+                {isLeader && (
+                  <label className="inline-flex items-center gap-2 text-[11px] font-medium text-amber-950 dark:text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={overrideCreditLimit}
+                      onChange={(e) => setOverrideCreditLimit(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-[#14532D] rounded"
+                    />
+                    <span>Izinkan lampaui batas kredit kasbon (Override Pemilik/Direktur)</span>
+                  </label>
+                )}
               </div>
             )}
 
@@ -2300,6 +2390,54 @@ export function CashierPosTab({
             <p className="mt-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
               {orderActionError}
             </p>
+          )}
+          {orderActionSuccess && (
+            <p className="mt-2 text-xs text-[#14532D] dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+              {orderActionSuccess}
+            </p>
+          )}
+          {pendingCancelApproval && (
+            <form
+              onSubmit={handleSubmitCancelApproval}
+              className="mt-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3.5 space-y-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-amber-950 dark:text-amber-200">
+                  {pendingCancelApproval.serverMessage} (#{pendingCancelApproval.order.orderNumber})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPendingCancelApproval(null)}
+                  className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  value={pendingCancelApproval.reason}
+                  onChange={(e) =>
+                    setPendingCancelApproval((prev) =>
+                      prev ? {...prev, reason: e.target.value} : null
+                    )
+                  }
+                  placeholder="Alasan pembatalan (mis. pembeli salah pesan / retur penuh)..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-lg"
+                />
+                <button
+                  type="submit"
+                  disabled={pendingCancelApproval.submitting}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] disabled:opacity-60 cursor-pointer whitespace-nowrap"
+                >
+                  {pendingCancelApproval.submitting
+                    ? 'Mengajukan...'
+                    : 'Ajukan Persetujuan Pemilik'}
+                </button>
+              </div>
+            </form>
           )}
         </div>
 

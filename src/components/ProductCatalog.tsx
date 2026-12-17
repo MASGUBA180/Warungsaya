@@ -548,7 +548,11 @@ export function ProductCatalog({
                             <span className={isOutOfStock ? 'text-red-600 dark:text-red-400 font-medium' : ''}>
                               {isOutOfStock
                                 ? 'Habis'
-                                : formatStockCountWithUnit(defaultVariant.stock, defaultVariant.label)}
+                                : formatStockCountWithUnit(
+                                    defaultVariant.stock,
+                                    defaultVariant.label,
+                                    settings?.unitSettings?.options
+                                  )}
                             </span>
                           )}
                           {isWeighable ? (

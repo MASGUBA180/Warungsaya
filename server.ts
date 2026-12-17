@@ -34,7 +34,10 @@ import {
   CATEGORY_FALLBACK_IMAGES,
   computeDeliveryFeeSummary,
   getVariantStockGrams,
+  maskPhoneCode,
+  parseStoreOpenStatus,
   resolveStorefrontContent,
+  resolveWarehouseUnitSettings,
   sanitizeCustomerOptionalFields,
   sanitizeStorefrontContent,
   setVariantStockGrams,
@@ -54,6 +57,7 @@ import type {
   Order,
   OrderItem,
   OrderStatus,
+  OwnerApprovalRequest,
   PaymentMethod,
   Product,
   ProductVariant,
@@ -901,6 +905,34 @@ function getNegativeMarginWarning(product: Product, variant: ProductVariant): st
   return undefined;
 }
 
+function getCustomerKasbonStanding(
+  db: TokoDatabase,
+  customerName: string,
+  phone: string
+): {existingRemaining: number; effectiveLimit: number} {
+  const phoneDigits = normalizePhoneDigits(phone);
+  const nameNorm = customerName.trim().toLowerCase();
+  const matching = db.kasbon.filter((k) => {
+    const kp = normalizePhoneDigits(k.phone);
+    if (phoneDigits.length >= 7 && kp.length >= 7) {
+      return kp === phoneDigits;
+    }
+    return k.customerName.trim().toLowerCase() === nameNorm;
+  });
+  const existingRemaining = matching.reduce(
+    (sum, k) => sum + Math.max(0, k.amountDue - k.totalPaid),
+    0
+  );
+  const customLimits = matching
+    .map((k) => Number(k.creditLimit || 0))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const effectiveLimit =
+    customLimits.length > 0
+      ? Math.max(...customLimits)
+      : Math.max(0, Number(db.settings.defaultKasbonLimit || 0));
+  return {existingRemaining, effectiveLimit};
+}
+
 function computeTodayClosingBreakdown(db: TokoDatabase): {
   todayCashSales: number;
   todayQrisSales: number;
@@ -1511,6 +1543,15 @@ async function startServer() {
     const db = loadDatabase();
     if (releaseExpiredQrisLocks(db)) {
       saveDatabase(db);
+    }
+    if (db.settings.outsideHoursPolicy === 'BLOCK') {
+      const openStatus = parseStoreOpenStatus(db.settings.hours, db.settings.daysOpen);
+      if (!openStatus.isOpen) {
+        res.status(403).json({
+          error: `Toko sedang tutup (${openStatus.hoursLabel} · ${openStatus.daysLabel}). Pesanan online dibuka kembali saat jam operasional.`,
+        });
+        return;
+      }
     }
     const idempotencyKey = String(req.body?.idempotencyKey || '')
       .trim()
@@ -2226,11 +2267,37 @@ async function startServer() {
       scopedProducts = db.products.map(sanitizeProductForPublic);
     }
 
+    const storeBaseUrl = resolveRequestStoreUrl(req, db.settings);
+    const shouldMaskPhone = Boolean(db.settings.maskCustomerPhoneForStaff);
+
     let scopedOrders: Order[] = [];
     if (isLeadership) {
       scopedOrders = db.orders;
     } else if (role === 'KASIR') {
-      scopedOrders = db.orders.map(sanitizeOrderItemsForRole);
+      scopedOrders = db.orders.map((o) => {
+        const cleaned = sanitizeOrderItemsForRole(o);
+        if (!shouldMaskPhone) return cleaned;
+        return {
+          ...cleaned,
+          waContactLink: o.phone.replace(/\D/g, '').length >= 8
+            ? buildCourierWhatsappLink({
+                phone: o.phone,
+                customerName: o.customerName,
+                orderNumber: o.orderNumber,
+                courierName: o.handledBy || 'Kasir Toko',
+                addressNote: o.addressNote,
+                total: o.total,
+                paymentMethod: o.paymentMethod,
+                paymentStatus: o.paymentStatus,
+                deliveryMethod: o.deliveryMethod,
+                trigger: o.source === 'POS' ? 'POS_STRUK' : 'DISIAPKAN',
+                storeUrl: storeBaseUrl,
+                storeName: db.settings.name,
+              }).waLink
+            : undefined,
+          phone: maskPhoneCode(o.phone) || (o.phone === '-' ? '-' : 'Disamarkan'),
+        };
+      });
     } else if (role === 'GUDANG') {
       scopedOrders = db.orders
         .filter((o) => o.source === 'ONLINE')
@@ -2238,7 +2305,37 @@ async function startServer() {
     } else if (role === 'KURIR') {
       scopedOrders = db.orders
         .filter((o) => o.deliveryMethod === 'cod')
-        .map(sanitizeOrderItemsForRole);
+        .map((o) => {
+          const cleaned = sanitizeOrderItemsForRole(o);
+          if (!shouldMaskPhone && o.status !== 'SELESAI') return cleaned;
+          const isCompletedMask = o.status === 'SELESAI' && shouldMaskPhone;
+          return {
+            ...cleaned,
+            waContactLink:
+              o.status !== 'SELESAI' && o.phone.replace(/\D/g, '').length >= 8
+                ? buildCourierWhatsappLink({
+                    phone: o.phone,
+                    customerName: o.customerName,
+                    orderNumber: o.orderNumber,
+                    courierName: o.assignedCourierName || o.courierName || 'Kurir Toko',
+                    etaMinutes: o.tracking?.etaMinutes,
+                    addressNote: o.addressNote,
+                    total: o.total,
+                    paymentMethod: o.paymentMethod,
+                    paymentStatus: o.paymentStatus,
+                    deliveryMethod: o.deliveryMethod,
+                    trigger: o.status === 'DISIAPKAN' ? 'DISIAPKAN' : 'DIANTAR',
+                    storeUrl: storeBaseUrl,
+                    storeName: db.settings.name,
+                  }).waLink
+                : undefined,
+            phone:
+              shouldMaskPhone
+                ? maskPhoneCode(o.phone) || (o.phone === '-' ? '-' : 'Disamarkan')
+                : o.phone,
+            addressNote: isCompletedMask ? 'Alamat selesai (disamarkan)' : o.addressNote,
+          };
+        });
     }
 
     let scopedSupplierDeliveries: SupplierDelivery[] = [];
@@ -2309,6 +2406,11 @@ async function startServer() {
       complaints: scopedComplaints,
       shifts: scopedShifts,
       auditLogs: isLeadership ? db.auditLogs.slice(0, 80) : [],
+      approvalRequests: isLeadership
+        ? db.approvalRequests.slice(0, 60)
+        : ['KASIR', 'GUDANG', 'KEUANGAN'].includes(role)
+          ? db.approvalRequests.filter((r) => r.requestedById === req.user!.id).slice(0, 25)
+          : [],
       couriers:
         isLeadership || role === 'KASIR' || role === 'KURIR'
           ? db.staff
@@ -2580,6 +2682,23 @@ async function startServer() {
           ? sanitizeStorefrontContent(req.body.storefrontContent, db.settings.storefrontContent)
           : resolveStorefrontContent(db.settings.storefrontContent);
 
+      const outsideHoursPolicy =
+        req.body?.outsideHoursPolicy === 'BLOCK'
+          ? 'BLOCK'
+          : req.body?.outsideHoursPolicy === 'ALLOW_PREORDER'
+            ? 'ALLOW_PREORDER'
+            : db.settings.outsideHoursPolicy ?? 'ALLOW_PREORDER';
+      const maskCustomerPhoneForStaff = isOwner
+        ? typeof req.body?.maskCustomerPhoneForStaff === 'boolean'
+          ? req.body.maskCustomerPhoneForStaff
+          : Boolean(db.settings.maskCustomerPhoneForStaff)
+        : Boolean(db.settings.maskCustomerPhoneForStaff);
+      const defaultKasbonLimit = isOwner
+        ? req.body?.defaultKasbonLimit !== undefined
+          ? Math.max(0, Math.round(Number(req.body.defaultKasbonLimit) || 0))
+          : Math.max(0, Number(db.settings.defaultKasbonLimit || 0))
+        : Math.max(0, Number(db.settings.defaultKasbonLimit || 0));
+
       db.settings = {
         ...db.settings,
         name: name.length >= 2 ? name : db.settings.name,
@@ -2616,6 +2735,9 @@ async function startServer() {
         email,
         isPkp,
         npwp,
+        outsideHoursPolicy,
+        maskCustomerPhoneForStaff,
+        defaultKasbonLimit,
         qrisMerchantName,
         qrisNmid,
         transferBankInfo,
@@ -2645,6 +2767,31 @@ async function startServer() {
       );
       saveDatabase(db);
       res.json({settings: db.settings});
+    }
+  );
+
+  // Gudang, Direktur & Pemilik: Update Warehouse Unit Options & Advanced Unit Settings
+  app.patch(
+    '/api/ops/warehouse/unit-settings',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'GUDANG']),
+    (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const nextUnitSettings = resolveWarehouseUnitSettings(req.body);
+      db.settings = {
+        ...db.settings,
+        unitSettings: nextUnitSettings,
+      };
+      const enabledCount = nextUnitSettings.options.filter((o) => o.enabled).length;
+      recordAuditLog(
+        db,
+        req.user!,
+        'ATUR_SATUAN_GUDANG',
+        'StoreSettings',
+        `Atur ${enabledCount} opsi satuan aktif (default ${nextUnitSettings.defaultSellingMode}, min stok ${nextUnitSettings.defaultMinStock})`
+      );
+      saveDatabase(db);
+      res.json({settings: db.settings, unitSettings: nextUnitSettings});
     }
   );
 
@@ -3147,6 +3294,28 @@ async function startServer() {
       const discountAmount = Math.min(subtotal, Number.isFinite(rawDiscount) ? rawDiscount : 0);
       const total = Math.max(0, subtotal - discountAmount);
 
+      let matchedCustomerLimit = 0;
+      if (paymentMethod === 'KASBON') {
+        const standing = getCustomerKasbonStanding(db, customerName, phone);
+        matchedCustomerLimit = standing.effectiveLimit;
+        const canOverrideLimit =
+          (req.user!.role === 'PEMILIK' || req.user!.role === 'DIREKTUR') &&
+          Boolean(req.body?.overrideCreditLimit);
+        if (
+          standing.effectiveLimit > 0 &&
+          standing.existingRemaining + total > standing.effectiveLimit &&
+          !canOverrideLimit
+        ) {
+          res.status(409).json({
+            error: `Total kasbon a/n ${customerName} (${(standing.existingRemaining + total).toLocaleString('id-ID')}) melebihi batas kredit Rp ${standing.effectiveLimit.toLocaleString('id-ID')}. Minta persetujuan Pemilik/Direktur atau lunasi sebagian bon dahulu.`,
+            code: 'KASBON_LIMIT_EXCEEDED',
+            existingRemaining: standing.existingRemaining,
+            effectiveLimit: standing.effectiveLimit,
+          });
+          return;
+        }
+      }
+
       const now = new Date().toISOString();
       for (const item of verifiedItems) {
         if (item.isWeighedItem) {
@@ -3255,6 +3424,7 @@ async function startServer() {
           address: notes || 'Warga Gunung Batin Udik',
           amountDue: total,
           totalPaid: 0,
+          creditLimit: matchedCustomerLimit > 0 ? matchedCustomerLimit : undefined,
           dueDate,
           note: `Bon Kasir #${orderNumber}`,
           updatedAt: now,
@@ -3441,6 +3611,17 @@ async function startServer() {
         ) {
           res.status(403).json({
             error: 'Pengantaran & penyelesaian pesanan COD dikelola oleh Divisi Kurir.',
+          });
+          return;
+        }
+        if (
+          nextStatus === 'DIBATALKAN' &&
+          (order.paymentStatus === 'LUNAS' || order.paymentMethod === 'KASBON')
+        ) {
+          res.status(403).json({
+            error:
+              'Pembatalan transaksi yang sudah LUNAS / KASBON oleh Kasir memerlukan persetujuan Pemilik atau Direktur.',
+            requiresApproval: true,
           });
           return;
         }
@@ -4117,7 +4298,7 @@ async function startServer() {
       const price = Math.max(500, Math.round(Number(req.body?.price || 0)));
       const costPrice = Math.max(0, Math.round(Number(req.body?.costPrice || 0)));
       const stock = Math.max(0, Math.floor(Number(req.body?.stock || 0)));
-      const minStock = Math.max(1, Math.floor(Number(req.body?.minStock || 5)));
+      const minStock = Math.max(0, Math.floor(Number(req.body?.minStock ?? 5)));
       const expiryDate = String(req.body?.expiryDate || '').trim() || undefined;
       const sku = String(req.body?.sku || '').trim() || undefined;
       if (
@@ -4320,7 +4501,7 @@ async function startServer() {
       const price = Math.max(500, Math.round(Number(req.body?.price || 0)));
       const costPrice = Math.max(0, Math.round(Number(req.body?.costPrice || 0)));
       const stock = Math.max(0, Math.floor(Number(req.body?.stock || 0)));
-      const minStock = Math.max(1, Math.floor(Number(req.body?.minStock || 5)));
+      const minStock = Math.max(0, Math.floor(Number(req.body?.minStock ?? 5)));
       const expiryDate = String(req.body?.expiryDate || '').trim() || undefined;
 
       if (label.length < 1 || !Number.isFinite(price)) {
@@ -4634,20 +4815,14 @@ async function startServer() {
       const now = new Date().toISOString();
       let delta = 0;
 
-      if (type === 'MASUK') {
-        if (quantity <= 0) {
-          res.status(400).json({error: 'Jumlah stok masuk harus lebih dari 0.'});
-          return;
-        }
-        if (isWeighedStock) {
-          const addGrams = Math.round(quantity * 1000);
-          setVariantStockGrams(variant, getVariantStockGrams(variant) + addGrams);
-        } else {
-          variant.stock += quantity;
-        }
-        delta = quantity;
-      } else if (type === 'RUSAK') {
-        if (isWeighedStock) {
+      if (isWeighedStock) {
+        if (type === 'MASUK') {
+          if (quantity <= 0) {
+            res.status(400).json({error: 'Jumlah stok masuk harus lebih dari 0.'});
+            return;
+          }
+          delta = quantity;
+        } else if (type === 'RUSAK') {
           const currentGrams = getVariantStockGrams(variant);
           const dmgGrams = Math.round(quantity * 1000);
           if (dmgGrams <= 0 || dmgGrams > currentGrams) {
@@ -4656,29 +4831,68 @@ async function startServer() {
             });
             return;
           }
-          setVariantStockGrams(variant, Math.max(0, currentGrams - dmgGrams));
           delta = -quantity;
         } else {
+          if (quantity < 0) {
+            res.status(400).json({error: 'Hasil opname stok tidak boleh negatif.'});
+            return;
+          }
+          const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
+          delta = Math.round((quantity - prevKg) * 1000) / 1000;
+        }
+      } else {
+        if (type === 'MASUK') {
+          if (quantity <= 0) {
+            res.status(400).json({error: 'Jumlah stok masuk harus lebih dari 0.'});
+            return;
+          }
+          delta = quantity;
+        } else if (type === 'RUSAK') {
           if (quantity <= 0 || quantity > variant.stock) {
             res.status(400).json({
               error: `Jumlah barang rusak/kedaluwarsa harus antara 1 dan ${variant.stock}.`,
             });
             return;
           }
-          variant.stock -= quantity;
           delta = -quantity;
+        } else {
+          if (quantity < 0) {
+            res.status(400).json({error: 'Hasil opname stok tidak boleh negatif.'});
+            return;
+          }
+          delta = quantity - variant.stock;
+        }
+      }
+
+      const estimatedLoss = Math.round(Math.abs(delta) * Number(variant.costPrice || 0));
+      if (
+        req.user!.role === 'GUDANG' &&
+        (type === 'OPNAME' || type === 'RUSAK') &&
+        (Math.abs(delta) >= 25 || (type === 'RUSAK' && estimatedLoss >= 150000))
+      ) {
+        res.status(403).json({
+          error: `Penyesuaian/rusak stok skala besar (${Math.abs(delta)} ${isWeighedStock ? 'kg' : 'unit'}, estimasi modal Rp ${estimatedLoss.toLocaleString('id-ID')}) memerlukan persetujuan Pemilik atau Direktur.`,
+          requiresApproval: true,
+        });
+        return;
+      }
+
+      if (type === 'MASUK') {
+        if (isWeighedStock) {
+          setVariantStockGrams(variant, getVariantStockGrams(variant) + Math.round(quantity * 1000));
+        } else {
+          variant.stock += quantity;
+        }
+      } else if (type === 'RUSAK') {
+        if (isWeighedStock) {
+          setVariantStockGrams(variant, Math.max(0, getVariantStockGrams(variant) - Math.round(quantity * 1000)));
+        } else {
+          variant.stock -= quantity;
         }
       } else {
-        if (quantity < 0) {
-          res.status(400).json({error: 'Hasil opname stok tidak boleh negatif.'});
-          return;
-        }
         if (isWeighedStock) {
-          const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
-          delta = Math.round((quantity - prevKg) * 1000) / 1000;
           setVariantStockGrams(variant, Math.round(quantity * 1000));
         } else {
-          delta = quantity - variant.stock;
           variant.stock = quantity;
         }
       }
@@ -5070,7 +5284,28 @@ async function startServer() {
       delivery.receivedBy = req.user!.displayName;
       delivery.receivedAt = now;
 
-      if (product.sellByWeight || typeof variant.stockGrams === 'number') {
+      const isWeighedTarget = product.sellByWeight || typeof variant.stockGrams === 'number';
+      const prevUnitsForCost = isWeighedTarget
+        ? Math.max(0, getVariantStockGrams(variant) / 1000)
+        : Math.max(0, variant.stock);
+      const prevCost = Number(variant.costPrice ?? 0);
+      let costNote = '';
+      if (delivery.unitCost > 0) {
+        const nextWeightedCost =
+          prevUnitsForCost > 0 && prevCost > 0
+            ? Math.round(
+                (prevUnitsForCost * prevCost + delivery.quantity * delivery.unitCost) /
+                  (prevUnitsForCost + delivery.quantity)
+              )
+            : delivery.unitCost;
+        variant.costPrice = nextWeightedCost;
+        costNote =
+          prevCost > 0 && prevCost !== nextWeightedCost
+            ? ` · Modal rata-rata tertimbang: Rp ${prevCost.toLocaleString('id-ID')} → Rp ${nextWeightedCost.toLocaleString('id-ID')}`
+            : ` · Modal: Rp ${nextWeightedCost.toLocaleString('id-ID')}`;
+      }
+
+      if (isWeighedTarget) {
         setVariantStockGrams(variant, getVariantStockGrams(variant) + delivery.quantity * 1000);
       } else {
         variant.stock += delivery.quantity;
@@ -5085,7 +5320,7 @@ async function startServer() {
         variantLabel: variant.label,
         type: 'MASUK',
         quantityDelta: delivery.quantity,
-        note: `Terima kiriman pemasok ${delivery.supplierName} (${delivery.note})`,
+        note: `Terima kiriman pemasok ${delivery.supplierName} (${delivery.note})${costNote}`,
         actorName: req.user!.displayName,
         createdAt: now,
       });
@@ -5109,7 +5344,7 @@ async function startServer() {
         req.user!,
         'TERIMA_SUPLAI',
         `${product.name} (${variant.label})`,
-        `Terima x${delivery.quantity} dari ${delivery.supplierName}`
+        `Terima x${delivery.quantity} dari ${delivery.supplierName}${costNote}`
       );
       saveDatabase(db);
       res.json({delivery, product});
@@ -5294,6 +5529,18 @@ async function startServer() {
       const amount = Math.round(Number(req.body?.amount || 0));
       const paymentMethod = String(req.body?.paymentMethod || 'TUNAI').trim();
 
+      if (
+        req.body?.receiptPhoto !== undefined &&
+        String(req.body.receiptPhoto).trim() !== '' &&
+        !isValidUploadedPhoto(req.body.receiptPhoto)
+      ) {
+        res.status(400).json({error: 'Format foto bukti nota kas wajib JPG, PNG, atau WebP.'});
+        return;
+      }
+      const receiptPhoto = isValidUploadedPhoto(req.body?.receiptPhoto)
+        ? req.body.receiptPhoto.trim()
+        : undefined;
+
       if (description.length < 3 || !Number.isFinite(amount) || amount <= 0) {
         res.status(400).json({error: 'Keterangan dan nominal kas wajib diisi dengan benar.'});
         return;
@@ -5307,6 +5554,7 @@ async function startServer() {
         description,
         amount,
         paymentMethod,
+        receiptPhoto,
         actorName: req.user!.displayName,
         createdAt: new Date().toISOString(),
       } as const;
@@ -5324,12 +5572,20 @@ async function startServer() {
     }
   );
 
-  // Keuangan, Direktur & Pemilik: Delete mistaken Ledger Entry
+  // Direktur & Pemilik: Delete Ledger Entry directly; Keuangan must request Owner Approval
   app.delete(
     '/api/ops/ledger/:id',
     requireAuth,
     requireRoles(['PEMILIK', 'DIREKTUR', 'KEUANGAN']),
     (req: AuthenticatedRequest, res) => {
+      if (req.user!.role === 'KEUANGAN') {
+        res.status(403).json({
+          error:
+            'Penghapusan catatan kas oleh Divisi Keuangan memerlukan persetujuan Pemilik atau Direktur. Ajukan permintaan persetujuan terlebih dahulu.',
+          requiresApproval: true,
+        });
+        return;
+      }
       const db = loadDatabase();
       const idx = db.ledger.findIndex((l) => l.id === req.params.id);
       if (idx === -1) {
@@ -5349,7 +5605,7 @@ async function startServer() {
     }
   );
 
-  // Keuangan, Kasir, Direktur & Pemilik: Create manual Kasbon record
+  // Keuangan, Kasir, Direktur & Pemilik: Create manual Kasbon record (with credit limit check)
   app.post(
     '/api/ops/kasbon',
     requireAuth,
@@ -5361,6 +5617,7 @@ async function startServer() {
       const amountDue = Math.round(Number(req.body?.amountDue || 0));
       const dueDate = String(req.body?.dueDate || '').trim() || undefined;
       const note = String(req.body?.note || '').trim() || 'Catatan bon / kasbon manual';
+      const rawLimit = req.body?.creditLimit !== undefined ? Math.max(0, Math.round(Number(req.body.creditLimit) || 0)) : undefined;
 
       if (customerName.length < 2 || !Number.isFinite(amountDue) || amountDue <= 0) {
         res.status(400).json({error: 'Nama warga/warung dan nominal tagihan wajib valid.'});
@@ -5368,6 +5625,26 @@ async function startServer() {
       }
 
       const db = loadDatabase();
+      const standing = getCustomerKasbonStanding(db, customerName, phone);
+      const effectiveLimit = rawLimit && rawLimit > 0 ? rawLimit : standing.effectiveLimit;
+      const canOverride =
+        (req.user!.role === 'PEMILIK' || req.user!.role === 'DIREKTUR') &&
+        Boolean(req.body?.overrideCreditLimit);
+
+      if (
+        effectiveLimit > 0 &&
+        standing.existingRemaining + amountDue > effectiveLimit &&
+        !canOverride
+      ) {
+        res.status(409).json({
+          error: `Total kasbon a/n ${customerName} (${(standing.existingRemaining + amountDue).toLocaleString('id-ID')}) melebihi batas kredit Rp ${effectiveLimit.toLocaleString('id-ID')}.`,
+          code: 'KASBON_LIMIT_EXCEEDED',
+          existingRemaining: standing.existingRemaining,
+          effectiveLimit,
+        });
+        return;
+      }
+
       const now = new Date().toISOString();
       const record = {
         id: `ksb-${crypto.randomUUID().slice(0, 8)}`,
@@ -5376,6 +5653,7 @@ async function startServer() {
         address,
         amountDue,
         totalPaid: 0,
+        creditLimit: effectiveLimit > 0 ? effectiveLimit : undefined,
         dueDate,
         note,
         updatedAt: now,
@@ -5386,7 +5664,7 @@ async function startServer() {
         req.user!,
         'TAMBAH_KASBON',
         customerName,
-        `Catat kasbon Rp ${amountDue.toLocaleString('id-ID')}`
+        `Catat kasbon Rp ${amountDue.toLocaleString('id-ID')}${effectiveLimit > 0 ? ` (limit Rp ${effectiveLimit.toLocaleString('id-ID')})` : ''}`
       );
       saveDatabase(db);
       res.status(201).json({kasbon: record});
@@ -5614,6 +5892,414 @@ async function startServer() {
       );
       saveDatabase(db);
       res.json({complaint});
+    }
+  );
+
+  // Set per-customer Kasbon credit limit (Pemilik, Direktur, Keuangan)
+  app.patch(
+    '/api/ops/kasbon/:id/limit',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KEUANGAN']),
+    (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const record = db.kasbon.find((k) => k.id === req.params.id);
+      if (!record) {
+        res.status(404).json({error: 'Catatan kasbon tidak ditemukan.'});
+        return;
+      }
+      const nextLimit = Math.max(0, Math.round(Number(req.body?.creditLimit || 0)));
+      record.creditLimit = nextLimit > 0 ? nextLimit : undefined;
+      record.updatedAt = new Date().toISOString();
+      recordAuditLog(
+        db,
+        req.user!,
+        'ATUR_LIMIT_KASBON',
+        record.customerName,
+        nextLimit > 0
+          ? `Set batas kredit kasbon Rp ${nextLimit.toLocaleString('id-ID')}`
+          : 'Hapus batas kredit khusus (ikuti aturan toko)'
+      );
+      saveDatabase(db);
+      res.json({kasbon: record});
+    }
+  );
+
+  // Owner Approval Queue: submit sensitive action request
+  app.post(
+    '/api/ops/approvals',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR', 'KASIR', 'GUDANG', 'KEUANGAN']),
+    (req: AuthenticatedRequest, res) => {
+      const actionType = String(req.body?.actionType || '').trim() as OwnerApprovalRequest['actionType'];
+      const validTypes: OwnerApprovalRequest['actionType'][] = [
+        'HAPUS_KAS',
+        'BATAL_ORDER',
+        'KOREKSI_STOK_BESAR',
+        'OVERRIDE_KASBON',
+      ];
+      if (!validTypes.includes(actionType)) {
+        res.status(400).json({error: 'Jenis pengajuan persetujuan tidak valid.'});
+        return;
+      }
+      const targetId = String(req.body?.targetId || '').trim();
+      const targetLabel = String(req.body?.targetLabel || targetId).trim().slice(0, 120);
+      const reason = String(req.body?.reason || '').trim().slice(0, 260);
+      if (!targetId || reason.length < 4) {
+        res.status(400).json({error: 'Target dan alasan pengajuan wajib diisi minimal 4 karakter.'});
+        return;
+      }
+      const db = loadDatabase();
+      const duplicatePending = db.approvalRequests.find(
+        (r) => r.status === 'MENUNGGU' && r.actionType === actionType && r.targetId === targetId
+      );
+      if (duplicatePending) {
+        res.status(409).json({
+          error: 'Pengajuan persetujuan untuk item ini masih menunggu tinjauan Pemilik.',
+        });
+        return;
+      }
+      const payload =
+        req.body?.payload && typeof req.body.payload === 'object'
+          ? (req.body.payload as Record<string, unknown>)
+          : undefined;
+      const item: OwnerApprovalRequest = {
+        id: `apr-${crypto.randomUUID().slice(0, 8)}`,
+        actionType,
+        targetId,
+        targetLabel,
+        reason,
+        payload,
+        status: 'MENUNGGU',
+        requestedById: req.user!.id,
+        requestedByName: req.user!.displayName,
+        requestedByRole: req.user!.role,
+        createdAt: new Date().toISOString(),
+      };
+      db.approvalRequests.unshift(item);
+      if (db.approvalRequests.length > 150) {
+        db.approvalRequests = db.approvalRequests.slice(0, 150);
+      }
+      recordAuditLog(
+        db,
+        req.user!,
+        'AJUKAN_PERSETUJUAN',
+        targetLabel,
+        `${actionType}: ${reason}`
+      );
+      saveDatabase(db);
+      res.status(201).json({approval: item});
+    }
+  );
+
+  // Owner & Direktur: Review & execute pending sensitive action
+  app.patch(
+    '/api/ops/approvals/:id',
+    requireAuth,
+    requireRoles(['PEMILIK', 'DIREKTUR']),
+    (req: AuthenticatedRequest, res) => {
+      const decision = req.body?.decision === 'APPROVE' ? 'APPROVE' : req.body?.decision === 'REJECT' ? 'REJECT' : '';
+      if (!decision) {
+        res.status(400).json({error: 'Keputusan persetujuan wajib APPROVE atau REJECT.'});
+        return;
+      }
+      const reviewNote = String(req.body?.reviewNote || '').trim().slice(0, 220);
+      const db = loadDatabase();
+      const requestItem = db.approvalRequests.find((r) => r.id === req.params.id);
+      if (!requestItem) {
+        res.status(404).json({error: 'Pengajuan persetujuan tidak ditemukan.'});
+        return;
+      }
+      if (requestItem.status !== 'MENUNGGU') {
+        res.status(409).json({error: 'Pengajuan ini sudah diproses sebelumnya.'});
+        return;
+      }
+
+      const now = new Date().toISOString();
+      if (decision === 'REJECT') {
+        requestItem.status = 'DITOLAK';
+        requestItem.reviewedByName = req.user!.displayName;
+        requestItem.reviewNote = reviewNote || 'Ditolak pimpinan';
+        requestItem.reviewedAt = now;
+        recordAuditLog(
+          db,
+          req.user!,
+          'TOLAK_PERSETUJUAN',
+          requestItem.targetLabel,
+          `Tolak ${requestItem.actionType}: ${requestItem.reviewNote}`
+        );
+        saveDatabase(db);
+        res.json({approval: requestItem});
+        return;
+      }
+
+      if (requestItem.actionType === 'HAPUS_KAS') {
+        const idx = db.ledger.findIndex((l) => l.id === requestItem.targetId);
+        if (idx === -1) {
+          res.status(404).json({error: 'Catatan kas target sudah tidak ada.'});
+          return;
+        }
+        const [removed] = db.ledger.splice(idx, 1);
+        recordAuditLog(
+          db,
+          req.user!,
+          'SETUJUI_HAPUS_KAS',
+          removed.category,
+          `Disetujui untuk ${requestItem.requestedByName}: Hapus ${removed.type} Rp ${removed.amount.toLocaleString('id-ID')}`
+        );
+      } else if (requestItem.actionType === 'BATAL_ORDER') {
+        const order = db.orders.find((o) => o.id === requestItem.targetId);
+        if (!order || order.status === 'DIBATALKAN' || order.status === 'SELESAI') {
+          res.status(409).json({error: 'Pesanan target tidak tersedia atau sudah berstatus final.'});
+          return;
+        }
+        const wasPaid = order.paymentStatus === 'LUNAS';
+        order.status = 'DIBATALKAN';
+        order.updatedAt = now;
+        if (order.qris && order.qris.gatewayStatus === 'PENDING') {
+          order.qris.gatewayStatus = 'EXPIRED';
+        }
+        if (wasPaid) {
+          order.paymentStatus = 'BELUM_BAYAR';
+          if (
+            db.ledger.some((l) => l.type === 'MASUK' && hasLedgerTag(l.description, `#${order.orderNumber}`))
+          ) {
+            db.ledger.unshift({
+              id: `ldg-${crypto.randomUUID().slice(0, 8)}`,
+              type: 'KELUAR',
+              category: 'Pembatalan / Refund Pesanan',
+              description: `Pengembalian Pembatalan #${order.orderNumber} (${order.customerName})`,
+              amount: order.total,
+              paymentMethod: order.paymentMethod,
+              actorName: req.user!.displayName,
+              createdAt: now,
+            });
+          }
+        }
+        for (const item of order.items) {
+          const product = db.products.find((p) => p.id === item.productId);
+          const variant = product?.variants.find((v) => v.id === item.variantId);
+          if (product && variant) {
+            applyOrderItemStockDelta(variant, item, 1);
+            syncProductAvailability(product);
+            db.stockMovements.unshift({
+              id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+              productId: product.id,
+              productName: product.name,
+              variantId: variant.id,
+              variantLabel: item.variantLabel || variant.label,
+              type: 'MASUK',
+              quantityDelta: item.quantity,
+              note: `Pembatalan disetujui #${order.orderNumber}`,
+              actorName: req.user!.displayName,
+              createdAt: now,
+            });
+          }
+        }
+        recordAuditLog(
+          db,
+          req.user!,
+          'SETUJUI_BATAL_ORDER',
+          order.orderNumber,
+          `Setujui pembatalan oleh ${requestItem.requestedByName}: ${requestItem.reason}`
+        );
+      } else if (requestItem.actionType === 'KOREKSI_STOK_BESAR') {
+        const p = requestItem.payload || {};
+        const productId = String(p.productId || '');
+        const variantId = String(p.variantId || '');
+        const adjType = p.type === 'RUSAK' ? 'RUSAK' : 'OPNAME';
+        const rawQuantity = Number(p.quantity ?? 0);
+        const product = db.products.find((pr) => pr.id === productId);
+        const variant = product?.variants.find((vr) => vr.id === variantId);
+        if (!product || !variant || !Number.isFinite(rawQuantity)) {
+          res.status(404).json({error: 'Produk/varian target koreksi stok tidak ditemukan.'});
+          return;
+        }
+        const isWeighed = Boolean(product.sellByWeight || typeof variant.stockGrams === 'number');
+        const qtyVal = isWeighed ? Math.round(rawQuantity * 1000) / 1000 : Math.floor(rawQuantity);
+        let delta = 0;
+        if (adjType === 'RUSAK') {
+          if (isWeighed) {
+            const curGrams = getVariantStockGrams(variant);
+            const dmgGrams = Math.min(curGrams, Math.max(0, Math.round(qtyVal * 1000)));
+            setVariantStockGrams(variant, Math.max(0, curGrams - dmgGrams));
+            delta = -(dmgGrams / 1000);
+          } else {
+            const dmg = Math.min(variant.stock, Math.max(0, qtyVal));
+            variant.stock = Math.max(0, variant.stock - dmg);
+            delta = -dmg;
+          }
+        } else {
+          if (isWeighed) {
+            const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
+            delta = Math.round((qtyVal - prevKg) * 1000) / 1000;
+            setVariantStockGrams(variant, Math.max(0, Math.round(qtyVal * 1000)));
+          } else {
+            delta = qtyVal - variant.stock;
+            variant.stock = Math.max(0, qtyVal);
+          }
+        }
+        syncProductAvailability(product);
+        db.stockMovements.unshift({
+          id: `stk-${crypto.randomUUID().slice(0, 8)}`,
+          productId: product.id,
+          productName: product.name,
+          variantId: variant.id,
+          variantLabel: variant.label,
+          type: adjType,
+          quantityDelta: delta,
+          note: `${String(p.note || requestItem.reason).trim()} (Disetujui ${req.user!.displayName})`,
+          actorName: requestItem.requestedByName,
+          createdAt: now,
+        });
+        recordAuditLog(
+          db,
+          req.user!,
+          `SETUJUI_STOK_${adjType}`,
+          `${product.name} (${variant.label})`,
+          `${delta >= 0 ? '+' : ''}${delta} disetujui untuk ${requestItem.requestedByName}`
+        );
+      }
+
+      requestItem.status = 'DISETUJUI';
+      requestItem.reviewedByName = req.user!.displayName;
+      requestItem.reviewNote = reviewNote || 'Disetujui pimpinan';
+      requestItem.reviewedAt = now;
+      saveDatabase(db);
+      res.json({approval: requestItem});
+    }
+  );
+
+  // Pemilik Only: Full Database Export Backup (.json) - omits private gateway API secrets
+  app.get(
+    '/api/ops/backup',
+    requireAuth,
+    requireRoles(['PEMILIK']),
+    (req: AuthenticatedRequest, res) => {
+      const db = loadDatabase();
+      const now = new Date().toISOString();
+      db.settings.lastBackupAt = now;
+      recordAuditLog(
+        db,
+        req.user!,
+        'EKSPOR_BACKUP',
+        'Database Penuh',
+        `Pemilik mengunduh cadangan penuh database (${db.products.length} produk, ${db.orders.length} transaksi)`
+      );
+      saveDatabase(db);
+
+      const safeBackupDb = {
+        ...db,
+        whatsappGateway: db.whatsappGateway
+          ? {
+              enabled: db.whatsappGateway.enabled,
+              provider: db.whatsappGateway.provider,
+              phoneNumberId: db.whatsappGateway.phoneNumberId,
+              apiUrl: db.whatsappGateway.apiUrl,
+              updatedAt: db.whatsappGateway.updatedAt,
+            }
+          : undefined,
+      };
+
+      res.json({
+        backupFormat: 'TOKO_DIMAS_JAYA_FULL_V1',
+        exportedAt: now,
+        exportedBy: req.user!.displayName,
+        counts: {
+          products: db.products.length,
+          orders: db.orders.length,
+          kasbon: db.kasbon.length,
+          ledger: db.ledger.length,
+          stockMovements: db.stockMovements.length,
+          supplierDeliveries: db.supplierDeliveries.length,
+          customers: db.customers.length,
+          staff: db.staff.length,
+        },
+        data: safeBackupDb,
+      });
+    }
+  );
+
+  // Pemilik Only: Restore Full Database from Backup (.json)
+  app.post(
+    '/api/ops/restore',
+    requireAuth,
+    requireRoles(['PEMILIK']),
+    (req: AuthenticatedRequest, res) => {
+      const rawData =
+        req.body?.data && typeof req.body.data === 'object' ? (req.body.data as Partial<TokoDatabase>) : null;
+      if (
+        !rawData ||
+        !rawData.settings ||
+        typeof rawData.settings !== 'object' ||
+        !Array.isArray(rawData.products) ||
+        !Array.isArray(rawData.orders) ||
+        !Array.isArray(rawData.ledger) ||
+        !Array.isArray(rawData.kasbon) ||
+        !Array.isArray(rawData.staff)
+      ) {
+        res.status(400).json({
+          error: 'File cadangan tidak valid. Pastikan file JSON berasal dari fitur Unduh Cadangan Penuh.',
+        });
+        return;
+      }
+
+      const currentDb = loadDatabase();
+      const restoredStaff = rawData.staff.filter(
+        (s) => s && typeof s.id === 'string' && typeof s.username === 'string' && typeof s.passcodeHash === 'string'
+      );
+      if (!restoredStaff.some((s) => s.role === 'PEMILIK' && s.active)) {
+        for (const curOwner of currentDb.staff.filter((s) => s.role === 'PEMILIK' && s.active)) {
+          if (!restoredStaff.some((s) => s.id === curOwner.id)) {
+            restoredStaff.push(curOwner);
+          }
+        }
+      }
+
+      const now = new Date().toISOString();
+      const restoredDb: TokoDatabase = {
+        catalogVersion: typeof rawData.catalogVersion === 'number' ? rawData.catalogVersion : currentDb.catalogVersion,
+        settings: {
+          ...currentDb.settings,
+          ...rawData.settings,
+          lastBackupAt: rawData.settings.lastBackupAt || currentDb.settings.lastBackupAt,
+        },
+        whatsappGateway: currentDb.whatsappGateway ?? rawData.whatsappGateway,
+        products: rawData.products,
+        orders: rawData.orders,
+        stockMovements: Array.isArray(rawData.stockMovements) ? rawData.stockMovements : [],
+        ledger: rawData.ledger,
+        kasbon: rawData.kasbon,
+        supplierDeliveries: Array.isArray(rawData.supplierDeliveries) ? rawData.supplierDeliveries : [],
+        complaints: Array.isArray(rawData.complaints) ? rawData.complaints : [],
+        shifts: Array.isArray(rawData.shifts) ? rawData.shifts : [],
+        auditLogs: Array.isArray(rawData.auditLogs) ? rawData.auditLogs : [],
+        customers: Array.isArray(rawData.customers) ? rawData.customers : [],
+        customerResetOtps: Array.isArray(rawData.customerResetOtps) ? rawData.customerResetOtps : [],
+        approvalRequests: Array.isArray(rawData.approvalRequests) ? rawData.approvalRequests : [],
+        staff: restoredStaff,
+        orderSeq: typeof rawData.orderSeq === 'number' ? rawData.orderSeq : currentDb.orderSeq,
+        complaintSeq: typeof rawData.complaintSeq === 'number' ? rawData.complaintSeq : currentDb.complaintSeq,
+      };
+
+      recordAuditLog(
+        restoredDb,
+        req.user!,
+        'RESTORE_DATABASE',
+        'Database Penuh',
+        `Pulihkan cadangan penuh (${restoredDb.products.length} produk, ${restoredDb.orders.length} transaksi)`
+      );
+      restoredDb.settings.lastBackupAt = now;
+      saveDatabase(restoredDb);
+      res.json({
+        restored: true,
+        counts: {
+          products: restoredDb.products.length,
+          orders: restoredDb.orders.length,
+          kasbon: restoredDb.kasbon.length,
+          ledger: restoredDb.ledger.length,
+          staff: restoredDb.staff.length,
+        },
+      });
     }
   );
 
