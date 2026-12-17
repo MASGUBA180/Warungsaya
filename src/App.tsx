@@ -73,6 +73,27 @@ function readInitialCart(): CartItem[] {
   }
 }
 
+function readInitialCustomerSession(): {
+  token: string | null;
+  customer: CustomerProfile | null;
+} {
+  try {
+    const raw = window.sessionStorage.getItem(LEGACY_CUSTOMER_SESSION_KEY);
+    if (!raw) return {token: null, customer: null};
+    const parsed = JSON.parse(raw) as {
+      token?: unknown;
+      customer?: CustomerProfile;
+      storageMode?: unknown;
+    };
+    if (parsed.storageMode === 'server' && typeof parsed.token === 'string' && parsed.customer) {
+      return {token: parsed.token, customer: parsed.customer};
+    }
+  } catch {
+    // ignore
+  }
+  return {token: null, customer: null};
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
@@ -99,9 +120,13 @@ function AppContent() {
   const [isTrackerOpen, setIsTrackerOpen] = useState(false);
   const [trackerInitialCode, setTrackerInitialCode] = useState('');
 
-  // Customer & staff auth tokens kept strictly in JS memory
-  const [customerToken, setCustomerToken] = useState<string | null>(null);
-  const [customer, setCustomer] = useState<CustomerProfile | null>(null);
+  const initialCustomerSession = useMemo(readInitialCustomerSession, []);
+  const [customerToken, setCustomerToken] = useState<string | null>(
+    initialCustomerSession.token
+  );
+  const [customer, setCustomer] = useState<CustomerProfile | null>(
+    initialCustomerSession.customer
+  );
   const [staffToken, setStaffToken] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<AuthUser | null>(null);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
@@ -249,7 +274,6 @@ function AppContent() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
       window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
     } catch {
       // ignore
@@ -859,9 +883,21 @@ function AppContent() {
         onRequestNotificationPermission={handleRequestNotificationPermission}
         onSendTestNotification={handleSendTestNotification}
         onOrdersSynced={processOrderStatusUpdates}
-        onAuthenticated={(token, profile) => {
+        onAuthenticated={(token, profile, storageMode) => {
           setCustomerToken(token);
           setCustomer(profile);
+          try {
+            if (storageMode === 'server') {
+              window.sessionStorage.setItem(
+                LEGACY_CUSTOMER_SESSION_KEY,
+                JSON.stringify({token, customer: profile, storageMode})
+              );
+            } else {
+              window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
+            }
+          } catch {
+            // ignore
+          }
         }}
         onLogout={() => handleCustomerLogout(false)}
         onOpenOrderTracker={(code) => {

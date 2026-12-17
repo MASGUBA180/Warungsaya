@@ -120,6 +120,7 @@ export interface ApiResult<T = Record<string, unknown>> {
 const LOCAL_DB_KEY = 'toko_dimas_jaya_db_v1';
 const memorySessions = new Map<string, AuthUser>();
 const memoryCustomerSessions = new Map<string, string>();
+const LOCAL_CUSTOMER_SESSION_MAP_KEY = 'toko_dimas_jaya_customer_sessions_v1';
 let detectedStaticMode = false;
 
 function hasLocalLedgerTag(description: string, tag: string): boolean {
@@ -847,7 +848,18 @@ function getLocalCustomer(headers: HeadersInit | undefined, db: LocalStoreDb): L
   const auth = h.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
-  const custId = memoryCustomerSessions.get(token);
+  let custId = memoryCustomerSessions.get(token);
+  if (!custId) {
+    try {
+      const savedSessions = JSON.parse(
+        window.sessionStorage.getItem(LOCAL_CUSTOMER_SESSION_MAP_KEY) || '{}'
+      ) as Record<string, string>;
+      custId = savedSessions[token];
+      if (custId) memoryCustomerSessions.set(token, custId);
+    } catch {
+      custId = undefined;
+    }
+  }
   if (!custId) return null;
   return db.customers.find((c) => c.id === custId) || null;
 }
@@ -1036,6 +1048,18 @@ async function handleStaticFallback(
     writeLocalDb(db);
     const customerToken = randomId('ctok');
     memoryCustomerSessions.set(customerToken, rec.id);
+    try {
+      const savedSessions = JSON.parse(
+        window.sessionStorage.getItem(LOCAL_CUSTOMER_SESSION_MAP_KEY) || '{}'
+      ) as Record<string, string>;
+      savedSessions[customerToken] = rec.id;
+      window.sessionStorage.setItem(
+        LOCAL_CUSTOMER_SESSION_MAP_KEY,
+        JSON.stringify(savedSessions)
+      );
+    } catch {
+      // Sesi tetap aktif di memori bila sessionStorage tidak tersedia.
+    }
     const profile: CustomerProfile = buildCustomerProfileResponse(rec);
     return {ok: true, status: 201, storageMode: 'browser', data: {customerToken, customer: profile}};
   }
@@ -1054,6 +1078,18 @@ async function handleStaticFallback(
     }
     const customerToken = randomId('ctok');
     memoryCustomerSessions.set(customerToken, rec.id);
+    try {
+      const savedSessions = JSON.parse(
+        window.sessionStorage.getItem(LOCAL_CUSTOMER_SESSION_MAP_KEY) || '{}'
+      ) as Record<string, string>;
+      savedSessions[customerToken] = rec.id;
+      window.sessionStorage.setItem(
+        LOCAL_CUSTOMER_SESSION_MAP_KEY,
+        JSON.stringify(savedSessions)
+      );
+    } catch {
+      // Sesi tetap aktif di memori bila sessionStorage tidak tersedia.
+    }
     const profile: CustomerProfile = buildCustomerProfileResponse(rec);
     return {ok: true, status: 200, storageMode: 'browser', data: {customerToken, customer: profile}};
   }
@@ -5093,11 +5129,42 @@ async function handleStaticFallback(
   };
 }
 
+export async function migrateLegacyCustomerLogin(
+  phone: string,
+  passcode: string
+): Promise<ApiResult<{customerToken?: string; customer?: CustomerProfile; error?: string}>> {
+  const localLogin = await handleStaticFallback('/api/customer/login', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({phone, passcode}),
+  });
+  if (!localLogin.ok || !localLogin.data.customer) {
+    return localLogin as ApiResult<{
+      customerToken?: string;
+      customer?: CustomerProfile;
+      error?: string;
+    }>;
+  }
+
+  return apiFetch('/api/customer/migrate', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      phone,
+      passcode,
+      customer: localLogin.data.customer,
+    }),
+  });
+}
+
 export async function apiFetch<T = Record<string, any>>(
   url: string,
   options: RequestInit = {}
 ): Promise<ApiResult<T>> {
-  if (detectedStaticMode) {
+  const isCustomerApiRequest = new URL(url, window.location.origin).pathname.startsWith(
+    '/api/customer/'
+  );
+  if (detectedStaticMode && !isCustomerApiRequest) {
     return handleStaticFallback(url, options);
   }
 
@@ -5106,7 +5173,7 @@ export async function apiFetch<T = Record<string, any>>(
     const contentType = res.headers.get('content-type') || '';
 
     if (!contentType.includes('application/json')) {
-      detectedStaticMode = true;
+      if (!isCustomerApiRequest) detectedStaticMode = true;
       return handleStaticFallback(url, options);
     }
 
@@ -5118,7 +5185,7 @@ export async function apiFetch<T = Record<string, any>>(
       storageMode: 'server',
     };
   } catch {
-    detectedStaticMode = true;
+    if (!isCustomerApiRequest) detectedStaticMode = true;
     return handleStaticFallback(url, options);
   }
 }

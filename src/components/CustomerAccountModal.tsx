@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import {ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
-import {apiFetch} from '../lib/apiClient';
+import {apiFetch, migrateLegacyCustomerLogin} from '../lib/apiClient';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
 import {normalizeWhatsappNumber} from '../lib/qrisHelpers';
@@ -72,7 +72,11 @@ interface CustomerAccountModalProps {
   onRequestNotificationPermission?: () => Promise<void>;
   onSendTestNotification?: () => boolean;
   onOrdersSynced?: (orders: Order[]) => void;
-  onAuthenticated: (token: string, profile: CustomerProfile) => void;
+  onAuthenticated: (
+    token: string,
+    profile: CustomerProfile,
+    storageMode: 'server' | 'browser'
+  ) => void;
   onLogout: () => void;
   onOpenOrderTracker: (orderNumber: string) => void;
   onReorderItems: (items: Order['items']) => void;
@@ -503,7 +507,7 @@ export function CustomerAccountModal({
             }
           : {phone: phone.trim(), passcode};
 
-      const res = await apiFetch<{
+      let res = await apiFetch<{
         customerToken?: string;
         customer?: CustomerProfile;
         error?: string;
@@ -513,13 +517,19 @@ export function CustomerAccountModal({
         body: JSON.stringify(payload),
       });
 
+      if (authMode === 'login' && res.status === 401 && res.storageMode === 'server') {
+        const serverLogin = res;
+        const migration = await migrateLegacyCustomerLogin(phone.trim(), passcode);
+        res = migration.status === 409 ? serverLogin : migration;
+      }
+
       if (!res.ok || !res.data.customerToken || !res.data.customer) {
         setAuthError(res.data.error || 'Gagal memproses akun pelanggan.');
         return;
       }
 
       setPasscode('');
-      onAuthenticated(res.data.customerToken, res.data.customer);
+      onAuthenticated(res.data.customerToken, res.data.customer, res.storageMode);
     } catch {
       setAuthError('Gagal terhubung ke server Toko Dimas Jaya.');
     } finally {
@@ -664,7 +674,7 @@ export function CustomerAccountModal({
         }
       );
       if (res.ok && res.data.customer) {
-        onAuthenticated(customerToken, res.data.customer);
+        onAuthenticated(customerToken, res.data.customer, res.storageMode);
         setProfileSaved('Profil lengkap, alamat & preferensi belanja berhasil disimpan.');
       } else {
         setProfileError(res.data.error || 'Gagal menyimpan profil pelanggan.');

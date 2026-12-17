@@ -180,7 +180,7 @@ function signCustomerToken(customer: CustomerProfile): string {
     id: customer.id,
     name: customer.name,
     phone: customer.phone,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 30,
   });
 }
 
