@@ -1237,6 +1237,11 @@ export function StaffPortal({
                 <KeyRound className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
                 <span>Ganti Kata Sandi</span>
               </button>
+              <PWAInstallButton
+                variant="drawer"
+                storeName={settings?.name || 'Toko Dimas Jaya'}
+                onInstalled={() => setMobileSidebarOpen(false)}
+              />
               <button
                 type="button"
                 onClick={toggleTheme}

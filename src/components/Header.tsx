@@ -215,8 +215,12 @@ export function Header({
             </button>
           </nav>
 
-          {/* Zone 3: Theme toggle + Cart + Clear mobile hamburger menu button */}
+          {/* Zone 3: Download + Theme toggle + Cart + Clear mobile hamburger menu button */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden sm:inline-flex">
+              <PWAInstallButton variant="compact" storeName={storeName} />
+            </div>
+
             <button
               type="button"
               onClick={toggleTheme}
