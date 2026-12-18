@@ -1,3 +1,5 @@
+import {isFirebaseConfigured} from './firebase';
+import {handleFirebaseRequest} from './firebaseStore';
 import {
   buildCourierWhatsappLink,
   buildOrderQrisInfo,
@@ -5543,6 +5545,9 @@ export async function apiFetch<T = Record<string, any>>(
   url: string,
   options: RequestInit = {}
 ): Promise<ApiResult<T>> {
+  if (isFirebaseConfigured) {
+    return handleFirebaseRequest<T>(url, options);
+  }
   if (detectedStaticMode) {
     return handleStaticFallback(url, options);
   }

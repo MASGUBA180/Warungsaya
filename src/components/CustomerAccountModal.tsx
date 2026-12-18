@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import {ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
 import {apiFetch} from '../lib/apiClient';
+import {isFirebaseConfigured} from '../lib/firebase';
+import {loginCustomerWithGoogle} from '../lib/firebaseStore';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
 import {useOfflineConnectivity} from '../lib/offlineSync';
@@ -803,6 +805,45 @@ export function CustomerAccountModal({
               </div>
             )}
 
+            {isFirebaseConfigured ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 p-4 space-y-1.5">
+                  <p className="text-sm font-bold text-[#14532D] dark:text-emerald-300">
+                    Akun Pelanggan Cloud
+                  </p>
+                  <p className="text-xs text-emerald-900 dark:text-emerald-200/90 leading-relaxed">
+                    Masuk sekali dengan Google untuk menyimpan alamat antar, melihat riwayat pesanan, dan melacak status kiriman dari HP mana pun.
+                  </p>
+                </div>
+                {authError && (
+                  <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
+                    {authError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={async () => {
+                    setAuthError('');
+                    setAuthLoading(true);
+                    try {
+                      const res = await loginCustomerWithGoogle();
+                      if (!res.ok || !res.data.customerToken || !res.data.customer) {
+                        setAuthError(res.data.error || 'Gagal masuk dengan Google.');
+                        return;
+                      }
+                      onAuthenticated(res.data.customerToken, res.data.customer);
+                    } finally {
+                      setAuthLoading(false);
+                    }
+                  }}
+                  className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                >
+                  {authLoading ? 'Menghubungkan...' : 'Masuk / Daftar dengan Google'}
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 dark:bg-zinc-900 rounded-lg">
               <button
                 type="button"
@@ -1250,6 +1291,8 @@ export function CustomerAccountModal({
                 </div>
               )}
             </form>
+            </>
+            )}
           </div>
         ) : (
           <div className="flex-1 flex flex-col min-h-0">

@@ -1,0 +1,451 @@
+{
+  "entities": {
+    "StorePublicSettings": {
+      "title": "StorePublicSettings",
+      "description": "Publicly readable storefront configuration for Toko Dimas Jaya (no internal secrets or NPWP unless PKP).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "streetAddress": { "type": "string", "maxLength": 240 },
+        "district": { "type": "string", "maxLength": 160 },
+        "province": { "type": "string", "maxLength": 120 },
+        "fullAddress": { "type": "string", "maxLength": 360 },
+        "hours": { "type": "string", "maxLength": 120 },
+        "daysOpen": { "type": "string", "maxLength": 120 },
+        "deliveryArea": { "type": "string", "maxLength": 240 },
+        "deliveryFee": { "type": "number" },
+        "freeDeliveryMin": { "type": "number" },
+        "outsideDeliveryFee": { "type": "number" },
+        "outsideFreeDeliveryMin": { "type": "number" },
+        "localDeliveryRadiusKm": { "type": "number" },
+        "maxDeliveryRadiusKm": { "type": "number" },
+        "mapsUrl": { "type": "string", "maxLength": 500 },
+        "storeUrl": { "type": "string", "maxLength": 300 },
+        "logoImage": { "type": "string", "maxLength": 600 },
+        "heroImage": { "type": "string", "maxLength": 600 },
+        "galleryImages": { "type": "array" },
+        "storeCoords": { "type": "object" },
+        "whatsappNumber": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "qrisMerchantName": { "type": "string", "maxLength": 120 },
+        "qrisNmid": { "type": "string", "maxLength": 64 },
+        "transferBankInfo": { "type": "string", "maxLength": 400 },
+        "ewalletInfo": { "type": "string", "maxLength": 400 },
+        "isPkp": { "type": "boolean" },
+        "outsideHoursPolicy": { "type": "string", "enum": ["ALLOW_PREORDER", "BLOCK"] },
+        "promoBanner": { "type": "object" },
+        "storefrontContent": { "type": "object" },
+        "unitSettings": { "type": "object" },
+        "catalogSeeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "deliveryFee", "freeDeliveryMin"]
+    },
+    "StorePrivateSettings": {
+      "title": "StorePrivateSettings",
+      "description": "Internal store settings restricted to staff and management.",
+      "type": "object",
+      "properties": {
+        "defaultKasbonLimit": { "type": "number" },
+        "maskCustomerPhoneForStaff": { "type": "boolean" },
+        "npwp": { "type": "string", "maxLength": 40 },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["defaultKasbonLimit", "maskCustomerPhoneForStaff"]
+    },
+    "PublicProduct": {
+      "title": "PublicProduct",
+      "description": "Storefront catalog product without sensitive costPrice data.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 60 },
+        "unitSummary": { "type": "string", "maxLength": 120 },
+        "availability": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "image": { "type": "string", "maxLength": 600 },
+        "imageAlt": { "type": "string", "maxLength": 240 },
+        "sellByWeight": { "type": "boolean" },
+        "pricePerKg": { "type": "number" },
+        "variants": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "availability", "variants"]
+    },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "Split collection isolating variant cost prices (HPP) from public storefront reads.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "variantCosts": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "variantCosts"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Full customer or POS order record containing contact details and line items.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "trackId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["ONLINE", "POS"] },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "deliveryMethod": { "type": "string", "enum": ["cod", "pickup", "instore"] },
+        "deliveryZone": { "type": "string", "enum": ["SEKITAR_GANG_MAKAM", "LUAR_GANG_MAKAM"] },
+        "addressNote": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "paymentMethod": { "type": "string", "enum": ["COD", "TUNAI", "QRIS", "TRANSFER", "EWALLET", "KASBON"] },
+        "paymentStatus": { "type": "string", "enum": ["BELUM_BAYAR", "MENUNGGU_QRIS", "LUNAS", "KASBON"] },
+        "status": { "type": "string", "enum": ["MENUNGGU", "DISIAPKAN", "DIANTAR", "SELESAI", "DIBATALKAN"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "cashPaid": { "type": "number" },
+        "changeDue": { "type": "number" },
+        "stockDeducted": { "type": "boolean" },
+        "handledBy": { "type": "string", "maxLength": 120 },
+        "courierName": { "type": "string", "maxLength": 120 },
+        "assignedCourierId": { "type": "string", "maxLength": 128 },
+        "assignedCourierName": { "type": "string", "maxLength": 120 },
+        "customerCoords": { "type": "object" },
+        "tracking": { "type": "object" },
+        "qris": { "type": "object" },
+        "whatsappNotifications": { "type": "array" },
+        "codCollectedAt": { "type": "string", "maxLength": 64 },
+        "codSettledAt": { "type": "string", "maxLength": 64 },
+        "codSettledBy": { "type": "string", "maxLength": 120 },
+        "clientRequestId": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderNumber", "trackId", "source", "customerName", "phone", "deliveryMethod", "paymentMethod", "paymentStatus", "status", "items", "subtotal", "deliveryFee", "total", "createdAt", "updatedAt"]
+    },
+    "OrderTrack": {
+      "title": "OrderTrack",
+      "description": "Privacy-safe public tracking projection keyed by {orderNumber}_{phoneLast4} with no full phone, email, or costPrice.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "deliveryMethod": { "type": "string", "enum": ["cod", "pickup", "instore"] },
+        "paymentMethod": { "type": "string", "enum": ["COD", "TUNAI", "QRIS", "TRANSFER", "EWALLET", "KASBON"] },
+        "paymentStatus": { "type": "string", "enum": ["BELUM_BAYAR", "MENUNGGU_QRIS", "LUNAS", "KASBON"] },
+        "status": { "type": "string", "enum": ["MENUNGGU", "DISIAPKAN", "DIANTAR", "SELESAI", "DIBATALKAN"] },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "total": { "type": "number" },
+        "courierName": { "type": "string", "maxLength": 120 },
+        "tracking": { "type": "object" },
+        "qris": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "deliveryMethod", "paymentMethod", "paymentStatus", "status", "items", "subtotal", "deliveryFee", "total", "createdAt", "updatedAt"]
+    },
+    "CustomerProfile": {
+      "title": "CustomerProfile",
+      "description": "Authenticated customer PII profile isolated strictly to the owner UID or management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "defaultAddress": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 160 },
+        "savedCoords": { "type": "object" },
+        "nickname": { "type": "string", "maxLength": 80 },
+        "gender": { "type": "string", "maxLength": 4 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "secondaryPhone": { "type": "string", "maxLength": 32 },
+        "customerType": { "type": "string", "enum": ["PRIBADI", "WARUNG_USAHA"] },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "addressLabel": { "type": "string", "maxLength": 20 },
+        "rtRw": { "type": "string", "maxLength": 40 },
+        "landmark": { "type": "string", "maxLength": 240 },
+        "preferredDeliveryMethod": { "type": "string", "maxLength": 20 },
+        "preferredDeliveryZone": { "type": "string", "maxLength": 40 },
+        "preferredPaymentMethod": { "type": "string", "maxLength": 30 },
+        "preferredDeliverySlot": { "type": "string", "maxLength": 20 },
+        "defaultDeliveryNote": { "type": "string", "maxLength": 300 },
+        "allowPromoWhatsapp": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "name", "defaultAddress", "createdAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Verified active staff profile linked to Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["PEMILIK", "DIREKTUR", "KASIR", "GUDANG", "PEMASOK", "KURIR", "KEUANGAN"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Email allowlist created by Owner or Director authorizing a Google account to join staff.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["PEMILIK", "DIREKTUR", "KASIR", "GUDANG", "PEMASOK", "KURIR", "KEUANGAN"] },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "active", "createdAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable stock movement audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "variantId": { "type": "string", "maxLength": 128 },
+        "variantLabel": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["MASUK", "KELUAR", "OPNAME", "RETUR", "RUSAK"] },
+        "quantityDelta": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "variantId", "type", "quantityDelta", "actorName", "createdAt"]
+    },
+    "SupplierDelivery": {
+      "title": "SupplierDelivery",
+      "description": "Supplier delivery batch waiting for warehouse receipt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchCode": { "type": "string", "maxLength": 80 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 160 },
+        "variantId": { "type": "string", "maxLength": 128 },
+        "variantLabel": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["MENUNGGU_TERIMA", "DITERIMA"] },
+        "paymentStatus": { "type": "string", "enum": ["TUNAI", "TEMPO", "LUNAS"] },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "receivedBy": { "type": "string", "maxLength": 120 },
+        "receivedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "supplierId", "supplierName", "productId", "variantId", "quantity", "unitCost", "status", "createdAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Cashbook income/expense entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["MASUK", "KELUAR"] },
+        "category": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "category", "description", "amount", "paymentMethod", "actorName", "createdAt"]
+    },
+    "KasbonRecord": {
+      "title": "KasbonRecord",
+      "description": "Customer credit/debt ledger record managed by staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "amountDue": { "type": "number" },
+        "totalPaid": { "type": "number" },
+        "creditLimit": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerName", "amountDue", "totalPaid", "updatedAt"]
+    },
+    "ComplaintRecord": {
+      "title": "ComplaintRecord",
+      "description": "Customer complaint/return ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "complaintNumber": { "type": "string", "maxLength": 40 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "enum": ["BARANG_RUSAK", "KURANG_ITEM", "SALAH_VARIAN", "KEDALUWARSA", "LAINNYA"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "requestedResolution": { "type": "string", "enum": ["GANTI_BARANG", "REFUND_DANA", "POTONG_TAGIHAN"] },
+        "refundAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["BARU", "DIPROSES", "DISETUJUI", "SELESAI", "DITOLAK"] },
+        "staffResponse": { "type": "string", "maxLength": 1000 },
+        "handledBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "complaintNumber", "orderNumber", "customerName", "category", "description", "requestedResolution", "status", "createdAt", "updatedAt"]
+    },
+    "CashierShift": {
+      "title": "CashierShift",
+      "description": "Cashier register opening and closing shift record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cashierId": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "openingCash": { "type": "number" },
+        "expectedCash": { "type": "number" },
+        "countedCash": { "type": "number" },
+        "qrisSalesTotal": { "type": "number" },
+        "discrepancy": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["TERBUKA", "DITUTUP"] }
+      },
+      "required": ["id", "cashierId", "cashierName", "openedAt", "openingCash", "expectedCash", "status"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable operational audit log visible only to Owner and Director.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 100 },
+        "target": { "type": "string", "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "actorRole", "action", "target", "detail", "createdAt"]
+    },
+    "OwnerApprovalRequest": {
+      "title": "OwnerApprovalRequest",
+      "description": "Approval workflow request from staff to Owner or Director.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actionType": { "type": "string", "enum": ["HAPUS_KAS", "BATAL_ORDER", "KOREKSI_STOK_BESAR", "OVERRIDE_KASBON"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 200 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["MENUNGGU", "DISETUJUI", "DITOLAK"] },
+        "requestedById": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "requestedByRole": { "type": "string", "maxLength": 40 },
+        "reviewedByName": { "type": "string", "maxLength": 120 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "actionType", "targetId", "targetLabel", "reason", "status", "requestedById", "requestedByName", "requestedByRole", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/store/public": {
+      "schema": { "$ref": "#/entities/StorePublicSettings" },
+      "description": "Public storefront configuration."
+    },
+    "/store/private": {
+      "schema": { "$ref": "#/entities/StorePrivateSettings" },
+      "description": "Internal operational settings restricted to staff."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/PublicProduct" },
+      "description": "Publicly readable product catalog without costPrice."
+    },
+    "/productCosts/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "Internal product cost prices (HPP)."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Full customer and POS orders."
+    },
+    "/orderTracks/{trackId}": {
+      "schema": { "$ref": "#/entities/OrderTrack" },
+      "description": "Privacy-safe public tracking projection keyed by {orderNumber}_{phoneLast4}."
+    },
+    "/customers/{uid}": {
+      "schema": { "$ref": "#/entities/CustomerProfile" },
+      "description": "Authenticated customer PII profiles."
+    },
+    "/staff/{uid}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Active verified staff members."
+    },
+    "/staffInvites/{email}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Verified email allowlist for staff onboarding."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable stock movement logs."
+    },
+    "/supplierDeliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/SupplierDelivery" },
+      "description": "Supplier delivery batches."
+    },
+    "/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Cashbook income and expense entries."
+    },
+    "/kasbon/{kasbonId}": {
+      "schema": { "$ref": "#/entities/KasbonRecord" },
+      "description": "Customer credit/debt records."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/ComplaintRecord" },
+      "description": "Customer complaint and return tickets."
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/CashierShift" },
+      "description": "Cashier shift opening and closing records."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable operational audit logs."
+    },
+    "/approvalRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/OwnerApprovalRequest" },
+      "description": "Staff approval requests for sensitive actions."
+    }
+  }
+}

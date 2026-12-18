@@ -44,6 +44,8 @@ import {
 } from './lib/storeData';
 import {ThemeProvider} from './lib/themeContext';
 import {apiFetch} from './lib/apiClient';
+import {isFirebaseConfigured} from './lib/firebase';
+import {logoutFirebaseSession} from './lib/firebaseStore';
 import type {
   AuthUser,
   CustomerProfile,
@@ -810,6 +812,9 @@ function AppContent() {
 
   const handleCustomerLogout = useCallback(
     (showNotice = false) => {
+      if (isFirebaseConfigured) {
+        void logoutFirebaseSession();
+      }
       setCustomerToken(null);
       setCustomer(null);
       clearOfflineReadCachesByScope('customer:');

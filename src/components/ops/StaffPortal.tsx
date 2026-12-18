@@ -34,6 +34,13 @@ import {ConnectivityBanner} from '../ConnectivityBanner';
 import {PWAInstallButton} from '../PWAInstallButton';
 import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
+import {isFirebaseConfigured} from '../../lib/firebase';
+import {
+  loginStaffWithGoogle,
+  logoutFirebaseSession,
+  seedCatalogToFirestore,
+  subscribeStaffOrders,
+} from '../../lib/firebaseStore';
 import {
   clearOfflineReadCachesByScope,
   useOfflineConnectivity,
@@ -240,6 +247,9 @@ export function StaffPortal({
   const [stockNotifOpen, setStockNotifOpen] = useState(false);
   const [dismissedStockSignature, setDismissedStockSignature] = useState<string | null>(null);
   const [dismissedOnlineSig, setDismissedOnlineSig] = useState<string | null>(null);
+  const [cloudCatalogSeeded, setCloudCatalogSeeded] = useState<boolean>(true);
+  const [seedingCloud, setSeedingCloud] = useState(false);
+  const [seedMessage, setSeedMessage] = useState('');
   const seenOnlinePendingIdsRef = useRef<Set<string> | null>(null);
 
   // Self-service password change modal, user profile modal & mobile sidebar drawer state
@@ -328,6 +338,7 @@ export function StaffPortal({
           settings?: StoreSettings | null;
           whatsappAutoEnabled?: boolean;
           whatsappGatewayStatus?: WhatsappGatewayPublicStatus | null;
+          cloudCatalogSeeded?: boolean;
         }>('/api/ops/bootstrap', {
           headers: {Authorization: `Bearer ${token}`},
         });
@@ -374,6 +385,9 @@ export function StaffPortal({
         setSettings(data.settings || null);
         setWhatsappAutoEnabled(Boolean(data.whatsappAutoEnabled));
         setWhatsappGatewayStatus(data.whatsappGatewayStatus ?? null);
+        if (typeof data.cloudCatalogSeeded === 'boolean') {
+          setCloudCatalogSeeded(data.cloudCatalogSeeded);
+        }
         onStoreDataChanged();
       } finally {
         if (!silent) setOpsLoading(false);
@@ -414,6 +428,16 @@ export function StaffPortal({
       window.removeEventListener('tdj-offline-sync-complete', onOfflineSynced);
     };
   }, [authToken, user, loadOperationalData]);
+
+  // Live Firestore order listener for instant incoming order updates & chime
+  useEffect(() => {
+    if (!isFirebaseConfigured || !authToken || !user) return;
+    if (!['PEMILIK', 'DIREKTUR', 'KASIR', 'GUDANG', 'KURIR', 'KEUANGAN'].includes(user.role)) return;
+    const unsubscribe = subscribeStaffOrders((liveOrders) => {
+      setOrders(liveOrders);
+    }, () => {});
+    return unsubscribe;
+  }, [authToken, user]);
 
   useEffect(() => {
     if (!authToken || !user) {
@@ -508,8 +532,48 @@ export function StaffPortal({
     }
   };
 
+  const handleGoogleStaffLogin = async () => {
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const res = await loginStaffWithGoogle();
+      if (!res.ok || !res.data.token || !res.data.user) {
+        setAuthError(res.data.error || 'Gagal masuk dengan akun Google.');
+        return;
+      }
+      onStaffAuthChange(res.data.token, res.data.user);
+      setActiveTab(pickDefaultTabForRole(res.data.user.role));
+      await loadOperationalData(res.data.token);
+    } catch {
+      setAuthError('Gagal menghubungi autentikasi Google Firebase.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSeedCloudCatalog = async () => {
+    if (!authToken) return;
+    setSeedMessage('');
+    setSeedingCloud(true);
+    try {
+      const res = await seedCatalogToFirestore();
+      if (!res.ok) {
+        setSeedMessage(res.data.error || 'Gagal menyimpan katalog awal ke cloud.');
+        return;
+      }
+      setCloudCatalogSeeded(true);
+      setSeedMessage(`Berhasil menyimpan ${res.data.seededCount} produk awal ke Firebase Cloud.`);
+      await loadOperationalData(authToken);
+    } finally {
+      setSeedingCloud(false);
+    }
+  };
+
   const handleLogout = () => {
     clearOfflineReadCachesByScope('staff:');
+    if (isFirebaseConfigured) {
+      void logoutFirebaseSession();
+    }
     try {
       window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
     } catch {
@@ -661,6 +725,42 @@ export function StaffPortal({
                 <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
                 <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
                 <div className="h-11 bg-zinc-200 dark:bg-zinc-700 rounded-lg" />
+              </div>
+            ) : isFirebaseConfigured ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 p-4 space-y-1.5">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#14532D] dark:text-emerald-300">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Login Cloud Terverifikasi</span>
+                  </div>
+                  <p className="text-xs text-emerald-900 dark:text-emerald-200/90 leading-relaxed">
+                    Masuk dengan akun Google Pemilik atau email staf yang sudah diizinkan. Data pesanan, stok, dan harga langsung tersinkronisasi antara etalase pelanggan dan portal admin.
+                  </p>
+                </div>
+
+                {authError && (
+                  <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={handleGoogleStaffLogin}
+                  className="w-full py-3 px-4 min-h-[46px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{authLoading ? 'Memverifikasi Google...' : 'Masuk dengan Akun Google'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onBackToStorefront}
+                  className="w-full py-2.5 px-4 min-h-[42px] rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-sm font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  Kembali ke Etalase Toko
+                </button>
               </div>
             ) : isStaticLocked ? (
               <div className="space-y-4">
@@ -874,17 +974,7 @@ export function StaffPortal({
                           <span className="font-medium text-zinc-700 dark:text-zinc-200">
                             Etalase, Staf &amp; Pengaturan
                           </span>
-                          .
-                          {authStatus?.envPasscodeActive && (
-                            <>
-                              {' '}
-                              Pemilik dapat masuk dengan username{' '}
-                              <span className="font-mono text-zinc-700 dark:text-zinc-200">
-                                pemilik
-                              </span>{' '}
-                              memakai sandi darurat server (<span className="font-mono">OWNER_PASSCODE</span>).
-                            </>
-                          )}
+                          . Lupa akses Pemilik utama? Hubungi pengelola server resmi toko.
                         </p>
                       </div>
                     )}
@@ -1505,6 +1595,32 @@ export function StaffPortal({
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
+                </div>
+              )}
+
+              {isFirebaseConfigured && !cloudCatalogSeeded && (user.role === 'PEMILIK' || user.role === 'DIREKTUR') && (
+                <div className="mb-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-[#14532D] dark:text-emerald-300">
+                      Katalog Cloud Firebase Belum Diisi
+                    </p>
+                    <p className="text-xs text-emerald-900 dark:text-emerald-200/90">
+                      Klik tombol di samping untuk menyimpan pengaturan toko &amp; 71 produk awal ke Firestore agar semua HP dan domain Cloudflare membaca stok yang sama.
+                    </p>
+                    {seedMessage && (
+                      <p className="text-xs font-semibold text-[#14532D] dark:text-emerald-300 pt-1">
+                        {seedMessage}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={seedingCloud}
+                    onClick={handleSeedCloudCatalog}
+                    className="px-4 py-2.5 min-h-[42px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {seedingCloud ? 'Menyimpan...' : 'Muat Katalog Awal ke Cloud'}
+                  </button>
                 </div>
               )}
 

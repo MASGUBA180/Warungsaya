@@ -1024,7 +1024,61 @@ function doesCustomerOwnOrder(customer: {id: string; phone: string}, order: Orde
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+    next();
+  });
   app.use(express.json({limit: '8mb'}));
+
+  const AUTH_RATE_WINDOW_MS = 15 * 60 * 1000;
+  const AUTH_MAX_FAILURES = 10;
+  const authFailures = new Map<string, {count: number; resetAt: number}>();
+
+  function getAuthClientKey(req: Request, scope: string): string {
+    const rawFwd = req.headers['x-forwarded-for'];
+    const ip = (
+      (Array.isArray(rawFwd) ? rawFwd[0] : typeof rawFwd === 'string' ? rawFwd : '')
+        .split(',')[0]
+        ?.trim() ||
+      req.socket.remoteAddress ||
+      'unknown'
+    ).slice(0, 64);
+    return `${scope}:${ip}`;
+  }
+
+  function isAuthRateLimited(req: Request, scope: string): boolean {
+    const now = Date.now();
+    if (authFailures.size > 500) {
+      for (const [k, v] of authFailures.entries()) {
+        if (now > v.resetAt) authFailures.delete(k);
+      }
+    }
+    const entry = authFailures.get(getAuthClientKey(req, scope));
+    if (!entry) return false;
+    if (now > entry.resetAt) {
+      authFailures.delete(getAuthClientKey(req, scope));
+      return false;
+    }
+    return entry.count >= AUTH_MAX_FAILURES;
+  }
+
+  function recordAuthFailure(req: Request, scope: string): void {
+    const now = Date.now();
+    const key = getAuthClientKey(req, scope);
+    const entry = authFailures.get(key);
+    if (!entry || now > entry.resetAt) {
+      authFailures.set(key, {count: 1, resetAt: now + AUTH_RATE_WINDOW_MS});
+      return;
+    }
+    entry.count += 1;
+  }
+
+  function clearAuthFailures(req: Request, scope: string): void {
+    authFailures.delete(getAuthClientKey(req, scope));
+  }
 
   function getConfiguredEnvOwnerPasscode(): string {
     const raw = (process.env.OWNER_PASSCODE || '').trim();
@@ -1062,6 +1116,12 @@ async function startServer() {
   });
 
   app.post('/api/auth/bootstrap-owner', (req, res) => {
+    if (isAuthRateLimited(req, 'bootstrap')) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan aktivasi gagal. Silakan coba lagi dalam 15 menit.',
+      });
+      return;
+    }
     const db = loadDatabase();
     const existingOwner = db.staff.some((s) => s.role === 'PEMILIK');
     if (existingOwner) {
@@ -1073,8 +1133,7 @@ async function startServer() {
 
     if (getConfiguredEnvOwnerPasscode()) {
       res.status(403).json({
-        error:
-          'Pembuatan akun Pemilik publik dinonaktifkan saat OWNER_PASSCODE server aktif. Masuk memakai username "pemilik" dan sandi OWNER_PASSCODE Anda.',
+        error: 'Pembuatan akun Pemilik publik dinonaktifkan karena akses Pemilik server sudah aktif.',
       });
       return;
     }
@@ -1088,12 +1147,13 @@ async function startServer() {
         crypto.createHash('sha256').update(oneTimeSetupCode, 'utf8').digest()
       )
     ) {
+      recordAuthFailure(req, 'bootstrap');
       res.status(403).json({
-        error:
-          'Kode aktivasi server salah atau tidak valid. Lihat log server atau atur OWNER_PASSCODE di Secrets.',
+        error: 'Kode aktivasi server salah atau tidak valid.',
       });
       return;
     }
+    clearAuthFailures(req, 'bootstrap');
 
     const displayName = String(req.body?.displayName || '').trim();
     const username = String(req.body?.username || '')
@@ -1145,6 +1205,13 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    if (isAuthRateLimited(req, 'staff-login')) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan masuk gagal. Silakan tunggu 15 menit sebelum mencoba lagi.',
+      });
+      return;
+    }
+
     const username = String(req.body?.username || '').trim().toLowerCase();
     const passcode = String(req.body?.passcode || '');
 
@@ -1162,6 +1229,7 @@ async function startServer() {
         crypto.createHash('sha256').update(envOwnerPasscode, 'utf8').digest()
       )
     ) {
+      clearAuthFailures(req, 'staff-login');
       const envOwner: AuthUser = {
         id: 'env-owner',
         username: 'pemilik',
@@ -1180,10 +1248,12 @@ async function startServer() {
       (s) => s.username.toLowerCase() === username && s.active
     );
     if (!staffMember || !verifyPasscode(passcode, staffMember.passcodeHash)) {
+      recordAuthFailure(req, 'staff-login');
       res.status(401).json({error: 'Username atau kata sandi salah.'});
       return;
     }
 
+    clearAuthFailures(req, 'staff-login');
     const authUser: AuthUser = {
       id: staffMember.id,
       username: staffMember.username,
@@ -1297,6 +1367,13 @@ async function startServer() {
   });
 
   app.post('/api/customer/login', (req, res) => {
+    if (isAuthRateLimited(req, 'customer-login')) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan masuk gagal. Silakan tunggu 15 menit sebelum mencoba lagi.',
+      });
+      return;
+    }
+
     const normalizedPhone = normalizePhoneDigits(String(req.body?.phone || ''));
     const passcode = String(req.body?.passcode || '');
 
@@ -1311,10 +1388,12 @@ async function startServer() {
     );
 
     if (!customer || !verifyPasscode(passcode, customer.passcodeHash)) {
+      recordAuthFailure(req, 'customer-login');
       res.status(401).json({error: 'Nomor HP atau kata sandi salah.'});
       return;
     }
 
+    clearAuthFailures(req, 'customer-login');
     const profile: CustomerProfile = buildCustomerProfileResponse(customer);
 
     res.json({

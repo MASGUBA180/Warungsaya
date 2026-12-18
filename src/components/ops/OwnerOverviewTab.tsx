@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {useEffect, useMemo, useState, type ChangeEvent, type FormEvent} from 'react';
 import {apiFetch} from '../../lib/apiClient';
+import {isFirebaseConfigured} from '../../lib/firebase';
 import {formatGramsSummary} from '../../lib/scaleCalculator';
 import {
   APPROVAL_ACTION_LABELS,
@@ -1787,15 +1788,15 @@ export function OwnerOverviewTab({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="staff-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                    Username Login
+                    {isFirebaseConfigured ? 'Email Google Staf' : 'Username Login'}
                   </label>
                   <input
                     id="staff-username"
-                    type="text"
+                    type={isFirebaseConfigured ? 'email' : 'text'}
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="andi.kasir"
+                    placeholder={isFirebaseConfigured ? 'staf@gmail.com' : 'andi.kasir'}
                     className="w-full px-3 py-2 min-h-[40px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
                   />
                 </div>
@@ -1821,31 +1822,33 @@ export function OwnerOverviewTab({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="staff-passcode" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                  Kata Sandi (Minimal 6 karakter)
-                </label>
-                <div className="relative">
-                  <input
-                    id="staff-passcode"
-                    type={showNewPass ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Minimal 6 karakter"
-                    className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPass((v) => !v)}
-                    aria-label={showNewPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-                  >
-                    {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+              {!isFirebaseConfigured && (
+                <div>
+                  <label htmlFor="staff-passcode" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                    Kata Sandi (Minimal 6 karakter)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="staff-passcode"
+                      type={showNewPass ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                      className="w-full px-3 pr-10 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPass((v) => !v)}
+                      aria-label={showNewPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {staffError && (
                 <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
