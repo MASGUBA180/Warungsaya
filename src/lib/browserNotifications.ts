@@ -84,6 +84,43 @@ export function upsertWatchedOrder(entry: WatchedOrderEntry): WatchedOrderEntry[
   return next;
 }
 
+export function replaceWatchedOrderCode(
+  oldOrderNumber: string,
+  newEntry: WatchedOrderEntry
+): WatchedOrderEntry[] {
+  if (typeof window === 'undefined') return [];
+  const oldCode = oldOrderNumber.trim().toUpperCase();
+  const newCode = newEntry.orderNumber.trim().toUpperCase();
+  if (!newCode) return getWatchedOrders();
+
+  const oldMatched = getWatchedOrders().find(
+    (item) => item.orderNumber.toUpperCase() === oldCode
+  );
+  const filtered = getWatchedOrders().filter(
+    (item) =>
+      item.orderNumber.toUpperCase() !== oldCode &&
+      item.orderNumber.toUpperCase() !== newCode
+  );
+  const next: WatchedOrderEntry[] = [
+    {
+      ...newEntry,
+      orderNumber: newCode,
+      phoneLast4: (newEntry.phoneLast4 || oldMatched?.phoneLast4 || '')
+        .replace(/\D/g, '')
+        .slice(-4),
+      deliveryMethod: newEntry.deliveryMethod ?? oldMatched?.deliveryMethod,
+    },
+    ...filtered,
+  ].slice(0, 10);
+
+  try {
+    window.localStorage.setItem(WATCHED_ORDERS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
 function readNotifiedKeys(): string[] {
   if (typeof window === 'undefined') return [];
   try {

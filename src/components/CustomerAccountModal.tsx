@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudOff,
   Eye,
   EyeOff,
   KeyRound,
@@ -28,6 +29,7 @@ import {ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState} from 
 import {apiFetch} from '../lib/apiClient';
 import type {BrowserNotificationPermissionState} from '../lib/browserNotifications';
 import {compressImageFileToDataUrl} from '../lib/imageHelpers';
+import {useOfflineConnectivity} from '../lib/offlineSync';
 import {normalizeWhatsappNumber} from '../lib/qrisHelpers';
 import {
   COMPLAINT_CATEGORY_LABELS,
@@ -93,6 +95,7 @@ export function CustomerAccountModal({
   onOpenOrderTracker,
   onReorderItems,
 }: CustomerAccountModalProps) {
+  const {isOnline} = useOfflineConnectivity();
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -287,6 +290,10 @@ export function CustomerAccountModal({
         if (fallbackOrders.length > 0) {
           setSelectedOrderNo((prev) => prev || fallbackOrders[0].orderNumber);
         }
+      } else if (meRes.status === 503 || ordersRes.status === 503) {
+        setOrdersError(
+          'Perangkat sedang offline — riwayat terbaru akan diperbarui otomatis saat kembali online.'
+        );
       } else {
         setOrdersError(
           ordersRes.data?.error || meRes.data?.error || 'Gagal memuat riwayat pesanan.'
@@ -307,6 +314,15 @@ export function CustomerAccountModal({
       setLoadingOrders(false);
     }
   }, [customerToken, onLogout, onOrdersSynced, syncEditFieldsFromProfile]);
+
+  useEffect(() => {
+    if (!customerToken) {
+      setOrders([]);
+      setComplaints([]);
+      setKasbonList([]);
+      setOrdersError('');
+    }
+  }, [customerToken]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -765,6 +781,18 @@ export function CustomerAccountModal({
 
         {!customer || !customerToken ? (
           <div className="p-6 overflow-y-auto space-y-5">
+            {!isOnline && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-3"
+              >
+                <CloudOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                <span>
+                  Perangkat sedang offline — Masuk/Daftar akun dan reset kata sandi memerlukan koneksi internet. Anda tetap dapat melihat katalog dan mengirim pesanan sementara lewat keranjang.
+                </span>
+              </div>
+            )}
+
             {sessionExpiredNotice && (
               <div
                 role="alert"
@@ -842,6 +870,7 @@ export function CustomerAccountModal({
                 <input
                   id="cust-phone"
                   type="tel"
+                  autoComplete="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -1145,6 +1174,7 @@ export function CustomerAccountModal({
                   <input
                     id="cust-pass"
                     type={showPass ? 'text' : 'password'}
+                    autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                     required
                     minLength={6}
                     value={passcode}

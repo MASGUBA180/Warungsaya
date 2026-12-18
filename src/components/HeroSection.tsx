@@ -6,18 +6,27 @@ import {
   MapPin,
   Milk,
   PackageCheck,
+  Plus,
   Search,
   ShieldCheck,
   Snowflake,
   Sprout,
+  Tag,
   Truck,
   Utensils,
   Wallet,
   Wheat,
 } from 'lucide-react';
-import {FormEvent, useState} from 'react';
-import {parseStoreOpenStatus, resolveStorefrontContent, STORE_CATEGORIES} from '../lib/storeData';
-import type {ProductCategory, StoreSettings} from '../types/store';
+import {FormEvent, useMemo, useState} from 'react';
+import {
+  formatRupiah,
+  getVariantDiscountPercent,
+  isVariantDiscounted,
+  parseStoreOpenStatus,
+  resolveStorefrontContent,
+  STORE_CATEGORIES,
+} from '../lib/storeData';
+import type {Product, ProductCategory, ProductVariant, StoreSettings} from '../types/store';
 import {ResilientImage} from './ResilientImage';
 
 const HIGHLIGHT_ICONS = [PackageCheck, Truck, Wallet, ShieldCheck];
@@ -39,18 +48,31 @@ const HERO_QUICK_CATEGORIES: {
 
 interface HeroSectionProps {
   settings: StoreSettings;
+  products?: Product[];
   onSelectSection: (section: 'katalog' | 'lokasi') => void;
   onOpenCategoryCatalog: (category: ProductCategory, initialQuery?: string) => void;
+  onSelectProduct?: (product: Product) => void;
+  onQuickAdd?: (product: Product, variant: ProductVariant) => void;
 }
 
 export function HeroSection({
   settings,
+  products = [],
   onSelectSection,
   onOpenCategoryCatalog,
+  onSelectProduct,
+  onQuickAdd,
 }: HeroSectionProps) {
   const [quickSearch, setQuickSearch] = useState('');
   const content = resolveStorefrontContent(settings.storefrontContent);
   const openStatus = parseStoreOpenStatus(settings.hours, settings.daysOpen);
+
+  const featuredProducts = useMemo(() => {
+    const inStock = products.filter((p) => p.variants.some((v) => v.stock > 0));
+    const discounted = inStock.filter((p) => p.variants.some((v) => v.stock > 0 && isVariantDiscounted(v)));
+    const others = inStock.filter((p) => !discounted.includes(p));
+    return [...discounted, ...others].slice(0, 8);
+  }, [products]);
 
   const handleQuickSearch = (e: FormEvent) => {
     e.preventDefault();
@@ -221,6 +243,119 @@ export function HeroSection({
                       </span>
                     </span>
                   </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Featured & discounted products strip from live store catalog */}
+        {featuredProducts.length > 0 && (
+          <div className="mt-10 pt-8 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 inline-flex items-center justify-center shrink-0">
+                  <Tag className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">
+                    Sedang Hemat &amp; Pilihan Toko
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Tambah cepat kebutuhan harian langsung dari beranda
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenCategoryCatalog('Semua', '')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Lihat semua produk</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex lg:grid lg:grid-cols-4 gap-3 overflow-x-auto lg:overflow-visible pb-2 lg:pb-0 snap-x snap-mandatory">
+              {featuredProducts.map((product) => {
+                const activeVar =
+                  product.variants.find((v) => v.stock > 0 && isVariantDiscounted(v)) ??
+                  product.variants.find((v) => v.stock > 0) ??
+                  product.variants[0];
+                if (!activeVar) return null;
+                const discounted = isVariantDiscounted(activeVar);
+                const discPct = getVariantDiscountPercent(activeVar);
+                return (
+                  <div
+                    key={product.id}
+                    className="min-w-[175px] w-[175px] lg:w-auto lg:min-w-0 snap-start rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col justify-between shadow-xs hover:border-[#14532D]/40 dark:hover:border-emerald-700/60 transition-colors shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectProduct
+                          ? onSelectProduct(product)
+                          : onOpenCategoryCatalog(product.category, product.name)
+                      }
+                      className="text-left cursor-pointer focus-visible:outline-none"
+                    >
+                      <div className="relative aspect-[4/3] bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                        <ResilientImage
+                          src={product.image}
+                          alt={product.name}
+                          className="w-full h-full object-cover"
+                          fallbackLabel={product.name}
+                        />
+                        {discounted && discPct > 0 && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 text-[10px] font-bold tracking-tight tabular-price">
+                            Hemat {discPct}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-3 pb-1.5">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                          {product.category} · {activeVar.label}
+                        </p>
+                        <p className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100 line-clamp-2 mt-0.5 leading-snug">
+                          {product.name}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="px-3 pb-3 pt-1 flex items-end justify-between gap-2">
+                      <div className="min-w-0 tabular-price">
+                        <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 truncate">
+                          {formatRupiah(activeVar.price)}
+                          {product.sellByWeight && (
+                            <span className="text-[10px] font-normal text-zinc-500 dark:text-zinc-400">
+                              /kg
+                            </span>
+                          )}
+                        </p>
+                        {discounted && activeVar.compareAtPrice && (
+                          <p className="text-[11px] text-zinc-400 dark:text-zinc-500 line-through truncate">
+                            {formatRupiah(activeVar.compareAtPrice)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (product.sellByWeight && onSelectProduct) {
+                            onSelectProduct(product);
+                          } else if (onQuickAdd) {
+                            onQuickAdd(product, activeVar);
+                          } else if (onSelectProduct) {
+                            onSelectProduct(product);
+                          }
+                        }}
+                        aria-label={`Tambah ${product.name} ke keranjang`}
+                        className="w-8 h-8 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white hover:bg-[#166534] dark:hover:bg-emerald-600 inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
                 );
               })}
             </div>

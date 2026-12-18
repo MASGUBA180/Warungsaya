@@ -96,13 +96,19 @@ export function hashPasscode(passcode: string): string {
 }
 
 export function verifyPasscode(passcode: string, storedHash: string): boolean {
+  if (!storedHash || typeof storedHash !== 'string') return false;
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
-  const keyBuffer = Buffer.from(keyHex, 'hex');
-  const derivedBuffer = crypto.scryptSync(passcode, salt, 64);
-  if (keyBuffer.length !== derivedBuffer.length) return false;
-  return crypto.timingSafeEqual(keyBuffer, derivedBuffer);
+  if (!salt || !keyHex) return false;
+  try {
+    const keyBuffer = Buffer.from(keyHex, 'hex');
+    const derivedBuffer = crypto.scryptSync(passcode, salt, 64);
+    if (keyBuffer.length !== derivedBuffer.length) return false;
+    return crypto.timingSafeEqual(keyBuffer, derivedBuffer);
+  } catch {
+    return false;
+  }
 }
 
 function buildSeededProducts(): Product[] {

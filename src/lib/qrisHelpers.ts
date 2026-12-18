@@ -96,6 +96,7 @@ export function buildOrderQrisInfo(params: {
 export function normalizePhoneDigits(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   if (!digits) return '';
+  if (digits.startsWith('620')) return `0${digits.slice(3)}`;
   if (digits.startsWith('62')) return `0${digits.slice(2)}`;
   if (digits.startsWith('8')) return `0${digits}`;
   return digits;

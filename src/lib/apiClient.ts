@@ -3,6 +3,13 @@ import {
   buildOrderQrisInfo,
   normalizePhoneDigits,
 } from './qrisHelpers';
+import {
+  cacheOfflineReadSnapshot,
+  enqueueOfflineMutation,
+  getBrowserIsOnline,
+  type OfflineAuthScope,
+  readOfflineReadSnapshot,
+} from './offlineSync';
 import {isValidUploadedPhoto} from './imageHelpers';
 import {
   applyPriceRounding,
@@ -115,6 +122,8 @@ export interface ApiResult<T = Record<string, unknown>> {
   status: number;
   data: T;
   storageMode: 'server' | 'browser';
+  offlineCached?: boolean;
+  queuedOffline?: boolean;
 }
 
 const LOCAL_DB_KEY = 'toko_dimas_jaya_db_v1';
@@ -160,16 +169,77 @@ function generateSixDigitOtp(): string {
   return String(100000 + (arr[0] % 900000));
 }
 
+function fallbackSha256Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+  const w = new Uint32Array(64);
+  const rotr = (n: number, x: number) => (x >>> n) | (x << (32 - n));
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return Array.from(H, (n) => n.toString(16).padStart(8, '0')).join('');
+}
+
 async function hashLocalResetOtp(phoneNorm: string, otpCode: string): Promise<string> {
-  const data = new TextEncoder().encode(`otp-v1:${phoneNorm}:${otpCode}`);
+  const raw = `otp-v1:${phoneNorm}:${otpCode}`;
+  if (!globalThis.crypto?.subtle) {
+    return fallbackSha256Hex(raw);
+  }
+  const data = new TextEncoder().encode(raw);
   const digest = await crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function hashLocalPasscode(passcode: string): Promise<string> {
   const saltBytes = new Uint8Array(16);
-  crypto.getRandomValues(saltBytes);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    crypto.getRandomValues(saltBytes);
+  } else {
+    for (let i = 0; i < saltBytes.length; i++) saltBytes[i] = Math.floor(Math.random() * 256);
+  }
   const saltHex = Array.from(saltBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  if (!globalThis.crypto?.subtle) {
+    let acc = `${saltHex}:${passcode}`;
+    for (let i = 0; i < 64; i++) acc = fallbackSha256Hex(`${acc}:${i}`);
+    return `sha256iter:${saltHex}:${acc}`;
+  }
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(passcode),
@@ -197,9 +267,19 @@ async function verifyLocalPasscode(
   passcode: string,
   stored: string
 ): Promise<boolean> {
+  if (!stored || typeof stored !== 'string') return false;
   const parts = stored.split(':');
-  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
-  const [, saltHex, expectedHex] = parts;
+  if (parts.length !== 3) return false;
+  const [scheme, saltHex, expectedHex] = parts;
+  if (scheme === 'sha256iter') {
+    let acc = `${saltHex}:${passcode}`;
+    for (let i = 0; i < 64; i++) acc = fallbackSha256Hex(`${acc}:${i}`);
+    if (acc.length !== expectedHex.length) return false;
+    let diff = 0;
+    for (let i = 0; i < acc.length; i++) diff |= acc.charCodeAt(i) ^ expectedHex.charCodeAt(i);
+    return diff === 0;
+  }
+  if (scheme !== 'pbkdf2' || !globalThis.crypto?.subtle) return false;
   const saltBytes = new Uint8Array(
     (saltHex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16))
   );
@@ -1074,6 +1154,18 @@ async function handleStaticFallback(
       return Boolean(custPhoneDigits.length >= 8 && kp && kp === custPhoneDigits);
     });
     return {ok: true, status: 200, storageMode: 'browser', data: {customer: profile, orders, complaints, kasbon}};
+  }
+
+  if (path === '/api/customer/orders' && method === 'GET') {
+    const cust = getLocalCustomer(options.headers, db);
+    if (!cust) {
+      return {ok: false, status: 401, storageMode: 'browser', data: {error: 'Silakan masuk.'}};
+    }
+    const orders = db.orders
+      .filter((o) => doesCustomerOwnLocalOrder(cust, o))
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .map(sanitizeOrderForLocalPublic);
+    return {ok: true, status: 200, storageMode: 'browser', data: {orders}};
   }
 
   if (path === '/api/customer/profile' && method === 'PATCH') {
@@ -5093,6 +5185,366 @@ async function handleStaticFallback(
   };
 }
 
+function isAuthRequiredOnlineOnly(path: string): boolean {
+  return (
+    path === '/api/customer/login' ||
+    path === '/api/customer/register' ||
+    path === '/api/customer/request-reset-otp' ||
+    path === '/api/customer/reset-password' ||
+    path === '/api/customer/password' ||
+    path === '/api/auth/login' ||
+    path === '/api/auth/bootstrap-owner' ||
+    path === '/api/ops/restore' ||
+    path === '/api/ops/backup'
+  );
+}
+
+function resolveOfflineAuthScope(path: string, headers?: HeadersInit): OfflineAuthScope {
+  const h = new Headers(headers);
+  const hasAuth = Boolean(h.get('Authorization'));
+  if (path.startsWith('/api/ops/')) return 'staff';
+  if (path.startsWith('/api/customer/') || hasAuth) return 'customer';
+  return 'public';
+}
+
+function getOfflineActionLabel(path: string, method: string): string {
+  if (path === '/api/public/orders') return 'Pesanan Online Pelanggan';
+  if (path === '/api/ops/pos') return 'Transaksi Kasir POS';
+  if (path === '/api/ops/ledger') return 'Catatan Buku Kas';
+  if (path === '/api/ops/stock/adjust') return 'Penyesuaian Stok Gudang';
+  if (path.startsWith('/api/ops/kasbon')) return 'Catatan / Cicilan Kasbon';
+  if (path.startsWith('/api/ops/shifts')) return 'Shift Kasir';
+  if (path.startsWith('/api/ops/courier')) return 'Update Pengantaran Kurir';
+  if (path.startsWith('/api/ops/orders')) return 'Update Pesanan Toko';
+  if (path.startsWith('/api/ops/products')) return 'Perubahan Produk & Harga';
+  if (path === '/api/customer/profile') return 'Pembaruan Profil Pelanggan';
+  if (path === '/api/public/complaints') return 'Laporan Komplain / Retur';
+  return `${method} ${path}`;
+}
+
+function buildOfflinePreviewResult(
+  url: string,
+  options: RequestInit,
+  authScope: OfflineAuthScope
+): ApiResult<any> | null {
+  const method = (options.method || 'GET').toUpperCase();
+  const parsedUrl = new URL(url, window.location.origin);
+  const path = parsedUrl.pathname;
+  const rawBody = options.body ? String(options.body) : '{}';
+  let body: Record<string, any> = {};
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    body = {};
+  }
+
+  const label = getOfflineActionLabel(path, method);
+
+  if (path === '/api/public/orders' && method === 'POST') {
+    const cachedStore = readOfflineReadSnapshot<{settings?: StoreSettings; products?: Product[]}>(
+      'public:/api/public/store'
+    );
+    const productsList = cachedStore?.products || buildSeededLocalProducts();
+    const storeSettings = cachedStore?.settings || DEFAULT_STORE_SETTINGS;
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const builtItems: OrderItem[] = [];
+    let subtotal = 0;
+
+    for (const ri of rawItems) {
+      const prod = productsList.find((p) => p.id === ri.productId);
+      const variant = prod?.variants.find((v) => v.id === ri.variantId) || prod?.variants[0];
+      if (!prod || !variant) continue;
+      const qty = Math.max(1, Math.round(Number(ri.quantity || 1)));
+      if (ri.isWeighedItem && ri.weightGrams) {
+        const grams = Math.max(100, Math.round(Number(ri.weightGrams)));
+        const calc = calculatePriceFromGrams({
+          grossGrams: grams,
+          pricePerKg: variant.price,
+          settings: DEFAULT_SCALE_SETTINGS,
+        });
+        builtItems.push({
+          productId: prod.id,
+          productName: prod.name,
+          variantId: variant.id,
+          variantLabel: calc.weightDisplay,
+          unitPrice: calc.finalSubtotal,
+          costPrice: 0,
+          quantity: qty,
+          isWeighedItem: true,
+          weightGrams: grams,
+          weightDisplay: calc.weightDisplay,
+          pricePerKg: variant.price,
+          rawSubtotalBeforeRounding: calc.rawSubtotal,
+        });
+        subtotal += calc.finalSubtotal * qty;
+      } else {
+        builtItems.push({
+          productId: prod.id,
+          productName: prod.name,
+          variantId: variant.id,
+          variantLabel: variant.label,
+          unitPrice: variant.price,
+          costPrice: 0,
+          quantity: qty,
+        });
+        subtotal += variant.price * qty;
+      }
+    }
+
+    if (builtItems.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Keranjang kosong atau data produk belum tersedia offline.'},
+      };
+    }
+
+    const deliveryMethod = body.deliveryMethod === 'pickup' ? 'pickup' : 'cod';
+    const feeSummary = computeDeliveryFeeSummary({
+      settings: storeSettings,
+      subtotal,
+      deliveryMethod,
+      requestedZone:
+        typeof body.deliveryZone === 'string' ? body.deliveryZone : undefined,
+      customerCoords: parseLocalGeoPoint(body.customerCoords),
+    });
+    const total = subtotal + feeSummary.deliveryFee;
+    const tempOrderNumber = `OFF-${Date.now().toString().slice(-5)}`;
+    const nowIso = new Date().toISOString();
+    const paymentMethod = String(body.paymentMethod || (deliveryMethod === 'cod' ? 'COD' : 'TUNAI')).toUpperCase();
+
+    enqueueOfflineMutation({
+      url,
+      method,
+      bodyText: rawBody,
+      label: `${label} (${tempOrderNumber})`,
+      authScope,
+      tempOrderNumber,
+    });
+
+    const previewOrder = {
+      id: randomId('offord'),
+      orderNumber: tempOrderNumber,
+      customerName: String(body.customerName || 'Pelanggan').trim(),
+      deliveryMethod,
+      deliveryZone: feeSummary.effectiveZone,
+      paymentMethod,
+      paymentStatus: paymentMethod === 'QRIS' ? 'MENUNGGU_QRIS' : 'BELUM_BAYAR',
+      qris:
+        paymentMethod === 'QRIS'
+          ? buildOrderQrisInfo({
+              orderNumber: tempOrderNumber,
+              amount: total,
+              merchantName: storeSettings.qrisMerchantName,
+              nmid: storeSettings.qrisNmid,
+            })
+          : undefined,
+      addressNote: String(body.addressNote || '').trim(),
+      notes: String(body.notes || '').trim(),
+      status: 'MENUNGGU',
+      items: builtItems,
+      subtotal,
+      deliveryFee: feeSummary.deliveryFee,
+      total,
+      offlineQueued: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    return {
+      ok: true,
+      status: 202,
+      storageMode: 'browser',
+      queuedOffline: true,
+      data: {order: previewOrder, queuedOffline: true},
+    };
+  }
+
+  if (path === '/api/ops/pos' && method === 'POST') {
+    const cachedStore = readOfflineReadSnapshot<{settings?: StoreSettings; products?: Product[]}>(
+      'public:/api/public/store'
+    );
+    const productsList = cachedStore?.products || buildSeededLocalProducts();
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const builtItems: OrderItem[] = [];
+    let subtotal = 0;
+
+    for (const ri of rawItems) {
+      if (ri.isWeighedItem && ri.weightGrams) {
+        const prod = productsList.find((p) => p.id === ri.productId);
+        const variant = prod?.variants[0];
+        const pricePerKg = Number(ri.pricePerKg || variant?.price || 0);
+        const grams = Math.max(100, Math.round(Number(ri.weightGrams)));
+        const calc = calculatePriceFromGrams({
+          grossGrams: grams,
+          pricePerKg,
+          settings: RETAIL_SCALE_SETTINGS,
+        });
+        builtItems.push({
+          productId: String(ri.productId || ''),
+          productName: String(ri.productName || prod?.name || 'Barang Curah'),
+          variantId: variant?.id || 'weighed',
+          variantLabel: String(ri.weightDisplay || calc.weightDisplay),
+          unitPrice: calc.finalSubtotal,
+          costPrice: 0,
+          quantity: 1,
+          isWeighedItem: true,
+          weightGrams: grams,
+          weightDisplay: String(ri.weightDisplay || calc.weightDisplay),
+          pricePerKg,
+          rawSubtotalBeforeRounding: calc.rawSubtotal,
+        });
+        subtotal += calc.finalSubtotal;
+      } else {
+        const prod = productsList.find((p) => p.id === ri.productId);
+        const variant = prod?.variants.find((v) => v.id === ri.variantId) || prod?.variants[0];
+        if (!prod || !variant) continue;
+        const qty = Math.max(1, Math.round(Number(ri.quantity || 1)));
+        builtItems.push({
+          productId: prod.id,
+          productName: prod.name,
+          variantId: variant.id,
+          variantLabel: variant.label,
+          unitPrice: variant.price,
+          costPrice: 0,
+          quantity: qty,
+        });
+        subtotal += variant.price * qty;
+      }
+    }
+
+    const discountAmount = Math.max(0, Math.round(Number(body.discountAmount || 0)));
+    const total = Math.max(0, subtotal - discountAmount);
+    const cashPaid = body.cashPaid !== undefined ? Number(body.cashPaid) : undefined;
+    const changeDue = cashPaid !== undefined ? Math.max(0, cashPaid - total) : 0;
+    const tempOrderNumber = `OFF-POS-${Date.now().toString().slice(-4)}`;
+    const nowIso = new Date().toISOString();
+    const paymentMethod = String(body.paymentMethod || 'TUNAI').toUpperCase();
+
+    enqueueOfflineMutation({
+      url,
+      method,
+      bodyText: rawBody,
+      label: `${label} (${tempOrderNumber})`,
+      authScope,
+      tempOrderNumber,
+    });
+
+    return {
+      ok: true,
+      status: 202,
+      storageMode: 'browser',
+      queuedOffline: true,
+      data: {
+        queuedOffline: true,
+        order: {
+          id: randomId('offpos'),
+          orderNumber: tempOrderNumber,
+          source: 'POS',
+          customerId: null,
+          customerName: String(body.customerName || 'Pembeli Toko'),
+          phone: String(body.phone || '-'),
+          deliveryMethod: 'instore',
+          addressNote: 'Belanja langsung di Toko Dimas Jaya (Antrean Offline)',
+          notes: String(body.notes || ''),
+          paymentMethod,
+          paymentStatus: paymentMethod === 'KASBON' ? 'KASBON' : 'LUNAS',
+          status: 'SELESAI',
+          items: builtItems,
+          subtotal,
+          deliveryFee: 0,
+          discountAmount,
+          total,
+          cashPaid,
+          changeDue,
+          handledBy: 'Kasir (Offline)',
+          courierName: '',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      },
+    };
+  }
+
+  // Other safe operational / profile / complaint mutations queued for sync when back online
+  enqueueOfflineMutation({
+    url,
+    method,
+    bodyText: rawBody,
+    label,
+    authScope,
+  });
+  return {
+    ok: true,
+    status: 202,
+    storageMode: 'browser',
+    queuedOffline: true,
+    data: {
+      queuedOffline: true,
+      ok: true,
+      updated: true,
+    },
+  };
+}
+
+async function handleOfflineServerUnavailable<T>(
+  url: string,
+  options: RequestInit
+): Promise<ApiResult<T>> {
+  const method = (options.method || 'GET').toUpperCase();
+  const parsedUrl = new URL(url, window.location.origin);
+  const path = parsedUrl.pathname;
+  const authScope = resolveOfflineAuthScope(path, options.headers);
+  const cacheKey = `${authScope}:${path}${parsedUrl.search}`;
+
+  if (method === 'GET') {
+    const cached = readOfflineReadSnapshot<T>(cacheKey);
+    if (cached) {
+      return {
+        ok: true,
+        status: 200,
+        storageMode: 'browser',
+        offlineCached: true,
+        data: cached,
+      };
+    }
+    if (path === '/api/public/store' || path === '/api/auth/status') {
+      const localRes = await handleStaticFallback(url, options);
+      return {...localRes, offlineCached: true};
+    }
+    return {
+      ok: false,
+      status: 503,
+      storageMode: 'server',
+      data: {
+        error: 'Perangkat sedang offline dan data ini belum tersimpan di perangkat.',
+      } as T,
+    };
+  }
+
+  if (isAuthRequiredOnlineOnly(path)) {
+    return {
+      ok: false,
+      status: 503,
+      storageMode: 'server',
+      data: {
+        error: 'Perangkat sedang offline. Sambungkan internet terlebih dahulu untuk masuk atau memproses akun.',
+      } as T,
+    };
+  }
+
+  const queuedRes = buildOfflinePreviewResult(url, options, authScope);
+  if (queuedRes) return queuedRes as ApiResult<T>;
+
+  return {
+    ok: false,
+    status: 503,
+    storageMode: 'server',
+    data: {error: 'Perangkat sedang offline. Coba lagi saat koneksi aktif.'} as T,
+  };
+}
+
 export async function apiFetch<T = Record<string, any>>(
   url: string,
   options: RequestInit = {}
@@ -5101,16 +5553,34 @@ export async function apiFetch<T = Record<string, any>>(
     return handleStaticFallback(url, options);
   }
 
+  const method = (options.method || 'GET').toUpperCase();
+  const parsedUrl = new URL(url, window.location.origin);
+  const path = parsedUrl.pathname;
+  const authScope = resolveOfflineAuthScope(path, options.headers);
+  const cacheKey = `${authScope}:${path}${parsedUrl.search}`;
+
+  if (!getBrowserIsOnline()) {
+    return handleOfflineServerUnavailable<T>(url, options);
+  }
+
   try {
     const res = await fetch(url, options);
     const contentType = res.headers.get('content-type') || '';
 
     if (!contentType.includes('application/json')) {
-      detectedStaticMode = true;
-      return handleStaticFallback(url, options);
+      // Only treat as true static deployment if server returned an HTML/SPA page cleanly (200 OK),
+      // NOT transient 502/503/504 gateway errors!
+      if (res.ok && contentType.includes('text/html')) {
+        detectedStaticMode = true;
+        return handleStaticFallback(url, options);
+      }
+      return handleOfflineServerUnavailable<T>(url, options);
     }
 
     const data = (await res.json()) as T;
+    if (res.ok && method === 'GET') {
+      cacheOfflineReadSnapshot(cacheKey, data);
+    }
     return {
       ok: res.ok,
       status: res.status,
@@ -5118,7 +5588,6 @@ export async function apiFetch<T = Record<string, any>>(
       storageMode: 'server',
     };
   } catch {
-    detectedStaticMode = true;
-    return handleStaticFallback(url, options);
+    return handleOfflineServerUnavailable<T>(url, options);
   }
 }

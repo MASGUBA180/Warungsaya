@@ -1,7 +1,9 @@
 import {AlertTriangle, Check, MessageCircle, X} from 'lucide-react';
 import {MotionConfig} from 'motion/react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {AppStatusModal} from './components/AppStatusModal';
 import {CartDrawer, CartItem} from './components/CartDrawer';
+import {ConnectivityBanner} from './components/ConnectivityBanner';
 import {CustomerAccountModal} from './components/CustomerAccountModal';
 import {Footer} from './components/Footer';
 import {Header} from './components/Header';
@@ -13,6 +15,8 @@ import {OrderTrackModal} from './components/OrderTrackModal';
 import {ProductCatalog} from './components/ProductCatalog';
 import {ProductModal} from './components/ProductModal';
 import {PromotionalBanner} from './components/PromotionalBanner';
+import {PWAInstallButton} from './components/PWAInstallButton';
+import {SplashIntro} from './components/SplashIntro';
 import {
   type BrowserNotificationPermissionState,
   buildOrderNotificationContent,
@@ -21,11 +25,13 @@ import {
   hasNotifiedOrderStatus,
   isNotifiableOrderStatus,
   markNotifiedOrderStatus,
+  replaceWatchedOrderCode,
   requestBrowserNotificationPermission,
   sendTestOrderNotification,
   showOrderStatusPushNotification,
   upsertWatchedOrder,
 } from './lib/browserNotifications';
+import {registerOfflineTokenProviders, syncOfflineQueueNow} from './lib/offlineSync';
 import {normalizeWhatsappNumber} from './lib/qrisHelpers';
 import {calculatePriceFromGrams, DEFAULT_SCALE_SETTINGS} from './lib/scaleCalculator';
 import {
@@ -105,6 +111,19 @@ function AppContent() {
   const [staffToken, setStaffToken] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<AuthUser | null>(null);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
+
+  const customerTokenRef = useRef(customerToken);
+  customerTokenRef.current = customerToken;
+  const staffTokenRef = useRef(staffToken);
+  staffTokenRef.current = staffToken;
+
+  useEffect(() => {
+    registerOfflineTokenProviders({
+      getStaffToken: () => staffTokenRef.current,
+      getCustomerToken: () => customerTokenRef.current,
+    });
+  }, []);
 
   const [toast, setToast] = useState<{
     text: string;
@@ -281,7 +300,7 @@ function AppContent() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -451,6 +470,115 @@ function AppContent() {
     () => sendTestOrderNotification(settings.name),
     [settings.name]
   );
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setToast({
+        text: 'Mode Offline aktif — Katalog & keranjang tetap berjalan di perangkat.',
+        actionLabel: 'Info',
+        onAction: () => setIsStatusModalOpen(true),
+      });
+      if (getBrowserNotificationPermission() === 'granted') {
+        try {
+          new window.Notification(`${settings.name} · Mode Offline`, {
+            body: 'Koneksi terputus. Transaksi sementara disimpan di perangkat dan otomatis dikirim saat online.',
+            tag: 'tdj-connectivity-status',
+          });
+        } catch {
+          // ignore notification errors
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      setToast({
+        text: 'Koneksi kembali Online — Menyinkronkan data toko ke server...',
+        actionLabel: 'Status',
+        onAction: () => setIsStatusModalOpen(true),
+      });
+      if (getBrowserNotificationPermission() === 'granted') {
+        try {
+          new window.Notification(`${settings.name} · Kembali Online`, {
+            body: 'Koneksi internet pulih. Antrean offline sedang diunggah ke server.',
+            tag: 'tdj-connectivity-status',
+          });
+        } catch {
+          // ignore notification errors
+        }
+      }
+      void syncOfflineQueueNow().then(() => {
+        fetchStoreCatalog();
+        pollActiveOrderUpdates();
+      });
+    };
+
+    const handleSyncComplete = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          syncedCount: number;
+          remainingCount: number;
+          syncedOrders?: {tempOrderNumber?: string; realOrderNumber: string; phoneLast4?: string}[];
+          errorMessages?: string[];
+        }>
+      ).detail;
+      if (!detail) return;
+      if (Array.isArray(detail.syncedOrders) && detail.syncedOrders.length > 0) {
+        for (const ord of detail.syncedOrders) {
+          if (ord.tempOrderNumber) {
+            replaceWatchedOrderCode(ord.tempOrderNumber, {
+              orderNumber: ord.realOrderNumber,
+              phoneLast4: ord.phoneLast4 || '',
+              lastStatus: 'MENUNGGU',
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        }
+      }
+      if (detail.syncedCount > 0) {
+        const firstRealOrder = detail.syncedOrders?.[0]?.realOrderNumber;
+        setToast({
+          text: `${detail.syncedCount} data offline berhasil dikirim ke server.`,
+          actionLabel: firstRealOrder ? 'Lacak' : undefined,
+          onAction: firstRealOrder
+            ? () => {
+                setTrackerInitialCode(firstRealOrder);
+                setIsTrackerOpen(true);
+              }
+            : undefined,
+        });
+        if (getBrowserNotificationPermission() === 'granted') {
+          try {
+            new window.Notification(`${settings.name} · Data Tersinkronisasi`, {
+              body: `${detail.syncedCount} transaksi/pesanan offline berhasil diunggah ke server.`,
+              tag: 'tdj-connectivity-sync',
+            });
+          } catch {
+            // ignore notification errors
+          }
+        }
+        fetchStoreCatalog();
+        pollActiveOrderUpdates();
+      } else if (detail.errorMessages && detail.errorMessages.length > 0) {
+        setToast({
+          text: detail.errorMessages[0],
+          actionLabel: 'Detail',
+          onAction: () => setIsStatusModalOpen(true),
+        });
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('tdj-offline-sync-complete', handleSyncComplete);
+    if (navigator.onLine !== false) {
+      void syncOfflineQueueNow();
+    }
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('tdj-offline-sync-complete', handleSyncComplete);
+    };
+  }, [settings.name, fetchStoreCatalog, pollActiveOrderUpdates]);
 
   useEffect(() => {
     const onQuota = () => setMapsQuotaBanner(true);
@@ -694,9 +822,15 @@ function AppContent() {
     []
   );
 
+  const handleModalLogout = useCallback(
+    () => handleCustomerLogout(false),
+    [handleCustomerLogout]
+  );
+
   if (viewMode === 'portal') {
     return (
       <>
+        <SplashIntro storeName={settings.name} logoImage={settings.logoImage} />
         {quotaBanner}
         <StaffPortal
           staffToken={staffToken}
@@ -714,8 +848,11 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 transition-colors pb-16 lg:pb-0">
+      <SplashIntro storeName={settings.name} logoImage={settings.logoImage} />
       <div className={`flex-1 flex flex-col ${isTrackerOpen ? 'print:hidden' : ''}`}>
         {quotaBanner}
+        <PWAInstallButton variant="top-strip" storeName={settings.name} />
+        <ConnectivityBanner onOpenDetails={() => setIsStatusModalOpen(true)} />
         <Header
           storeName={settings.name}
           logoImage={settings.logoImage}
@@ -734,6 +871,7 @@ function AppContent() {
             customer && customerToken ? () => handleCustomerLogout(true) : undefined
           }
           onOpenPortal={() => setViewMode('portal')}
+          onOpenAppStatus={() => setIsStatusModalOpen(true)}
         />
 
         <main className="flex-1">
@@ -750,12 +888,15 @@ function AppContent() {
               />
               <HeroSection
                 settings={settings}
+                products={products}
                 onSelectSection={navigateSection}
                 onOpenCategoryCatalog={(category, initialQuery) => {
                   setSelectedCategory(category);
                   setSearchQuery(initialQuery || '');
                   navigateSection('katalog');
                 }}
+                onSelectProduct={(product) => setSelectedProduct(product)}
+                onQuickAdd={(product, variant) => handleAddToCart(product, variant, 1)}
               />
             </>
           )}
@@ -791,7 +932,7 @@ function AppContent() {
           )}
         </main>
 
-        <Footer settings={settings} />
+        <Footer settings={settings} onOpenAppStatus={() => setIsStatusModalOpen(true)} />
       </div>
 
       <ProductModal
@@ -863,12 +1004,19 @@ function AppContent() {
           setCustomerToken(token);
           setCustomer(profile);
         }}
-        onLogout={() => handleCustomerLogout(false)}
+        onLogout={handleModalLogout}
         onOpenOrderTracker={(code) => {
           setTrackerInitialCode(code);
           setIsTrackerOpen(true);
         }}
         onReorderItems={handleReorderItems}
+      />
+
+      <AppStatusModal
+        isOpen={isStatusModalOpen}
+        onClose={() => setIsStatusModalOpen(false)}
+        storeName={settings.name}
+        onRefreshData={fetchStoreCatalog}
       />
 
       {toast && (

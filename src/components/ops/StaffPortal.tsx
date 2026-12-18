@@ -6,8 +6,10 @@ import {
   Boxes,
   Calculator,
   Check,
+  CloudOff,
   Eye,
   EyeOff,
+  HardDrive,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -26,8 +28,12 @@ import {
   X,
 } from 'lucide-react';
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
+import {AppStatusModal} from '../AppStatusModal';
+import {ConnectivityBanner} from '../ConnectivityBanner';
+import {PWAInstallButton} from '../PWAInstallButton';
 import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
+import {useOfflineConnectivity} from '../../lib/offlineSync';
 import {
   formatRupiah,
   ROLE_HIERARCHY_LEVEL,
@@ -175,6 +181,8 @@ export function StaffPortal({
 }: StaffPortalProps) {
   const {theme, toggleTheme} = useTheme();
   const isDark = theme === 'dark';
+  const {isOnline} = useOfflineConnectivity();
+  const [showAppStatusModal, setShowAppStatusModal] = useState(false);
 
   // Staff session kept strictly in JS memory via lifted App state
   const authToken = staffToken;
@@ -360,12 +368,20 @@ export function StaffPortal({
         loadOperationalData(authToken, true);
       }
     };
+    const onOfflineSynced = (e: Event) => {
+      const detail = (e as CustomEvent<{syncedCount?: number}>).detail;
+      if ((detail?.syncedCount ?? 0) > 0) {
+        loadOperationalData(authToken, true);
+      }
+    };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('tdj-offline-sync-complete', onOfflineSynced);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener('tdj-offline-sync-complete', onOfflineSynced);
     };
   }, [authToken, user, loadOperationalData]);
 
@@ -521,9 +537,11 @@ export function StaffPortal({
     const canClaimOwner = authStatus ? !authStatus.ownerClaimed : false;
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#0F3F22] via-[#14532D] to-[#1D6B3C] dark:from-[#04170C] dark:via-[#082616] dark:to-[#0C3520] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between p-4 sm:p-6 transition-colors">
+      <div className="min-h-screen bg-gradient-to-br from-[#0F3F22] via-[#14532D] to-[#1D6B3C] dark:from-[#04170C] dark:via-[#082616] dark:to-[#0C3520] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between transition-colors">
+        <ConnectivityBanner onOpenDetails={() => setShowAppStatusModal(true)} />
+        <div className="flex-1 flex flex-col justify-center p-4 sm:p-6">
         <div className="max-w-md w-full mx-auto my-auto space-y-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={onBackToStorefront}
@@ -533,25 +551,38 @@ export function StaffPortal({
               <span>Kembali ke Etalase Toko</span>
             </button>
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-200/30 text-xs font-semibold text-emerald-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              {isDark ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                  <span>Terang</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
-                  <span>Gelap</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAppStatusModal(true)}
+                aria-label="Status Offline & Penyimpanan"
+                title="Status Offline & Penyimpanan"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-200/30 text-xs font-semibold text-emerald-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
+                <span className="hidden sm:inline">Offline</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+                title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-200/30 text-xs font-semibold text-emerald-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                {isDark ? (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                    <span>Terang</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
+                    <span>Gelap</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="bg-white dark:bg-zinc-900 border border-emerald-200/70 dark:border-emerald-800/70 rounded-2xl shadow-2xl overflow-hidden">
@@ -573,6 +604,17 @@ export function StaffPortal({
             </div>
 
             <div className="p-6 sm:p-8 space-y-6">
+              {!isOnline && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-3"
+                >
+                  <CloudOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                  <span>
+                    Perangkat sedang offline — Masuk ke Portal Staf memerlukan koneksi internet. Jika Anda sudah masuk sebelumnya pada sesi ini, transaksi kasir tetap dapat disimpan ke antrean perangkat.
+                  </span>
+                </div>
+              )}
 
             {!authStatus ? (
               <div className="space-y-3 animate-pulse py-4">
@@ -765,6 +807,12 @@ export function StaffPortal({
             </div>
           </div>
         </div>
+        </div>
+        <AppStatusModal
+          isOpen={showAppStatusModal}
+          onClose={() => setShowAppStatusModal(false)}
+          storeName={settings?.name || 'Toko Dimas Jaya'}
+        />
       </div>
     );
   }
@@ -1108,6 +1156,7 @@ export function StaffPortal({
 
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
+        <ConnectivityBanner onOpenDetails={() => setShowAppStatusModal(true)} />
         <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-emerald-200/80 dark:border-emerald-900/60 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -1156,6 +1205,18 @@ export function StaffPortal({
             >
               <UserCircle2 className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               <span>Profil Saya</span>
+            </button>
+
+            <PWAInstallButton variant="compact" storeName={settings?.name || 'Toko Dimas Jaya'} />
+
+            <button
+              type="button"
+              onClick={() => setShowAppStatusModal(true)}
+              aria-label="Status Offline & Penyimpanan"
+              title="Status Offline & Penyimpanan"
+              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+            >
+              <HardDrive className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
             </button>
 
             <button
@@ -1847,6 +1908,12 @@ export function StaffPortal({
           </div>
         </div>
       )}
+      <AppStatusModal
+        isOpen={showAppStatusModal}
+        onClose={() => setShowAppStatusModal(false)}
+        storeName={settings?.name || 'Toko Dimas Jaya'}
+        onRefreshData={() => loadOperationalData(authToken, true)}
+      />
     </div>
   );
 }
