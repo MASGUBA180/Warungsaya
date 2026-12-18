@@ -196,17 +196,25 @@ export function StaffPortal({
     ownerClaimed: boolean;
     envPasscodeActive: boolean;
   } | null>(null);
+  const [authStorageMode, setAuthStorageMode] = useState<'server' | 'browser' | null>(null);
   const [authTab, setAuthTab] = useState<'claim' | 'login'>('claim');
 
-  // Claim / Login forms
-  const [claimName, setClaimName] = useState('Dimas (Pemilik)');
-  const [claimUsername, setClaimUsername] = useState('dimas');
+  // Claim / Login / Local-reset forms
+  const [claimName, setClaimName] = useState('');
+  const [claimUsername, setClaimUsername] = useState('');
   const [claimPasscode, setClaimPasscode] = useState('');
   const [showClaimPass, setShowClaimPass] = useState(false);
 
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPasscode, setLoginPasscode] = useState('');
   const [showLoginPass, setShowLoginPass] = useState(false);
+
+  const [showLocalReset, setShowLocalReset] = useState(false);
+  const [resetName, setResetName] = useState('Dimas (Pemilik)');
+  const [resetUsername, setResetUsername] = useState('dimas');
+  const [resetPasscode, setResetPasscode] = useState('');
+  const [showResetPass, setShowResetPass] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
 
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -264,6 +272,7 @@ export function StaffPortal({
   useEffect(() => {
     apiFetch<{ownerClaimed: boolean; envPasscodeActive: boolean}>('/api/auth/status')
       .then((res) => {
+        setAuthStorageMode(res.storageMode);
         if (!res.ok) {
           setAuthStatus({ownerClaimed: false, envPasscodeActive: false});
           setAuthTab('claim');
@@ -479,6 +488,45 @@ export function StaffPortal({
     }
   };
 
+  const handleLocalResetOwner = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      const cleanId = resetUsername
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, '');
+      const res = await apiFetch<{token?: string; user?: AuthUser; error?: string}>(
+        '/api/auth/local-reset-owner',
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            displayName: resetName.trim(),
+            username: cleanId,
+            passcode: resetPasscode,
+            confirmText: resetConfirmText.trim(),
+          }),
+        }
+      );
+      if (!res.ok || !res.data.token || !res.data.user) {
+        setAuthError(res.data.error || 'Gagal mengatur ulang akun Pemilik di perangkat ini.');
+        return;
+      }
+      setShowLocalReset(false);
+      setResetPasscode('');
+      setResetConfirmText('');
+      onStaffAuthChange(res.data.token, res.data.user);
+      setActiveTab(pickDefaultTabForRole(res.data.user.role));
+      await loadOperationalData(res.data.token);
+    } catch {
+      setAuthError('Gagal memulihkan akses Pemilik di perangkat ini.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleLogout = () => {
     clearOfflineReadCachesByScope('staff:');
     try {
@@ -487,8 +535,11 @@ export function StaffPortal({
       // ignore storage errors
     }
     setShowAppStatusModal(false);
+    setShowLocalReset(false);
     setLoginPasscode('');
     setClaimPasscode('');
+    setResetPasscode('');
+    setResetConfirmText('');
     setAuthError('');
     setShowProfileModal(false);
     setMobileSidebarOpen(false);
@@ -728,6 +779,110 @@ export function StaffPortal({
                       {authLoading ? 'Menyimpan...' : 'Buat Akun Pemilik & Masuk'}
                     </button>
                   </form>
+                ) : showLocalReset && authStorageMode === 'browser' ? (
+                  <form onSubmit={handleLocalResetOwner} className="space-y-4">
+                    <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 p-3 text-xs text-amber-950 dark:text-amber-200 leading-relaxed">
+                      <strong>Atur Ulang Akses Pemilik (Perangkat Ini):</strong> Katalog barang, riwayat transaksi, kasbon, dan buku kas Anda tetap aman dan tidak akan terhapus.
+                    </div>
+
+                    <div>
+                      <label htmlFor="reset-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        Nama Pemilik
+                      </label>
+                      <input
+                        id="reset-name"
+                        type="text"
+                        required
+                        minLength={2}
+                        value={resetName}
+                        onChange={(e) => setResetName(e.target.value)}
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="reset-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        ID / Username Pemilik Baru
+                      </label>
+                      <input
+                        id="reset-username"
+                        type="text"
+                        required
+                        minLength={3}
+                        value={resetUsername}
+                        onChange={(e) => setResetUsername(e.target.value)}
+                        placeholder="Contoh: dimas"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="reset-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        Kata Sandi Baru (Minimal 6 karakter)
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="reset-pass"
+                          type={showResetPass ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          value={resetPasscode}
+                          onChange={(e) => setResetPasscode(e.target.value)}
+                          placeholder="Ketik kata sandi baru Anda"
+                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowResetPass((v) => !v)}
+                          aria-label={showResetPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                        >
+                          {showResetPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="reset-confirm" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        Ketik <span className="font-mono font-bold">RESET</span> untuk konfirmasi
+                      </label>
+                      <input
+                        id="reset-confirm"
+                        type="text"
+                        required
+                        value={resetConfirmText}
+                        onChange={(e) => setResetConfirmText(e.target.value)}
+                        placeholder="RESET"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                      />
+                    </div>
+
+                    {authError && (
+                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
+                        {authError}
+                      </p>
+                    )}
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowLocalReset(false);
+                          setAuthError('');
+                        }}
+                        className="px-4 py-3 min-h-[44px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={authLoading}
+                        className="flex-1 py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
+                      >
+                        {authLoading ? 'Menyimpan...' : 'Simpan Sandi Baru & Masuk'}
+                      </button>
+                    </div>
+                  </form>
                 ) : (
                   <form onSubmit={handleLogin} className="space-y-4">
                     <div>
@@ -785,13 +940,40 @@ export function StaffPortal({
                     </button>
 
                     {!canClaimOwner && (
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed pt-1">
-                        Lupa ID atau sandi staf? Minta Pemilik atau Direktur mereset lewat menu{' '}
-                        <span className="font-medium text-zinc-700 dark:text-zinc-200">
-                          Etalase, Staf &amp; Pengaturan
-                        </span>
-                        .
-                      </p>
+                      <div className="space-y-2 pt-1">
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                          Lupa ID atau sandi staf? Minta Pemilik atau Direktur mereset lewat menu{' '}
+                          <span className="font-medium text-zinc-700 dark:text-zinc-200">
+                            Etalase, Staf &amp; Pengaturan
+                          </span>
+                          .
+                          {authStatus?.envPasscodeActive && (
+                            <>
+                              {' '}
+                              Pemilik dapat masuk dengan username{' '}
+                              <span className="font-mono text-zinc-700 dark:text-zinc-200">
+                                pemilik
+                              </span>{' '}
+                              memakai sandi darurat server.
+                            </>
+                          )}
+                        </p>
+                        {authStorageMode === 'browser' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthError('');
+                              if (loginUsername.trim()) {
+                                setResetUsername(loginUsername.trim().toLowerCase());
+                              }
+                              setShowLocalReset(true);
+                            }}
+                            className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer"
+                          >
+                            Pemilik lupa sandi di perangkat ini? Atur ulang akses Pemilik →
+                          </button>
+                        )}
+                      </div>
                     )}
                   </form>
                 )}

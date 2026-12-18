@@ -5,6 +5,7 @@ import {
 } from './qrisHelpers';
 import {
   cacheOfflineReadSnapshot,
+  clearOfflineReadCachesByScope,
   enqueueOfflineMutation,
   getBrowserIsOnline,
   getRegisteredOfflineActorId,
@@ -100,6 +101,7 @@ interface LocalCustomerResetOtpRecord {
 
 interface LocalStoreDb {
   catalogVersion?: number;
+  accountResetVersion?: number;
   settings: StoreSettings;
   products: Product[];
   orders: Order[];
@@ -128,6 +130,7 @@ export interface ApiResult<T = Record<string, unknown>> {
 }
 
 const LOCAL_DB_KEY = 'toko_dimas_jaya_db_v1';
+const ACCOUNT_RESET_VERSION = 2;
 const memorySessions = new Map<string, AuthUser>();
 const memoryCustomerSessions = new Map<string, string>();
 let detectedStaticMode = false;
@@ -328,6 +331,7 @@ function seedLocalDatabase(): LocalStoreDb {
 
   return {
     catalogVersion: CATALOG_SEED_VERSION,
+    accountResetVersion: ACCOUNT_RESET_VERSION,
     settings: {
       ...DEFAULT_STORE_SETTINGS,
       promoBanner: DEFAULT_STORE_SETTINGS.promoBanner
@@ -603,6 +607,15 @@ function readLocalDb(): LocalStoreDb {
           parsed.settings.promoBanner = {...DEFAULT_STORE_SETTINGS.promoBanner};
         }
         parsed.catalogVersion = CATALOG_SEED_VERSION;
+        writeLocalDb(parsed);
+      }
+      if (!parsed.accountResetVersion || parsed.accountResetVersion < ACCOUNT_RESET_VERSION) {
+        parsed.staff = [];
+        parsed.customers = [];
+        parsed.customerResetOtps = [];
+        parsed.accountResetVersion = ACCOUNT_RESET_VERSION;
+        clearOfflineReadCachesByScope('staff:');
+        clearOfflineReadCachesByScope('customer:');
         writeLocalDb(parsed);
       }
       return parsed;
@@ -1055,6 +1068,88 @@ async function handleStaticFallback(
       username: member.username,
       displayName: member.displayName,
       role: member.role,
+    };
+    const token = randomId('tok');
+    memorySessions.set(token, authUser);
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'browser',
+      data: {token, user: authUser},
+    };
+  }
+
+  if (path === '/api/auth/local-reset-owner' && method === 'POST') {
+    const confirmText = String(body.confirmText || '').trim().toUpperCase();
+    const displayName = String(body.displayName || '').trim();
+    const username = String(body.username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '');
+    const passcode = String(body.passcode || '');
+    if (confirmText !== 'RESET') {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {error: 'Ketik kata RESET untuk mengonfirmasi pemulihan akses Pemilik di perangkat ini.'},
+      };
+    }
+    if (displayName.length < 2 || username.length < 3 || passcode.length < 6) {
+      return {
+        ok: false,
+        status: 400,
+        storageMode: 'browser',
+        data: {
+          error:
+            'Nama minimal 2 karakter, ID/username minimal 3 karakter, dan kata sandi baru minimal 6 karakter.',
+        },
+      };
+    }
+    const newHash = await hashLocalPasscode(passcode);
+    const existingOwner = db.staff.find((s) => s.role === 'PEMILIK' && s.active);
+    let ownerRecord: LocalStaffRecord;
+    if (existingOwner) {
+      const conflict = db.staff.find(
+        (s) => s.id !== existingOwner.id && s.username.toLowerCase() === username
+      );
+      if (conflict) {
+        return {
+          ok: false,
+          status: 409,
+          storageMode: 'browser',
+          data: {error: `Username "${username}" sudah dipakai akun staf lain.`},
+        };
+      }
+      existingOwner.username = username;
+      existingOwner.displayName = displayName;
+      existingOwner.passcodeHash = newHash;
+      ownerRecord = existingOwner;
+    } else {
+      ownerRecord = {
+        id: randomId('stf'),
+        username,
+        displayName,
+        role: 'PEMILIK',
+        passcodeHash: newHash,
+        active: true,
+        createdAt: new Date().toISOString(),
+      };
+      db.staff.push(ownerRecord);
+    }
+    recordLocalAuditLog(
+      db,
+      {id: ownerRecord.id, displayName: ownerRecord.displayName, role: ownerRecord.role},
+      'RESET_PEMILIK_LOKAL',
+      ownerRecord.username,
+      'Pemulihan akses Pemilik pada penyimpanan perangkat lokal'
+    );
+    writeLocalDb(db);
+    const authUser: AuthUser = {
+      id: ownerRecord.id,
+      username: ownerRecord.username,
+      displayName: ownerRecord.displayName,
+      role: ownerRecord.role,
     };
     const token = randomId('tok');
     memorySessions.set(token, authUser);
@@ -5173,12 +5268,30 @@ async function handleStaticFallback(
       };
     }
     const now = new Date().toISOString();
+    const currentLocalOwner = db.staff.find((s) => s.role === 'PEMILIK' && s.active);
+    const restoredStaff = rawData.staff.some((s) => s.role === 'PEMILIK' && s.active)
+      ? rawData.staff.map((s) => {
+          const isBrowserHash =
+            typeof s.passcodeHash === 'string' &&
+            (s.passcodeHash.startsWith('pbkdf2:') || s.passcodeHash.startsWith('sha256iter:'));
+          if (
+            !isBrowserHash &&
+            currentLocalOwner &&
+            s.role === 'PEMILIK' &&
+            s.username.toLowerCase() === currentLocalOwner.username.toLowerCase()
+          ) {
+            return {...s, passcodeHash: currentLocalOwner.passcodeHash};
+          }
+          return s;
+        })
+      : db.staff;
     const restoredDb: LocalStoreDb = {
       ...db,
       ...rawData,
+      accountResetVersion: ACCOUNT_RESET_VERSION,
       settings: {...db.settings, ...rawData.settings, lastBackupAt: now},
       approvalRequests: Array.isArray(rawData.approvalRequests) ? rawData.approvalRequests : [],
-      staff: rawData.staff.some((s) => s.role === 'PEMILIK' && s.active) ? rawData.staff : db.staff,
+      staff: restoredStaff,
     };
     recordLocalAuditLog(restoredDb, user, 'RESTORE_DATABASE', 'Database Penuh', 'Pemilik memulihkan cadangan penuh database');
     writeLocalDb(restoredDb);
@@ -5615,9 +5728,9 @@ export async function apiFetch<T = Record<string, any>>(
     const contentType = res.headers.get('content-type') || '';
 
     if (!contentType.includes('application/json')) {
-      // Only treat as true static deployment if server returned an HTML/SPA page cleanly (200 OK),
+      // Treat as true static deployment if host returns SPA HTML or 405 Method Not Allowed on API routes,
       // NOT transient 502/503/504 gateway errors!
-      if (res.ok && contentType.includes('text/html')) {
+      if ((res.ok && contentType.includes('text/html')) || res.status === 405) {
         detectedStaticMode = true;
         return handleStaticFallback(url, options);
       }
