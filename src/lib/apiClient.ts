@@ -617,6 +617,10 @@ function readLocalDb(): LocalStoreDb {
         clearOfflineReadCachesByScope('staff:');
         clearOfflineReadCachesByScope('customer:');
         writeLocalDb(parsed);
+      } else if (Array.isArray(parsed.staff) && parsed.staff.length > 0) {
+        parsed.staff = [];
+        clearOfflineReadCachesByScope('staff:');
+        writeLocalDb(parsed);
       }
       return parsed;
     }
@@ -918,22 +922,8 @@ function getLocalCustomerKasbonStanding(db: LocalStoreDb, customerName: string, 
   return {existingRemaining, effectiveLimit};
 }
 
-function getLocalAuthUser(headers?: HeadersInit): AuthUser | null {
-  const h = new Headers(headers);
-  const auth = h.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const token = auth.slice(7).trim();
-  const user = memorySessions.get(token);
-  if (!user) return null;
-  const db = readLocalDb();
-  const staffRecord = db.staff.find((s) => s.id === user.id);
-  if (!staffRecord || !staffRecord.active) return null;
-  return {
-    id: staffRecord.id,
-    username: staffRecord.username,
-    displayName: staffRecord.displayName,
-    role: staffRecord.role,
-  };
+function getLocalAuthUser(_headers?: HeadersInit): AuthUser | null {
+  return null;
 }
 
 function getLocalCustomer(headers: HeadersInit | undefined, db: LocalStoreDb): LocalCustomerRecord | null {
@@ -974,190 +964,34 @@ async function handleStaticFallback(
 
   const db = readLocalDb();
 
-  // --- STAFF AUTH ---
+  // --- STAFF AUTH (LOCKED IN STATIC BROWSER MODE) ---
   if (path === '/api/auth/status' && method === 'GET') {
-    const ownerClaimed = db.staff.some((s) => s.role === 'PEMILIK' && s.active);
     return {
       ok: true,
       status: 200,
       storageMode: 'browser',
       data: {
-        ownerClaimed,
+        ownerClaimed: true,
         envPasscodeActive: false,
-        staffCount: db.staff.filter((s) => s.active).length,
+        requiresSetupCode: false,
+        staffDisabledInStatic: true,
+        staffCount: 0,
       },
     };
   }
 
-  if (path === '/api/auth/bootstrap-owner' && method === 'POST') {
-    if (db.staff.some((s) => s.role === 'PEMILIK')) {
-      return {
-        ok: false,
-        status: 409,
-        storageMode: 'browser',
-        data: {error: 'Akun Pemilik sudah terdaftar. Silakan masuk dengan ID dan kata sandi Anda.'},
-      };
-    }
-    const displayName = String(body.displayName || '').trim();
-    const username = String(body.username || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]/g, '');
-    const passcode = String(body.passcode || '');
-    if (displayName.length < 2 || username.length < 3 || passcode.length < 6) {
-      return {
-        ok: false,
-        status: 400,
-        storageMode: 'browser',
-        data: {
-          error:
-            'Nama minimal 2 karakter, ID/username minimal 3 karakter, dan kata sandi minimal 6 karakter.',
-        },
-      };
-    }
-    const ownerRecord: LocalStaffRecord = {
-      id: randomId('stf'),
-      username,
-      displayName,
-      role: 'PEMILIK',
-      passcodeHash: await hashLocalPasscode(passcode),
-      active: true,
-      createdAt: new Date().toISOString(),
-    };
-    db.staff.push(ownerRecord);
-    recordLocalAuditLog(
-      db,
-      {id: ownerRecord.id, displayName: ownerRecord.displayName, role: ownerRecord.role},
-      'CLAIM_PEMILIK',
-      ownerRecord.username,
-      'Aktivasi awal akun Pemilik Toko Dimas Jaya'
-    );
-    writeLocalDb(db);
-    const authUser: AuthUser = {
-      id: ownerRecord.id,
-      username: ownerRecord.username,
-      displayName: ownerRecord.displayName,
-      role: ownerRecord.role,
-    };
-    const token = randomId('tok');
-    memorySessions.set(token, authUser);
+  if (
+    (path === '/api/auth/bootstrap-owner' || path === '/api/auth/login') &&
+    method === 'POST'
+  ) {
     return {
-      ok: true,
-      status: 201,
+      ok: false,
+      status: 403,
       storageMode: 'browser',
-      data: {token, user: authUser},
-    };
-  }
-
-  if (path === '/api/auth/login' && method === 'POST') {
-    const username = String(body.username || '').trim().toLowerCase();
-    const passcode = String(body.passcode || '');
-    const member = db.staff.find(
-      (s) => s.username.toLowerCase() === username && s.active
-    );
-    if (!member || !(await verifyLocalPasscode(passcode, member.passcodeHash))) {
-      return {
-        ok: false,
-        status: 401,
-        storageMode: 'browser',
-        data: {error: 'ID/username atau kata sandi salah.'},
-      };
-    }
-    const authUser: AuthUser = {
-      id: member.id,
-      username: member.username,
-      displayName: member.displayName,
-      role: member.role,
-    };
-    const token = randomId('tok');
-    memorySessions.set(token, authUser);
-    return {
-      ok: true,
-      status: 200,
-      storageMode: 'browser',
-      data: {token, user: authUser},
-    };
-  }
-
-  if (path === '/api/auth/local-reset-owner' && method === 'POST') {
-    const confirmText = String(body.confirmText || '').trim().toUpperCase();
-    const displayName = String(body.displayName || '').trim();
-    const username = String(body.username || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]/g, '');
-    const passcode = String(body.passcode || '');
-    if (confirmText !== 'RESET') {
-      return {
-        ok: false,
-        status: 400,
-        storageMode: 'browser',
-        data: {error: 'Ketik kata RESET untuk mengonfirmasi pemulihan akses Pemilik di perangkat ini.'},
-      };
-    }
-    if (displayName.length < 2 || username.length < 3 || passcode.length < 6) {
-      return {
-        ok: false,
-        status: 400,
-        storageMode: 'browser',
-        data: {
-          error:
-            'Nama minimal 2 karakter, ID/username minimal 3 karakter, dan kata sandi baru minimal 6 karakter.',
-        },
-      };
-    }
-    const newHash = await hashLocalPasscode(passcode);
-    const existingOwner = db.staff.find((s) => s.role === 'PEMILIK' && s.active);
-    let ownerRecord: LocalStaffRecord;
-    if (existingOwner) {
-      const conflict = db.staff.find(
-        (s) => s.id !== existingOwner.id && s.username.toLowerCase() === username
-      );
-      if (conflict) {
-        return {
-          ok: false,
-          status: 409,
-          storageMode: 'browser',
-          data: {error: `Username "${username}" sudah dipakai akun staf lain.`},
-        };
-      }
-      existingOwner.username = username;
-      existingOwner.displayName = displayName;
-      existingOwner.passcodeHash = newHash;
-      ownerRecord = existingOwner;
-    } else {
-      ownerRecord = {
-        id: randomId('stf'),
-        username,
-        displayName,
-        role: 'PEMILIK',
-        passcodeHash: newHash,
-        active: true,
-        createdAt: new Date().toISOString(),
-      };
-      db.staff.push(ownerRecord);
-    }
-    recordLocalAuditLog(
-      db,
-      {id: ownerRecord.id, displayName: ownerRecord.displayName, role: ownerRecord.role},
-      'RESET_PEMILIK_LOKAL',
-      ownerRecord.username,
-      'Pemulihan akses Pemilik pada penyimpanan perangkat lokal'
-    );
-    writeLocalDb(db);
-    const authUser: AuthUser = {
-      id: ownerRecord.id,
-      username: ownerRecord.username,
-      displayName: ownerRecord.displayName,
-      role: ownerRecord.role,
-    };
-    const token = randomId('tok');
-    memorySessions.set(token, authUser);
-    return {
-      ok: true,
-      status: 200,
-      storageMode: 'browser',
-      data: {token, user: authUser},
+      data: {
+        error:
+          'Portal Pemilik & Staf dinonaktifkan pada mode statis. Hubungkan ke server backend resmi untuk akses operasional.',
+      },
     };
   }
 

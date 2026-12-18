@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import express, {type NextFunction, type Request, type Response} from 'express';
@@ -1031,6 +1032,22 @@ async function startServer() {
     return raw;
   }
 
+  let oneTimeSetupCode: string | null = null;
+  {
+    const initialDb = loadDatabase();
+    const hasOwner = initialDb.staff.some((s) => s.role === 'PEMILIK' && s.active);
+    if (!hasOwner && !getConfiguredEnvOwnerPasscode()) {
+      const envSetupCode = (process.env.OWNER_SETUP_CODE || '').trim().toUpperCase();
+      oneTimeSetupCode =
+        envSetupCode.length >= 6
+          ? envSetupCode
+          : crypto.randomBytes(6).toString('hex').toUpperCase();
+      console.log(
+        `[Toko Dimas Jaya] Kode Aktivasi Pemilik Awal (sekali pakai): ${oneTimeSetupCode}`
+      );
+    }
+  }
+
   // --- STAFF AUTH ROUTES ---
   app.get('/api/auth/status', (_req, res) => {
     const db = loadDatabase();
@@ -1039,6 +1056,7 @@ async function startServer() {
     res.json({
       ownerClaimed,
       envPasscodeActive,
+      requiresSetupCode: !ownerClaimed && !envPasscodeActive && Boolean(oneTimeSetupCode),
       staffCount: db.staff.filter((s) => s.active).length,
     });
   });
@@ -1049,6 +1067,30 @@ async function startServer() {
     if (existingOwner) {
       res.status(409).json({
         error: 'Akun Pemilik sudah terdaftar. Silakan masuk dengan ID dan kata sandi Anda.',
+      });
+      return;
+    }
+
+    if (getConfiguredEnvOwnerPasscode()) {
+      res.status(403).json({
+        error:
+          'Pembuatan akun Pemilik publik dinonaktifkan saat OWNER_PASSCODE server aktif. Masuk memakai username "pemilik" dan sandi OWNER_PASSCODE Anda.',
+      });
+      return;
+    }
+
+    const submittedSetupCode = String(req.body?.setupCode || '').trim().toUpperCase();
+    if (
+      !oneTimeSetupCode ||
+      !submittedSetupCode ||
+      !crypto.timingSafeEqual(
+        crypto.createHash('sha256').update(submittedSetupCode, 'utf8').digest(),
+        crypto.createHash('sha256').update(oneTimeSetupCode, 'utf8').digest()
+      )
+    ) {
+      res.status(403).json({
+        error:
+          'Kode aktivasi server salah atau tidak valid. Lihat log server atau atur OWNER_PASSCODE di Secrets.',
       });
       return;
     }
@@ -1087,6 +1129,7 @@ async function startServer() {
       'Aktivasi awal akun Pemilik Toko Dimas Jaya'
     );
     saveDatabase(db);
+    oneTimeSetupCode = null;
 
     const authUser: AuthUser = {
       id: ownerRecord.id,
@@ -6350,11 +6393,17 @@ async function startServer() {
     }
   );
 
+  const httpServer = http.createServer(app);
+
   // --- VITE / STATIC FRONTEND ---
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
-      server: {middlewareMode: true, hmr: false},
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: {server: httpServer},
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -6366,7 +6415,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Toko Dimas Jaya server running on http://0.0.0.0:${PORT}`);
   });
 }

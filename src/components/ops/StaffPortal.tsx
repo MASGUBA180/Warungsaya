@@ -19,6 +19,7 @@ import {
   Navigation,
   PackagePlus,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Store,
   Sun,
@@ -195,26 +196,22 @@ export function StaffPortal({
   const [authStatus, setAuthStatus] = useState<{
     ownerClaimed: boolean;
     envPasscodeActive: boolean;
+    requiresSetupCode?: boolean;
+    staffDisabledInStatic?: boolean;
   } | null>(null);
   const [authStorageMode, setAuthStorageMode] = useState<'server' | 'browser' | null>(null);
-  const [authTab, setAuthTab] = useState<'claim' | 'login'>('claim');
+  const [authTab, setAuthTab] = useState<'claim' | 'login'>('login');
 
-  // Claim / Login / Local-reset forms
+  // Claim / Login forms
   const [claimName, setClaimName] = useState('');
   const [claimUsername, setClaimUsername] = useState('');
   const [claimPasscode, setClaimPasscode] = useState('');
+  const [claimSetupCode, setClaimSetupCode] = useState('');
   const [showClaimPass, setShowClaimPass] = useState(false);
 
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPasscode, setLoginPasscode] = useState('');
   const [showLoginPass, setShowLoginPass] = useState(false);
-
-  const [showLocalReset, setShowLocalReset] = useState(false);
-  const [resetName, setResetName] = useState('Dimas (Pemilik)');
-  const [resetUsername, setResetUsername] = useState('dimas');
-  const [resetPasscode, setResetPasscode] = useState('');
-  const [showResetPass, setShowResetPass] = useState(false);
-  const [resetConfirmText, setResetConfirmText] = useState('');
 
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -270,20 +267,41 @@ export function StaffPortal({
   }, [mobileSidebarOpen, showProfileModal]);
 
   useEffect(() => {
-    apiFetch<{ownerClaimed: boolean; envPasscodeActive: boolean}>('/api/auth/status')
+    apiFetch<{
+      ownerClaimed: boolean;
+      envPasscodeActive: boolean;
+      requiresSetupCode?: boolean;
+      staffDisabledInStatic?: boolean;
+    }>('/api/auth/status')
       .then((res) => {
         setAuthStorageMode(res.storageMode);
         if (!res.ok) {
-          setAuthStatus({ownerClaimed: false, envPasscodeActive: false});
-          setAuthTab('claim');
+          setAuthStatus({
+            ownerClaimed: true,
+            envPasscodeActive: false,
+            requiresSetupCode: false,
+            staffDisabledInStatic: res.storageMode === 'browser',
+          });
+          setAuthTab('login');
           return;
         }
         setAuthStatus(res.data);
-        setAuthTab(res.data.ownerClaimed ? 'login' : 'claim');
+        const canClaim =
+          res.storageMode === 'server' &&
+          !res.data.staffDisabledInStatic &&
+          !res.data.ownerClaimed &&
+          !res.data.envPasscodeActive &&
+          Boolean(res.data.requiresSetupCode);
+        setAuthTab(canClaim ? 'claim' : 'login');
       })
       .catch(() => {
-        setAuthStatus({ownerClaimed: false, envPasscodeActive: false});
-        setAuthTab('claim');
+        setAuthStatus({
+          ownerClaimed: true,
+          envPasscodeActive: false,
+          requiresSetupCode: false,
+          staffDisabledInStatic: true,
+        });
+        setAuthTab('login');
       });
   }, []);
 
@@ -440,6 +458,7 @@ export function StaffPortal({
             displayName: claimName.trim(),
             username: cleanId,
             passcode: claimPasscode,
+            setupCode: claimSetupCode.trim().toUpperCase(),
           }),
         }
       );
@@ -447,6 +466,7 @@ export function StaffPortal({
         setAuthError(res.data.error || 'Gagal membuat akun pemilik.');
         return;
       }
+      setClaimSetupCode('');
       onStaffAuthChange(res.data.token, res.data.user);
       setActiveTab(pickDefaultTabForRole(res.data.user.role));
       await loadOperationalData(res.data.token);
@@ -488,45 +508,6 @@ export function StaffPortal({
     }
   };
 
-  const handleLocalResetOwner = async (e: FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthLoading(true);
-    try {
-      const cleanId = resetUsername
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '');
-      const res = await apiFetch<{token?: string; user?: AuthUser; error?: string}>(
-        '/api/auth/local-reset-owner',
-        {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            displayName: resetName.trim(),
-            username: cleanId,
-            passcode: resetPasscode,
-            confirmText: resetConfirmText.trim(),
-          }),
-        }
-      );
-      if (!res.ok || !res.data.token || !res.data.user) {
-        setAuthError(res.data.error || 'Gagal mengatur ulang akun Pemilik di perangkat ini.');
-        return;
-      }
-      setShowLocalReset(false);
-      setResetPasscode('');
-      setResetConfirmText('');
-      onStaffAuthChange(res.data.token, res.data.user);
-      setActiveTab(pickDefaultTabForRole(res.data.user.role));
-      await loadOperationalData(res.data.token);
-    } catch {
-      setAuthError('Gagal memulihkan akses Pemilik di perangkat ini.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handleLogout = () => {
     clearOfflineReadCachesByScope('staff:');
     try {
@@ -535,17 +516,21 @@ export function StaffPortal({
       // ignore storage errors
     }
     setShowAppStatusModal(false);
-    setShowLocalReset(false);
     setLoginPasscode('');
     setClaimPasscode('');
-    setResetPasscode('');
-    setResetConfirmText('');
+    setClaimSetupCode('');
     setAuthError('');
     setShowProfileModal(false);
     setMobileSidebarOpen(false);
     onStaffAuthChange(null, null);
     setOverview(null);
-    setAuthTab(authStatus?.ownerClaimed ? 'login' : 'claim');
+    const canClaim =
+      authStorageMode === 'server' &&
+      !authStatus?.staffDisabledInStatic &&
+      !authStatus?.ownerClaimed &&
+      !authStatus?.envPasscodeActive &&
+      Boolean(authStatus?.requiresSetupCode);
+    setAuthTab(canClaim ? 'claim' : 'login');
   };
 
   const handleOpenChangePass = () => {
@@ -588,9 +573,17 @@ export function StaffPortal({
     }
   };
 
-  // Unauthenticated view: Wait for authStatus, then show Buat ID & Sandi Pemilik or Login
-  if (!authToken || !user) {
-    const canClaimOwner = authStatus ? !authStatus.ownerClaimed : false;
+  // Unauthenticated view (or static mode lockdown): Wait for authStatus, then enforce server-only login / setup-code claim
+  const isStaticLocked = authStorageMode === 'browser' || Boolean(authStatus?.staffDisabledInStatic);
+  if (!authToken || !user || isStaticLocked) {
+    const canClaimOwner =
+      !isStaticLocked &&
+      Boolean(
+        authStatus &&
+          !authStatus.ownerClaimed &&
+          !authStatus.envPasscodeActive &&
+          authStatus.requiresSetupCode
+      );
 
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#0F3F22] via-[#14532D] to-[#1D6B3C] dark:from-[#04170C] dark:via-[#082616] dark:to-[#0C3520] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between transition-colors">
@@ -608,7 +601,6 @@ export function StaffPortal({
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -643,21 +635,23 @@ export function StaffPortal({
                 Portal Pemilik, Direktur &amp; Divisi Toko
               </h1>
               <p className="text-sm text-zinc-600 dark:text-zinc-300 mt-1.5 leading-relaxed">
-                {canClaimOwner && authTab === 'claim'
-                  ? 'Buat ID dan kata sandi Pemilik Anda sekarang untuk masuk dan mengatur Direktur serta seluruh divisi toko.'
-                  : 'Masuk menggunakan ID/username dan kata sandi akun Pemilik, Direktur, atau staf divisi.'}
+                {isStaticLocked
+                  ? 'Portal admin dan operasional staf dikunci pada halaman publik statis untuk melindungi akses toko.'
+                  : canClaimOwner && authTab === 'claim'
+                    ? 'Masukkan kode aktivasi server untuk mendaftarkan akun Pemilik utama toko.'
+                    : 'Masuk menggunakan ID/username dan kata sandi akun Pemilik, Direktur, atau staf divisi.'}
               </p>
             </div>
 
             <div className="p-6 sm:p-8 space-y-6">
-              {!isOnline && (
+              {!isOnline && !isStaticLocked && (
                 <div
                   role="status"
                   className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-3"
                 >
                   <CloudOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                   <span>
-                    Perangkat sedang offline — Masuk ke Portal Staf memerlukan koneksi internet. Jika Anda sudah masuk sebelumnya pada sesi ini, transaksi kasir tetap dapat disimpan ke antrean perangkat.
+                    Perangkat sedang offline — Masuk ke Portal Staf memerlukan koneksi internet ke server resmi toko.
                   </span>
                 </div>
               )}
@@ -667,6 +661,26 @@ export function StaffPortal({
                 <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
                 <div className="h-10 bg-zinc-100 dark:bg-zinc-800 rounded-lg" />
                 <div className="h-11 bg-zinc-200 dark:bg-zinc-700 rounded-lg" />
+              </div>
+            ) : isStaticLocked ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-amber-950 dark:text-amber-200">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                    <span>Portal Pemilik &amp; Staf Terkunci di Mode Statis</span>
+                  </div>
+                  <p className="text-xs text-amber-900 dark:text-amber-300 leading-relaxed">
+                    Halaman publik tanpa server backend hanya melayani etalase belanja pelanggan. Pendaftaran admin dan login operasional staf dinonaktifkan sepenuhnya di mode statis agar pengunjung umum tidak bisa mengambil alih akses toko.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onBackToStorefront}
+                  className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer"
+                >
+                  Kembali ke Etalase Toko
+                </button>
               </div>
             ) : (
               <>
@@ -684,7 +698,7 @@ export function StaffPortal({
                           : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
-                      Buat ID &amp; Sandi Pemilik
+                      Aktivasi Pemilik
                     </button>
                     <button
                       type="button"
@@ -705,6 +719,24 @@ export function StaffPortal({
 
                 {canClaimOwner && authTab === 'claim' ? (
                   <form onSubmit={handleBootstrapOwner} className="space-y-4">
+                    <div>
+                      <label htmlFor="claim-setup-code" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
+                        Kode Aktivasi Server (Sekali Pakai)
+                      </label>
+                      <input
+                        id="claim-setup-code"
+                        type="text"
+                        required
+                        value={claimSetupCode}
+                        onChange={(e) => setClaimSetupCode(e.target.value)}
+                        placeholder="Masukkan kode dari log server"
+                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
+                      />
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                        Kode aktivasi hanya tampil pada log konsol server resmi toko.
+                      </p>
+                    </div>
+
                     <div>
                       <label htmlFor="claim-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
                         Nama Pemilik
@@ -776,112 +808,8 @@ export function StaffPortal({
                       disabled={authLoading}
                       className="w-full py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
                     >
-                      {authLoading ? 'Menyimpan...' : 'Buat Akun Pemilik & Masuk'}
+                      {authLoading ? 'Memverifikasi...' : 'Aktivasi Akun Pemilik & Masuk'}
                     </button>
-                  </form>
-                ) : showLocalReset && authStorageMode === 'browser' ? (
-                  <form onSubmit={handleLocalResetOwner} className="space-y-4">
-                    <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 p-3 text-xs text-amber-950 dark:text-amber-200 leading-relaxed">
-                      <strong>Atur Ulang Akses Pemilik (Perangkat Ini):</strong> Katalog barang, riwayat transaksi, kasbon, dan buku kas Anda tetap aman dan tidak akan terhapus.
-                    </div>
-
-                    <div>
-                      <label htmlFor="reset-name" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Nama Pemilik
-                      </label>
-                      <input
-                        id="reset-name"
-                        type="text"
-                        required
-                        minLength={2}
-                        value={resetName}
-                        onChange={(e) => setResetName(e.target.value)}
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="reset-username" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        ID / Username Pemilik Baru
-                      </label>
-                      <input
-                        id="reset-username"
-                        type="text"
-                        required
-                        minLength={3}
-                        value={resetUsername}
-                        onChange={(e) => setResetUsername(e.target.value)}
-                        placeholder="Contoh: dimas"
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="reset-pass" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Kata Sandi Baru (Minimal 6 karakter)
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="reset-pass"
-                          type={showResetPass ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          value={resetPasscode}
-                          onChange={(e) => setResetPasscode(e.target.value)}
-                          placeholder="Ketik kata sandi baru Anda"
-                          className="w-full px-3 pr-10 py-2.5 min-h-[42px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowResetPass((v) => !v)}
-                          aria-label={showResetPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-                        >
-                          {showResetPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label htmlFor="reset-confirm" className="block text-xs text-zinc-600 dark:text-zinc-400 mb-1">
-                        Ketik <span className="font-mono font-bold">RESET</span> untuk konfirmasi
-                      </label>
-                      <input
-                        id="reset-confirm"
-                        type="text"
-                        required
-                        value={resetConfirmText}
-                        onChange={(e) => setResetConfirmText(e.target.value)}
-                        placeholder="RESET"
-                        className="w-full px-3 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg focus:outline-none focus:border-[#14532D] dark:focus:border-emerald-500"
-                      />
-                    </div>
-
-                    {authError && (
-                      <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 rounded-lg p-3">
-                        {authError}
-                      </p>
-                    )}
-
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowLocalReset(false);
-                          setAuthError('');
-                        }}
-                        className="px-4 py-3 min-h-[44px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={authLoading}
-                        className="flex-1 py-3 px-4 min-h-[44px] rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-sm font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
-                      >
-                        {authLoading ? 'Menyimpan...' : 'Simpan Sandi Baru & Masuk'}
-                      </button>
-                    </div>
                   </form>
                 ) : (
                   <form onSubmit={handleLogin} className="space-y-4">
@@ -954,25 +882,10 @@ export function StaffPortal({
                               <span className="font-mono text-zinc-700 dark:text-zinc-200">
                                 pemilik
                               </span>{' '}
-                              memakai sandi darurat server.
+                              memakai sandi darurat server (<span className="font-mono">OWNER_PASSCODE</span>).
                             </>
                           )}
                         </p>
-                        {authStorageMode === 'browser' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAuthError('');
-                              if (loginUsername.trim()) {
-                                setResetUsername(loginUsername.trim().toLowerCase());
-                              }
-                              setShowLocalReset(true);
-                            }}
-                            className="text-xs font-semibold text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer"
-                          >
-                            Pemilik lupa sandi di perangkat ini? Atur ulang akses Pemilik →
-                          </button>
-                        )}
                       </div>
                     )}
                   </form>
@@ -1289,6 +1202,34 @@ export function StaffPortal({
                 type="button"
                 onClick={() => {
                   setMobileSidebarOpen(false);
+                  loadOperationalData(authToken);
+                }}
+                disabled={opsLoading}
+                className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0 ${opsLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Muat Ulang Data</span>
+              </button>
+              {canAccessDiagnostics && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    setShowAppStatusModal(true);
+                  }}
+                  className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
+                >
+                  <HardDrive className="w-4 h-4 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span>Status Offline &amp; Penyimpanan</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSidebarOpen(false);
                   handleOpenChangePass();
                 }}
                 className="w-full inline-flex items-center gap-2.5 py-2.5 px-3 min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
@@ -1333,21 +1274,21 @@ export function StaffPortal({
           isStaff
           onOpenDetails={canAccessDiagnostics ? () => setShowAppStatusModal(true) : undefined}
         />
-        <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-emerald-200/80 dark:border-emerald-900/60 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-emerald-200/80 dark:border-emerald-900/60 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden overflow-x-clip">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
               aria-expanded={mobileSidebarOpen}
               aria-controls="mobile-ops-sidebar"
               aria-label="Buka menu navigasi divisi"
-              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer shrink-0"
+              className="lg:hidden inline-flex items-center gap-1.5 px-2.5 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-100 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer shrink-0"
             >
               <Menu className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Menu</span>
             </button>
 
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 <span className="hidden sm:inline">Portal Staf </span>
                 <span className="hidden sm:inline text-zinc-400 dark:text-zinc-600 mx-1">/</span>
@@ -1377,13 +1318,15 @@ export function StaffPortal({
               type="button"
               onClick={() => setShowProfileModal(true)}
               aria-label="Buka profil akun saya"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
             >
               <UserCircle2 className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               <span>Profil Saya</span>
             </button>
 
-            <PWAInstallButton variant="compact" storeName={settings?.name || 'Toko Dimas Jaya'} />
+            <div className="hidden sm:inline-flex">
+              <PWAInstallButton variant="compact" storeName={settings?.name || 'Toko Dimas Jaya'} />
+            </div>
 
             {canAccessDiagnostics && (
               <button
@@ -1391,7 +1334,7 @@ export function StaffPortal({
                 onClick={() => setShowAppStatusModal(true)}
                 aria-label="Status Offline & Penyimpanan"
                 title="Status Offline & Penyimpanan (Pemilik & Direktur)"
-                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+                className="hidden sm:inline-flex w-9 h-9 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
               >
                 <HardDrive className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
               </button>
@@ -1402,7 +1345,7 @@ export function StaffPortal({
               onClick={toggleTheme}
               aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
               title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+              className="hidden sm:inline-flex w-9 h-9 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
@@ -1416,7 +1359,7 @@ export function StaffPortal({
               onClick={() => loadOperationalData(authToken)}
               disabled={opsLoading}
               aria-label="Muat ulang data operasional"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
+              className="w-9 sm:w-auto inline-flex items-center justify-center gap-1.5 sm:px-3 py-2 min-h-[38px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${opsLoading ? 'animate-spin' : ''}`}
@@ -1428,11 +1371,10 @@ export function StaffPortal({
             <button
               type="button"
               onClick={onBackToStorefront}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Etalase Toko</span>
-              <span className="sm:hidden">Toko</span>
+              <span>Etalase Toko</span>
             </button>
 
             <button
