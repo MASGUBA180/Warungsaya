@@ -123,13 +123,20 @@ function toIsoString(val: unknown): string {
   return new Date().toISOString();
 }
 
+function isPlainObject(input: unknown): input is Record<string, unknown> {
+  if (!input || typeof input !== 'object') return false;
+  const proto = Object.getPrototypeOf(input);
+  return proto === Object.prototype || proto === null;
+}
+
 function stripUndefined<T>(input: T): T {
   if (Array.isArray(input)) {
     return input.map((item) => stripUndefined(item)) as unknown as T;
   }
-  if (input && typeof input === 'object') {
+  // Preserve Firestore FieldValue sentinels (serverTimestamp, increment, deleteField), Timestamp, Date, GeoPoint, etc.
+  if (isPlainObject(input)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(input)) {
       if (v === undefined) continue;
       out[k] = stripUndefined(v);
     }
@@ -1740,7 +1747,14 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
         updates.codCollectedAt = new Date().toISOString();
       }
       batch.update(ordRef, updates);
-      batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(order, order.id, false), {merge: true});
+      batch.update(
+        doc(db, 'orderTracks', trackId),
+        stripUndefined({
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          updatedAt: serverTimestamp(),
+        })
+      );
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1748,7 +1762,10 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     if (action === 'confirm-payment' && method === 'POST') {
       order.paymentStatus = 'LUNAS';
       batch.update(ordRef, {paymentStatus: 'LUNAS', updatedAt: serverTimestamp()});
-      batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(order, order.id, false), {merge: true});
+      batch.update(doc(db, 'orderTracks', trackId), {
+        paymentStatus: 'LUNAS',
+        updatedAt: serverTimestamp(),
+      });
       const lId = safeId('ldg');
       batch.set(doc(db, 'ledger', lId), {
         id: lId,
@@ -1777,7 +1794,10 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       };
       if (body.courierName) order.courierName = clampStr(body.courierName, 120);
       batch.update(ordRef, stripUndefined({tracking: order.tracking, courierName: order.courierName, updatedAt: serverTimestamp()}));
-      batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(order, order.id, false), {merge: true});
+      batch.update(
+        doc(db, 'orderTracks', trackId),
+        stripUndefined({tracking: order.tracking, courierName: order.courierName, updatedAt: serverTimestamp()})
+      );
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1792,7 +1812,10 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
         courierName: order.courierName,
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(order, order.id, false), {merge: true});
+      batch.update(doc(db, 'orderTracks', trackId), {
+        courierName: order.courierName,
+        updatedAt: serverTimestamp(),
+      });
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1802,7 +1825,11 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       order.deliveryFee = fee;
       order.total = Math.max(0, order.subtotal - (order.discountAmount || 0) + fee);
       batch.update(ordRef, {deliveryFee: fee, total: order.total, updatedAt: serverTimestamp()});
-      batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(order, order.id, false), {merge: true});
+      batch.update(doc(db, 'orderTracks', trackId), {
+        deliveryFee: fee,
+        total: order.total,
+        updatedAt: serverTimestamp(),
+      });
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
