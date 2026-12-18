@@ -7,11 +7,13 @@ import {
 
 interface ConnectivityBannerProps {
   className?: string;
+  isStaff?: boolean;
   onOpenDetails?: () => void;
 }
 
 export function ConnectivityBanner({
   className = '',
+  isStaff = false,
   onOpenDetails,
 }: ConnectivityBannerProps) {
   const {isOnline, isSyncing, pendingCount, lastOutcome} = useOfflineConnectivity();
@@ -24,8 +26,10 @@ export function ConnectivityBanner({
     if (!prev && isOnline) {
       setOnlineNoticeText(
         pendingCount > 0
-          ? `Koneksi kembali Online — Mengirim ${pendingCount} data offline ke server...`
-          : 'Koneksi kembali Online — Data toko aktif & tersinkronisasi.'
+          ? isStaff
+            ? `Koneksi kembali Online — Mengirim ${pendingCount} data offline ke server...`
+            : `Koneksi kembali Online — Mengirim ${pendingCount} pesanan Anda...`
+          : 'Koneksi kembali Online — Data toko aktif & terhubung.'
       );
       const timer = window.setTimeout(() => {
         setOnlineNoticeText(null);
@@ -33,21 +37,23 @@ export function ConnectivityBanner({
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [isOnline, pendingCount]);
+  }, [isOnline, pendingCount, isStaff]);
 
   useEffect(() => {
     const onSyncDone = (e: Event) => {
       const detail = (e as CustomEvent<{syncedCount?: number; remainingCount?: number}>).detail;
       if (detail && (detail.syncedCount ?? 0) > 0) {
         setOnlineNoticeText(
-          `Sinkronisasi selesai — ${detail.syncedCount} data offline berhasil dikirim ke server.`
+          isStaff
+            ? `Sinkronisasi selesai — ${detail.syncedCount} data offline berhasil dikirim ke server.`
+            : `Pesanan Anda (${detail.syncedCount}) berhasil dikirim setelah kembali online.`
         );
         window.setTimeout(() => setOnlineNoticeText(null), 6500);
       }
     };
     window.addEventListener('tdj-offline-sync-complete', onSyncDone);
     return () => window.removeEventListener('tdj-offline-sync-complete', onSyncDone);
-  }, []);
+  }, [isStaff]);
 
   if (isOnline && pendingCount === 0 && !isSyncing && !onlineNoticeText) {
     return null;
@@ -64,17 +70,21 @@ export function ConnectivityBanner({
           <div className="flex items-center gap-2 min-w-0">
             <CloudOff className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
             <p className="font-medium leading-snug">
-              Mode Offline aktif — Katalog &amp; kasir tetap dapat digunakan. Perubahan disimpan di perangkat dan akan otomatis dikirim saat koneksi kembali online.
+              {isStaff
+                ? 'Mode Offline aktif — Kasir & pencatatan tetap dapat digunakan. Data disimpan di perangkat dan otomatis dikirim saat kembali online.'
+                : 'Mode Offline aktif — Katalog & keranjang tetap dapat dipakai. Pesanan sementara disimpan di perangkat dan otomatis dikirim saat kembali online.'}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {pendingCount > 0 && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-200/80 dark:bg-amber-900 text-amber-950 dark:text-amber-100 font-semibold whitespace-nowrap shrink-0 tabular-price">
                 <CloudUpload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{pendingCount} menunggu sinkron</span>
+                <span>
+                  {pendingCount} {isStaff ? 'menunggu sinkron' : 'pesanan menunggu'}
+                </span>
               </span>
             )}
-            {onOpenDetails && (
+            {isStaff && onOpenDetails && (
               <button
                 type="button"
                 onClick={onOpenDetails}
@@ -105,8 +115,10 @@ export function ConnectivityBanner({
             )}
             <p className="font-medium leading-snug">
               {isSyncing
-                ? `Kembali Online — Mengirim ${pendingCount} data offline ke server...`
-                : `Koneksi Online · ${pendingCount} data offline menunggu dikirim.${
+                ? isStaff
+                  ? `Kembali Online — Mengirim ${pendingCount} data offline ke server...`
+                  : `Kembali Online — Mengirim ${pendingCount} pesanan Anda...`
+                : `${isStaff ? `Koneksi Online · ${pendingCount} data offline menunggu dikirim.` : `Koneksi Online · ${pendingCount} pesanan menunggu dikirim.`}${
                     lastOutcome?.authBlockedCount
                       ? ' Masuk kembali ke akun terkait untuk melanjutkan unggah.'
                       : ''
@@ -124,7 +136,7 @@ export function ConnectivityBanner({
                 <span>Kirim Sekarang</span>
               </button>
             )}
-            {onOpenDetails && (
+            {isStaff && onOpenDetails && (
               <button
                 type="button"
                 onClick={onOpenDetails}
@@ -150,7 +162,7 @@ export function ConnectivityBanner({
           <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
           <p className="font-medium">{onlineNoticeText}</p>
         </div>
-        {onOpenDetails && (
+        {isStaff && onOpenDetails && (
           <button
             type="button"
             onClick={onOpenDetails}

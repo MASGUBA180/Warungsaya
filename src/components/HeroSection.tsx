@@ -325,7 +325,11 @@ export function HeroSection({
                     <div className="px-3 pb-3 pt-1 flex items-end justify-between gap-2">
                       <div className="min-w-0 tabular-price">
                         <p className="text-sm font-bold text-[#14532D] dark:text-emerald-400 truncate">
-                          {formatRupiah(activeVar.price)}
+                          {formatRupiah(
+                            product.sellByWeight && product.pricePerKg
+                              ? product.pricePerKg
+                              : activeVar.price
+                          )}
                           {product.sellByWeight && (
                             <span className="text-[10px] font-normal text-zinc-500 dark:text-zinc-400">
                               /kg

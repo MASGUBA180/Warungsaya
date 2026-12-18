@@ -131,7 +131,7 @@ export function AppStatusModal({
                 Status Offline &amp; Penyimpanan Lokal
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                {storeName} · Sinkronisasi &amp; Pemeliharaan Perangkat
+                {storeName} · Khusus Pemilik &amp; Direktur
               </p>
             </div>
           </div>

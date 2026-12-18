@@ -7,6 +7,7 @@ import {
   cacheOfflineReadSnapshot,
   enqueueOfflineMutation,
   getBrowserIsOnline,
+  getRegisteredOfflineActorId,
   type OfflineAuthScope,
   readOfflineReadSnapshot,
 } from './offlineSync';
@@ -1373,12 +1374,22 @@ async function handleStaticFallback(
     if (releaseExpiredLocalQrisLocks(db)) {
       writeLocalDb(db);
     }
+    const {
+      lastBackupAt: _lastBackupAt,
+      defaultKasbonLimit: _defaultKasbonLimit,
+      maskCustomerPhoneForStaff: _maskCustomerPhoneForStaff,
+      npwp,
+      ...publicSettingsRest
+    } = db.settings;
     return {
       ok: true,
       status: 200,
       storageMode: 'browser',
       data: {
-        settings: db.settings,
+        settings: {
+          ...publicSettingsRest,
+          ...(db.settings.isPkp && npwp ? {npwp} : {}),
+        },
         products: db.products.map((p) => ({
           ...p,
           variants: p.variants.map(({costPrice: _c, ...rest}) => rest),
@@ -2771,10 +2782,27 @@ async function handleStaticFallback(
 
     for (const raw of rawItems) {
       if (raw?.isWeighedItem) {
-        const productName = String(raw?.productName || '').trim().slice(0, 100);
+        const linkedProductId = String(raw?.productId || '').trim();
+        const linkedProduct =
+          linkedProductId && linkedProductId !== 'scale-manual'
+            ? db.products.find((p) => p.id === linkedProductId)
+            : undefined;
+        const linkedVar = linkedProduct?.variants[0];
+
+        const productName = (
+          linkedProduct ? linkedProduct.name : String(raw?.productName || '').trim()
+        ).slice(0, 100);
         const weightGrams = Math.round(Number(raw?.weightGrams || 0));
         const tareGrams = Math.max(0, Math.round(Number(raw?.tareGrams || 0)));
-        const pricePerKg = Math.round(Number(raw?.pricePerKg || 0));
+        const requestedPricePerKg = Math.round(Number(raw?.pricePerKg || 0));
+        const catalogPricePerKg =
+          linkedProduct && linkedProduct.sellByWeight
+            ? linkedProduct.pricePerKg ?? linkedVar?.price ?? 0
+            : 0;
+        const pricePerKg =
+          linkedProduct && catalogPricePerKg >= 500 && !isLeadership
+            ? catalogPricePerKg
+            : requestedPricePerKg || catalogPricePerKg;
         const roundingStep = (
           ['NONE', '100', '500'].includes(raw?.roundingStep) ? raw.roundingStep : '100'
         ) as RoundingStep;
@@ -2835,12 +2863,6 @@ async function handleStaticFallback(
             data: {error: 'Subtotal item timbang harus lebih dari Rp 0.'},
           };
         }
-
-        const linkedProductId = String(raw?.productId || '').trim();
-        const linkedProduct = linkedProductId
-          ? db.products.find((p) => p.id === linkedProductId)
-          : undefined;
-        const linkedVar = linkedProduct?.variants[0];
 
         if (linkedProduct && linkedVar) {
           const availableGrams = getVariantStockGrams(linkedVar);
@@ -5256,12 +5278,19 @@ function buildOfflinePreviewResult(
       if (!prod || !variant) continue;
       const qty = Math.max(1, Math.round(Number(ri.quantity || 1)));
       if (ri.isWeighedItem && ri.weightGrams) {
-        const grams = Math.max(100, Math.round(Number(ri.weightGrams)));
+        const pricePerKg = prod.pricePerKg ?? variant.price;
+        const grams = Math.round(Number(ri.weightGrams));
+        if (!prod.sellByWeight || pricePerKg < 500 || !Number.isFinite(grams) || grams < 10 || grams > RETAIL_SCALE_MAX_GRAMS) {
+          continue;
+        }
         const calc = calculatePriceFromGrams({
           grossGrams: grams,
-          pricePerKg: variant.price,
-          settings: DEFAULT_SCALE_SETTINGS,
+          pricePerKg,
+          settings: RETAIL_SCALE_SETTINGS,
         });
+        if (!calc.ok || calc.netGrams < 10 || calc.finalSubtotal < 100) {
+          continue;
+        }
         builtItems.push({
           productId: prod.id,
           productName: prod.name,
@@ -5271,9 +5300,9 @@ function buildOfflinePreviewResult(
           costPrice: 0,
           quantity: qty,
           isWeighedItem: true,
-          weightGrams: grams,
+          weightGrams: calc.netGrams,
           weightDisplay: calc.weightDisplay,
-          pricePerKg: variant.price,
+          pricePerKg,
           rawSubtotalBeforeRounding: calc.rawSubtotal,
         });
         subtotal += calc.finalSubtotal * qty;
@@ -5313,6 +5342,7 @@ function buildOfflinePreviewResult(
     const tempOrderNumber = `OFF-${Date.now().toString().slice(-5)}`;
     const nowIso = new Date().toISOString();
     const paymentMethod = String(body.paymentMethod || (deliveryMethod === 'cod' ? 'COD' : 'TUNAI')).toUpperCase();
+    const actorId = getRegisteredOfflineActorId(authScope) || undefined;
 
     enqueueOfflineMutation({
       url,
@@ -5320,6 +5350,7 @@ function buildOfflinePreviewResult(
       bodyText: rawBody,
       label: `${label} (${tempOrderNumber})`,
       authScope,
+      actorId,
       tempOrderNumber,
     });
 
@@ -5372,27 +5403,40 @@ function buildOfflinePreviewResult(
 
     for (const ri of rawItems) {
       if (ri.isWeighedItem && ri.weightGrams) {
-        const prod = productsList.find((p) => p.id === ri.productId);
+        const linkedId = String(ri.productId || '').trim();
+        const prod =
+          linkedId && linkedId !== 'scale-manual'
+            ? productsList.find((p) => p.id === linkedId)
+            : undefined;
         const variant = prod?.variants[0];
-        const pricePerKg = Number(ri.pricePerKg || variant?.price || 0);
-        const grams = Math.max(100, Math.round(Number(ri.weightGrams)));
+        const catalogPricePerKg =
+          prod && prod.sellByWeight ? prod.pricePerKg ?? variant?.price ?? 0 : 0;
+        const pricePerKg =
+          prod && catalogPricePerKg >= 500
+            ? catalogPricePerKg
+            : Math.round(Number(ri.pricePerKg || 0));
+        const grams = Math.round(Number(ri.weightGrams || 0));
+        const tareGrams = Math.max(0, Math.round(Number(ri.tareGrams || 0)));
         const calc = calculatePriceFromGrams({
-          grossGrams: grams,
+          grossGrams: grams + tareGrams,
+          tareGrams,
           pricePerKg,
-          settings: RETAIL_SCALE_SETTINGS,
+          settings: DEFAULT_SCALE_SETTINGS,
+          customWeightDisplay: ri.weightDisplay ? String(ri.weightDisplay) : undefined,
         });
+        if (!calc.ok) continue;
         builtItems.push({
-          productId: String(ri.productId || ''),
-          productName: String(ri.productName || prod?.name || 'Barang Curah'),
+          productId: prod ? prod.id : 'scale-manual',
+          productName: prod ? prod.name : String(ri.productName || 'Barang Curah'),
           variantId: variant?.id || 'weighed',
           variantLabel: String(ri.weightDisplay || calc.weightDisplay),
           unitPrice: calc.finalSubtotal,
           costPrice: 0,
           quantity: 1,
           isWeighedItem: true,
-          weightGrams: grams,
+          weightGrams: calc.netGrams,
           weightDisplay: String(ri.weightDisplay || calc.weightDisplay),
-          pricePerKg,
+          pricePerKg: calc.pricePerKg,
           rawSubtotalBeforeRounding: calc.rawSubtotal,
         });
         subtotal += calc.finalSubtotal;
@@ -5421,6 +5465,7 @@ function buildOfflinePreviewResult(
     const tempOrderNumber = `OFF-POS-${Date.now().toString().slice(-4)}`;
     const nowIso = new Date().toISOString();
     const paymentMethod = String(body.paymentMethod || 'TUNAI').toUpperCase();
+    const actorId = getRegisteredOfflineActorId(authScope) || undefined;
 
     enqueueOfflineMutation({
       url,
@@ -5428,6 +5473,7 @@ function buildOfflinePreviewResult(
       bodyText: rawBody,
       label: `${label} (${tempOrderNumber})`,
       authScope,
+      actorId,
       tempOrderNumber,
     });
 
@@ -5474,6 +5520,7 @@ function buildOfflinePreviewResult(
     bodyText: rawBody,
     label,
     authScope,
+    actorId: getRegisteredOfflineActorId(authScope) || undefined,
   });
   return {
     ok: true,

@@ -1,6 +1,5 @@
 import {
   Clock,
-  HardDrive,
   Mail,
   MapPin,
   Phone,
@@ -13,10 +12,9 @@ import {PWAInstallButton} from './PWAInstallButton';
 
 interface FooterProps {
   settings: StoreSettings;
-  onOpenAppStatus?: () => void;
 }
 
-export function Footer({settings, onOpenAppStatus}: FooterProps) {
+export function Footer({settings}: FooterProps) {
   const displayPhone =
     normalizePhoneDigits(settings.whatsappNumber || '6285769535733') || '085769535733';
   const storeEmail = (settings.email || 'kontak@tokodimasjaya.id').trim();
@@ -95,16 +93,6 @@ export function Footer({settings, onOpenAppStatus}: FooterProps) {
 
           <div className="pt-2 flex flex-wrap items-center gap-2">
             <PWAInstallButton variant="banner" storeName={settings.name} />
-            {onOpenAppStatus && (
-              <button
-                type="button"
-                onClick={onOpenAppStatus}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-              >
-                <HardDrive className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>Info Offline &amp; Sinkron</span>
-              </button>
-            )}
           </div>
         </div>
 

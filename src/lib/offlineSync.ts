@@ -9,6 +9,7 @@ export interface OfflineQueuedMutation {
   bodyText: string;
   label: string;
   authScope: OfflineAuthScope;
+  actorId?: string;
   createdAt: string;
   attempts: number;
   lastError?: string;
@@ -40,6 +41,8 @@ const MAX_CACHED_ENTRIES = 16;
 
 let staffTokenProvider: () => string | null = () => null;
 let customerTokenProvider: () => string | null = () => null;
+let staffActorIdProvider: () => string | null = () => null;
+let customerActorIdProvider: () => string | null = () => null;
 let activeSyncPromise: Promise<OfflineSyncOutcome> | null = null;
 let isSyncingFlag = false;
 let lastSyncAtValue: string | null = null;
@@ -50,9 +53,19 @@ const listeners = new Set<() => void>();
 export function registerOfflineTokenProviders(providers: {
   getStaffToken: () => string | null;
   getCustomerToken: () => string | null;
+  getStaffActorId?: () => string | null;
+  getCustomerActorId?: () => string | null;
 }): void {
   staffTokenProvider = providers.getStaffToken;
   customerTokenProvider = providers.getCustomerToken;
+  if (providers.getStaffActorId) staffActorIdProvider = providers.getStaffActorId;
+  if (providers.getCustomerActorId) customerActorIdProvider = providers.getCustomerActorId;
+}
+
+export function getRegisteredOfflineActorId(scope: OfflineAuthScope): string | null {
+  if (scope === 'staff') return staffActorIdProvider();
+  if (scope === 'customer') return customerActorIdProvider();
+  return null;
 }
 
 export function getBrowserIsOnline(): boolean {
@@ -142,6 +155,28 @@ export function readOfflineReadSnapshot<T = unknown>(cacheKey: string): T | null
   }
 }
 
+export function clearOfflineReadCachesByScope(prefix: 'staff:' | 'customer:'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, {savedAt: string; data: unknown}>;
+    let changed = false;
+    for (const key of Object.keys(parsed)) {
+      if (key.startsWith(prefix)) {
+        delete parsed[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      window.localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(parsed));
+      notifyOfflineListeners();
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function notifyOfflineListeners(): void {
   for (const listener of listeners) {
     try {
@@ -216,6 +251,7 @@ export async function syncOfflineQueueNow(): Promise<OfflineSyncOutcome> {
       const headers: Record<string, string> = {'Content-Type': 'application/json'};
       if (item.authScope === 'staff') {
         const token = staffTokenProvider();
+        const activeActorId = staffActorIdProvider();
         if (!token) {
           authBlockedCount += 1;
           remaining.push({
@@ -224,14 +260,31 @@ export async function syncOfflineQueueNow(): Promise<OfflineSyncOutcome> {
           });
           continue;
         }
+        if (item.actorId && activeActorId && item.actorId !== activeActorId) {
+          authBlockedCount += 1;
+          remaining.push({
+            ...item,
+            lastError: 'Menunggu login akun staf pembuat antrean untuk mengirim data ini.',
+          });
+          continue;
+        }
         headers.Authorization = `Bearer ${token}`;
       } else if (item.authScope === 'customer') {
         const token = customerTokenProvider();
+        const activeActorId = customerActorIdProvider();
         if (!token) {
           authBlockedCount += 1;
           remaining.push({
             ...item,
             lastError: 'Menunggu login Akun Pelanggan untuk menyinkronkan data.',
+          });
+          continue;
+        }
+        if (item.actorId && activeActorId && item.actorId !== activeActorId) {
+          authBlockedCount += 1;
+          remaining.push({
+            ...item,
+            lastError: 'Menunggu login akun pelanggan pembuat antrean untuk mengirim data ini.',
           });
           continue;
         }

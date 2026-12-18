@@ -1,7 +1,6 @@
 import {
   ChevronRight,
   ExternalLink,
-  HardDrive,
   Home,
   LogOut,
   MapPinned,
@@ -36,7 +35,6 @@ interface HeaderProps {
   onOpenAccount: () => void;
   onCustomerLogout?: () => void;
   onOpenPortal: () => void;
-  onOpenAppStatus?: () => void;
 }
 
 export function Header({
@@ -52,7 +50,6 @@ export function Header({
   onOpenAccount,
   onCustomerLogout,
   onOpenPortal,
-  onOpenAppStatus,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const prevCartCountRef = useRef(cartCount);
@@ -467,32 +464,6 @@ export function Header({
                 storeName={storeName}
                 onInstalled={() => setMobileMenuOpen(false)}
               />
-
-              {onOpenAppStatus && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenAppStatus();
-                  }}
-                  className="w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[48px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer text-left"
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    <span className="w-9 h-9 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[#14532D] dark:text-emerald-400 inline-flex items-center justify-center shrink-0">
-                      <HardDrive className="w-4 h-4" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold truncate">
-                        Status Offline &amp; Penyimpanan
-                      </span>
-                      <span className="block text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                        Antrean sinkron, cache lokal &amp; pemeliharaan
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" aria-hidden="true" />
-                </button>
-              )}
 
               <button
                 type="button"

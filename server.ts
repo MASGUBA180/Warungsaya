@@ -287,6 +287,20 @@ function sanitizeProductForPublic(product: Product): Product {
   };
 }
 
+function sanitizeSettingsForPublic(settings: StoreSettings): StoreSettings {
+  const {
+    lastBackupAt: _lastBackupAt,
+    defaultKasbonLimit: _defaultKasbonLimit,
+    maskCustomerPhoneForStaff: _maskCustomerPhoneForStaff,
+    npwp,
+    ...publicRest
+  } = settings;
+  return {
+    ...publicRest,
+    ...(settings.isPkp && npwp ? {npwp} : {}),
+  };
+}
+
 function sanitizeOrderForPublic(order: Order) {
   return {
     id: order.id,
@@ -1534,7 +1548,7 @@ async function startServer() {
       saveDatabase(db);
     }
     res.json({
-      settings: db.settings,
+      settings: sanitizeSettingsForPublic(db.settings),
       products: db.products.map(sanitizeProductForPublic),
     });
   });
@@ -3160,10 +3174,29 @@ async function startServer() {
 
       for (const raw of rawItems) {
         if (raw?.isWeighedItem) {
-          const productName = String(raw?.productName || '').trim().slice(0, 100);
+          const linkedProductId = String(raw?.productId || '').trim();
+          const linkedProduct =
+            linkedProductId && linkedProductId !== 'scale-manual'
+              ? db.products.find((p) => p.id === linkedProductId)
+              : undefined;
+          const linkedVar = linkedProduct?.variants[0];
+          const isLeadershipPos =
+            req.user!.role === 'PEMILIK' || req.user!.role === 'DIREKTUR';
+
+          const productName = (
+            linkedProduct ? linkedProduct.name : String(raw?.productName || '').trim()
+          ).slice(0, 100);
           const weightGrams = Math.round(Number(raw?.weightGrams || 0));
           const tareGrams = Math.max(0, Math.round(Number(raw?.tareGrams || 0)));
-          const pricePerKg = Math.round(Number(raw?.pricePerKg || 0));
+          const requestedPricePerKg = Math.round(Number(raw?.pricePerKg || 0));
+          const catalogPricePerKg =
+            linkedProduct && linkedProduct.sellByWeight
+              ? linkedProduct.pricePerKg ?? linkedVar?.price ?? 0
+              : 0;
+          const pricePerKg =
+            linkedProduct && catalogPricePerKg >= 500 && !isLeadershipPos
+              ? catalogPricePerKg
+              : requestedPricePerKg || catalogPricePerKg;
           const roundingStep = (
             ['NONE', '100', '500'].includes(raw?.roundingStep) ? raw.roundingStep : '100'
           ) as RoundingStep;
@@ -3212,12 +3245,6 @@ async function startServer() {
             res.status(400).json({error: 'Subtotal item timbang harus lebih dari Rp 0.'});
             return;
           }
-
-          const linkedProductId = String(raw?.productId || '').trim();
-          const linkedProduct = linkedProductId
-            ? db.products.find((p) => p.id === linkedProductId)
-            : undefined;
-          const linkedVar = linkedProduct?.variants[0];
 
           if (linkedProduct && linkedVar) {
             const availableGrams = getVariantStockGrams(linkedVar);
@@ -6256,6 +6283,26 @@ async function startServer() {
       }
 
       const now = new Date().toISOString();
+      const safeRestoredGateway =
+        currentDb.whatsappGateway ??
+        (rawData.whatsappGateway && typeof rawData.whatsappGateway === 'object'
+          ? {
+              enabled: Boolean(rawData.whatsappGateway.enabled),
+              provider:
+                rawData.whatsappGateway.provider === 'META_CLOUD' ||
+                rawData.whatsappGateway.provider === 'WEBHOOK'
+                  ? rawData.whatsappGateway.provider
+                  : ('FONNTE' as const),
+              phoneNumberId: String(rawData.whatsappGateway.phoneNumberId || '').slice(0, 80),
+              apiUrl:
+                rawData.whatsappGateway.apiUrl &&
+                isValidSafeExternalHttpsUrl(String(rawData.whatsappGateway.apiUrl))
+                  ? String(rawData.whatsappGateway.apiUrl)
+                  : undefined,
+              apiToken: '',
+              updatedAt: now,
+            }
+          : undefined);
       const restoredDb: TokoDatabase = {
         catalogVersion: typeof rawData.catalogVersion === 'number' ? rawData.catalogVersion : currentDb.catalogVersion,
         settings: {
@@ -6263,7 +6310,7 @@ async function startServer() {
           ...rawData.settings,
           lastBackupAt: rawData.settings.lastBackupAt || currentDb.settings.lastBackupAt,
         },
-        whatsappGateway: currentDb.whatsappGateway ?? rawData.whatsappGateway,
+        whatsappGateway: safeRestoredGateway,
         products: rawData.products,
         orders: rawData.orders,
         stockMovements: Array.isArray(rawData.stockMovements) ? rawData.stockMovements : [],

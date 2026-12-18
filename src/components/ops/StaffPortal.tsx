@@ -33,7 +33,10 @@ import {ConnectivityBanner} from '../ConnectivityBanner';
 import {PWAInstallButton} from '../PWAInstallButton';
 import {computeStockAlerts, StockNotificationCenter} from './StockNotificationCenter';
 import {apiFetch} from '../../lib/apiClient';
-import {useOfflineConnectivity} from '../../lib/offlineSync';
+import {
+  clearOfflineReadCachesByScope,
+  useOfflineConnectivity,
+} from '../../lib/offlineSync';
 import {
   formatRupiah,
   ROLE_HIERARCHY_LEVEL,
@@ -477,11 +480,13 @@ export function StaffPortal({
   };
 
   const handleLogout = () => {
+    clearOfflineReadCachesByScope('staff:');
     try {
       window.sessionStorage.removeItem(LEGACY_STAFF_TOKEN_KEY);
     } catch {
       // ignore storage errors
     }
+    setShowAppStatusModal(false);
     setLoginPasscode('');
     setClaimPasscode('');
     setAuthError('');
@@ -538,7 +543,7 @@ export function StaffPortal({
 
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#0F3F22] via-[#14532D] to-[#1D6B3C] dark:from-[#04170C] dark:via-[#082616] dark:to-[#0C3520] text-zinc-900 dark:text-zinc-100 flex flex-col justify-between transition-colors">
-        <ConnectivityBanner onOpenDetails={() => setShowAppStatusModal(true)} />
+        <ConnectivityBanner />
         <div className="flex-1 flex flex-col justify-center p-4 sm:p-6">
         <div className="max-w-md w-full mx-auto my-auto space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -552,16 +557,6 @@ export function StaffPortal({
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowAppStatusModal(true)}
-                aria-label="Status Offline & Penyimpanan"
-                title="Status Offline & Penyimpanan"
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-emerald-950/45 hover:bg-emerald-950/65 border border-emerald-200/30 text-xs font-semibold text-emerald-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              >
-                <HardDrive className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
-                <span className="hidden sm:inline">Offline</span>
-              </button>
 
               <button
                 type="button"
@@ -793,11 +788,9 @@ export function StaffPortal({
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed pt-1">
                         Lupa ID atau sandi staf? Minta Pemilik atau Direktur mereset lewat menu{' '}
                         <span className="font-medium text-zinc-700 dark:text-zinc-200">
-                          Staf &amp; Pengaturan
+                          Etalase, Staf &amp; Pengaturan
                         </span>
-                        . Pemilik juga dapat login darurat memakai username{' '}
-                        <span className="font-mono text-zinc-700 dark:text-zinc-200">pemilik</span>{' '}
-                        dengan kata sandi darurat yang dikonfigurasi di server.
+                        .
                       </p>
                     )}
                   </form>
@@ -808,15 +801,13 @@ export function StaffPortal({
           </div>
         </div>
         </div>
-        <AppStatusModal
-          isOpen={showAppStatusModal}
-          onClose={() => setShowAppStatusModal(false)}
-          storeName={settings?.name || 'Toko Dimas Jaya'}
-        />
       </div>
     );
   }
 
+  const canAccessDiagnostics = Boolean(
+    authToken && user && (user.role === 'PEMILIK' || user.role === 'DIREKTUR')
+  );
   const allowedTabs = TAB_CONFIG.filter((t) => t.roles.includes(user.role));
   const currentTabConfig = allowedTabs.find((t) => t.id === activeTab) ?? allowedTabs[0];
   const openComplaintsBadge = complaints.filter(
@@ -1156,7 +1147,10 @@ export function StaffPortal({
 
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <ConnectivityBanner onOpenDetails={() => setShowAppStatusModal(true)} />
+        <ConnectivityBanner
+          isStaff
+          onOpenDetails={canAccessDiagnostics ? () => setShowAppStatusModal(true) : undefined}
+        />
         <header className="sticky top-0 z-30 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm border-b border-emerald-200/80 dark:border-emerald-900/60 px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -1209,15 +1203,17 @@ export function StaffPortal({
 
             <PWAInstallButton variant="compact" storeName={settings?.name || 'Toko Dimas Jaya'} />
 
-            <button
-              type="button"
-              onClick={() => setShowAppStatusModal(true)}
-              aria-label="Status Offline & Penyimpanan"
-              title="Status Offline & Penyimpanan"
-              className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
-            >
-              <HardDrive className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-            </button>
+            {canAccessDiagnostics && (
+              <button
+                type="button"
+                onClick={() => setShowAppStatusModal(true)}
+                aria-label="Status Offline & Penyimpanan"
+                title="Status Offline & Penyimpanan (Pemilik & Direktur)"
+                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 cursor-pointer"
+              >
+                <HardDrive className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -1908,12 +1904,14 @@ export function StaffPortal({
           </div>
         </div>
       )}
-      <AppStatusModal
-        isOpen={showAppStatusModal}
-        onClose={() => setShowAppStatusModal(false)}
-        storeName={settings?.name || 'Toko Dimas Jaya'}
-        onRefreshData={() => loadOperationalData(authToken, true)}
-      />
+      {canAccessDiagnostics && (
+        <AppStatusModal
+          isOpen={showAppStatusModal}
+          onClose={() => setShowAppStatusModal(false)}
+          storeName={settings?.name || 'Toko Dimas Jaya'}
+          onRefreshData={() => loadOperationalData(authToken, true)}
+        />
+      )}
     </div>
   );
 }

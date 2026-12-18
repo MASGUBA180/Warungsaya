@@ -1,7 +1,6 @@
 import {AlertTriangle, Check, MessageCircle, X} from 'lucide-react';
 import {MotionConfig} from 'motion/react';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppStatusModal} from './components/AppStatusModal';
 import {CartDrawer, CartItem} from './components/CartDrawer';
 import {ConnectivityBanner} from './components/ConnectivityBanner';
 import {CustomerAccountModal} from './components/CustomerAccountModal';
@@ -31,7 +30,11 @@ import {
   showOrderStatusPushNotification,
   upsertWatchedOrder,
 } from './lib/browserNotifications';
-import {registerOfflineTokenProviders, syncOfflineQueueNow} from './lib/offlineSync';
+import {
+  clearOfflineReadCachesByScope,
+  registerOfflineTokenProviders,
+  syncOfflineQueueNow,
+} from './lib/offlineSync';
 import {normalizeWhatsappNumber} from './lib/qrisHelpers';
 import {calculatePriceFromGrams, DEFAULT_SCALE_SETTINGS} from './lib/scaleCalculator';
 import {
@@ -111,17 +114,22 @@ function AppContent() {
   const [staffToken, setStaffToken] = useState<string | null>(null);
   const [staffUser, setStaffUser] = useState<AuthUser | null>(null);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
-  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
 
   const customerTokenRef = useRef(customerToken);
   customerTokenRef.current = customerToken;
+  const customerIdRef = useRef(customer?.id ?? null);
+  customerIdRef.current = customer?.id ?? null;
   const staffTokenRef = useRef(staffToken);
   staffTokenRef.current = staffToken;
+  const staffIdRef = useRef(staffUser?.id ?? null);
+  staffIdRef.current = staffUser?.id ?? null;
 
   useEffect(() => {
     registerOfflineTokenProviders({
       getStaffToken: () => staffTokenRef.current,
       getCustomerToken: () => customerTokenRef.current,
+      getStaffActorId: () => staffIdRef.current,
+      getCustomerActorId: () => customerIdRef.current,
     });
   }, []);
 
@@ -475,13 +483,11 @@ function AppContent() {
     const handleOffline = () => {
       setToast({
         text: 'Mode Offline aktif — Katalog & keranjang tetap berjalan di perangkat.',
-        actionLabel: 'Info',
-        onAction: () => setIsStatusModalOpen(true),
       });
       if (getBrowserNotificationPermission() === 'granted') {
         try {
           new window.Notification(`${settings.name} · Mode Offline`, {
-            body: 'Koneksi terputus. Transaksi sementara disimpan di perangkat dan otomatis dikirim saat online.',
+            body: 'Koneksi terputus. Pesanan sementara disimpan di perangkat dan otomatis dikirim saat online.',
             tag: 'tdj-connectivity-status',
           });
         } catch {
@@ -492,9 +498,7 @@ function AppContent() {
 
     const handleOnline = () => {
       setToast({
-        text: 'Koneksi kembali Online — Menyinkronkan data toko ke server...',
-        actionLabel: 'Status',
-        onAction: () => setIsStatusModalOpen(true),
+        text: 'Koneksi kembali Online — Menyinkronkan data toko...',
       });
       if (getBrowserNotificationPermission() === 'granted') {
         try {
@@ -561,8 +565,6 @@ function AppContent() {
       } else if (detail.errorMessages && detail.errorMessages.length > 0) {
         setToast({
           text: detail.errorMessages[0],
-          actionLabel: 'Detail',
-          onAction: () => setIsStatusModalOpen(true),
         });
       }
     };
@@ -810,6 +812,7 @@ function AppContent() {
     (showNotice = false) => {
       setCustomerToken(null);
       setCustomer(null);
+      clearOfflineReadCachesByScope('customer:');
       try {
         window.sessionStorage.removeItem(LEGACY_CUSTOMER_SESSION_KEY);
       } catch {
@@ -852,7 +855,7 @@ function AppContent() {
       <div className={`flex-1 flex flex-col ${isTrackerOpen ? 'print:hidden' : ''}`}>
         {quotaBanner}
         <PWAInstallButton variant="top-strip" storeName={settings.name} />
-        <ConnectivityBanner onOpenDetails={() => setIsStatusModalOpen(true)} />
+        <ConnectivityBanner />
         <Header
           storeName={settings.name}
           logoImage={settings.logoImage}
@@ -871,7 +874,6 @@ function AppContent() {
             customer && customerToken ? () => handleCustomerLogout(true) : undefined
           }
           onOpenPortal={() => setViewMode('portal')}
-          onOpenAppStatus={() => setIsStatusModalOpen(true)}
         />
 
         <main className="flex-1">
@@ -932,7 +934,7 @@ function AppContent() {
           )}
         </main>
 
-        <Footer settings={settings} onOpenAppStatus={() => setIsStatusModalOpen(true)} />
+        <Footer settings={settings} />
       </div>
 
       <ProductModal
@@ -1010,13 +1012,6 @@ function AppContent() {
           setIsTrackerOpen(true);
         }}
         onReorderItems={handleReorderItems}
-      />
-
-      <AppStatusModal
-        isOpen={isStatusModalOpen}
-        onClose={() => setIsStatusModalOpen(false)}
-        storeName={settings.name}
-        onRefreshData={fetchStoreCatalog}
       />
 
       {toast && (
