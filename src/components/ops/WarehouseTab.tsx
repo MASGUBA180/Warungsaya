@@ -463,8 +463,16 @@ export function WarehouseTab({
       setNewSellByWeight(isDefaultWeigh);
       setShowAddProduct(false);
       await onRefresh();
-    } catch {
-      setProdError('Gagal terhubung ke server.');
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      try {
+        const parsed = JSON.parse(raw) as {error?: string; path?: string};
+        setProdError(
+          `Gagal menyimpan produk (${parsed.path || 'products'}): ${parsed.error || raw}`
+        );
+      } catch {
+        setProdError(`Gagal menyimpan produk: ${raw}`);
+      }
     } finally {
       setSavingProd(false);
     }

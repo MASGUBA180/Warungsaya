@@ -24,6 +24,7 @@ import {
   OperationType,
   signInWithGooglePopup,
   signOutFirebase,
+  waitForAuthReady,
 } from './firebase';
 import {
   buildCourierWhatsappLink,
@@ -37,6 +38,7 @@ import {
 } from './scaleCalculator';
 import {
   buildCustomerProfileResponse,
+  CATEGORY_FALLBACK_IMAGES,
   computeDeliveryFeeSummary,
   DEFAULT_STORE_SETTINGS,
   getVariantStockGrams,
@@ -98,8 +100,21 @@ function safeId(prefix: string): string {
 }
 
 function generateOrderNumber(): string {
-  const num = 100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-  return `DJ-${num}`;
+  const now = new Date();
+  const yy = String(now.getFullYear()).slice(-2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return `DJ-${yy}${mm}-${suffix}`;
+}
+
+function deterministicLedgerId(prefix: 'ord' | 'sup', refId: string): string {
+  const clean = String(refId || '').replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100);
+  return `ldg_${prefix}_${clean}`;
 }
 
 function generateComplaintNumber(): string {
@@ -204,6 +219,11 @@ function splitProductForFirestore(product: Product): {
   };
 }
 
+function safeNonNegNum(val: unknown, fallback = 0): number {
+  const n = Number(val ?? fallback);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 function splitSettingsForFirestore(settings: StoreSettings, catalogSeeded?: boolean): {
   publicDoc: Record<string, unknown>;
   privateDoc: Record<string, unknown>;
@@ -215,6 +235,7 @@ function splitSettingsForFirestore(settings: StoreSettings, catalogSeeded?: bool
     lastBackupAt,
     ...pubRest
   } = settings;
+  const coords = pubRest.storeCoords ? parseGeoPoint(pubRest.storeCoords) : null;
   return {
     publicDoc: stripUndefined({
       name: clampStr(pubRest.name || DEFAULT_STORE_SETTINGS.name, 120),
@@ -226,18 +247,18 @@ function splitSettingsForFirestore(settings: StoreSettings, catalogSeeded?: bool
       hours: clampStr(pubRest.hours, 120),
       daysOpen: clampStr(pubRest.daysOpen, 120),
       deliveryArea: clampStr(pubRest.deliveryArea, 240),
-      deliveryFee: Math.max(0, Number(pubRest.deliveryFee ?? 0)),
-      freeDeliveryMin: Math.max(0, Number(pubRest.freeDeliveryMin ?? 0)),
-      outsideDeliveryFee: Math.max(0, Number(pubRest.outsideDeliveryFee ?? 0)),
-      outsideFreeDeliveryMin: Math.max(0, Number(pubRest.outsideFreeDeliveryMin ?? 0)),
-      localDeliveryRadiusKm: Math.max(0, Number(pubRest.localDeliveryRadiusKm ?? 2)),
-      maxDeliveryRadiusKm: Math.max(0, Number(pubRest.maxDeliveryRadiusKm ?? 10)),
+      deliveryFee: safeNonNegNum(pubRest.deliveryFee, 0),
+      freeDeliveryMin: safeNonNegNum(pubRest.freeDeliveryMin, 0),
+      outsideDeliveryFee: safeNonNegNum(pubRest.outsideDeliveryFee, 0),
+      outsideFreeDeliveryMin: safeNonNegNum(pubRest.outsideFreeDeliveryMin, 0),
+      localDeliveryRadiusKm: safeNonNegNum(pubRest.localDeliveryRadiusKm, 2),
+      maxDeliveryRadiusKm: safeNonNegNum(pubRest.maxDeliveryRadiusKm, 10),
       mapsUrl: clampStr(pubRest.mapsUrl, 500),
       storeUrl: clampStr(pubRest.storeUrl, 300),
       logoImage: clampStr(pubRest.logoImage, 600),
       heroImage: clampStr(pubRest.heroImage, 600),
       galleryImages: Array.isArray(pubRest.galleryImages) ? pubRest.galleryImages.slice(0, 20) : undefined,
-      storeCoords: pubRest.storeCoords || null,
+      ...(coords ? {storeCoords: coords} : {}),
       whatsappNumber: clampStr(pubRest.whatsappNumber, 32),
       email: clampStr(pubRest.email, 160),
       qrisMerchantName: clampStr(pubRest.qrisMerchantName, 120),
@@ -246,14 +267,14 @@ function splitSettingsForFirestore(settings: StoreSettings, catalogSeeded?: bool
       ewalletInfo: clampStr(pubRest.ewalletInfo, 400),
       isPkp: Boolean(pubRest.isPkp),
       outsideHoursPolicy: pubRest.outsideHoursPolicy === 'BLOCK' ? 'BLOCK' : 'ALLOW_PREORDER',
-      promoBanner: pubRest.promoBanner || undefined,
+      promoBanner: isPlainObject(pubRest.promoBanner) ? pubRest.promoBanner : undefined,
       storefrontContent: resolveStorefrontContent(pubRest.storefrontContent),
-      unitSettings: pubRest.unitSettings || undefined,
+      unitSettings: isPlainObject(pubRest.unitSettings) ? pubRest.unitSettings : undefined,
       ...(typeof catalogSeeded === 'boolean' ? {catalogSeeded} : {}),
       updatedAt: serverTimestamp(),
     }),
     privateDoc: stripUndefined({
-      defaultKasbonLimit: Math.max(0, Number(defaultKasbonLimit ?? 0)),
+      defaultKasbonLimit: safeNonNegNum(defaultKasbonLimit, 0),
       maskCustomerPhoneForStaff: Boolean(maskCustomerPhoneForStaff),
       npwp: clampStr(npwp, 40),
       lastBackupAt: clampStr(lastBackupAt, 64),
@@ -296,7 +317,7 @@ function mapDocTimestamps<T>(raw: DocumentData): T {
 }
 
 async function resolveCurrentStaffMember(): Promise<AuthUser | null> {
-  const current = auth?.currentUser;
+  const current = auth?.currentUser ?? (await waitForAuthReady());
   if (!current || !current.email || !current.emailVerified) return null;
   const email = current.email.toLowerCase();
   const uid = current.uid;
@@ -483,36 +504,76 @@ export async function seedCatalogToFirestore(): Promise<FirebaseApiResult<{seede
     return {ok: false, status: 403, storageMode: 'server', data: {seededCount: 0, error: 'Hanya Pemilik atau Direktur yang dapat menginisialisasi katalog cloud.'}};
   }
   try {
-    const {publicDoc: pubSettings, privateDoc: privSettings} = splitSettingsForFirestore(DEFAULT_STORE_SETTINGS, true);
-    const settingsBatch = writeBatch(db);
-    settingsBatch.set(doc(db, 'store', 'public'), pubSettings, {merge: true});
-    settingsBatch.set(doc(db, 'store', 'private'), privSettings, {merge: true});
-    await settingsBatch.commit();
+    await auth?.currentUser?.getIdToken(true);
+  } catch {
+    // proceed with current cached token
+  }
 
-    // Commit products in chunks (<= 200 writes per batch)
-    const chunkSize = 80;
-    for (let i = 0; i < INITIAL_PUBLIC_PRODUCTS.length; i += chunkSize) {
-      const slice = INITIAL_PUBLIC_PRODUCTS.slice(i, i + chunkSize);
-      const batch = writeBatch(db);
-      for (const p of slice) {
-        const {publicDoc, costDoc} = splitProductForFirestore({
-          ...p,
-          variants: p.variants.map((v) => ({
-            ...v,
-            costPrice: SEED_VARIANT_COSTS[v.id] ?? Math.round(v.price * 0.85),
-          })),
-        });
-        batch.set(doc(db, 'products', p.id), publicDoc);
-        batch.set(doc(db, 'productCosts', p.id), costDoc);
+  const {publicDoc: pubSettings, privateDoc: privSettings} = splitSettingsForFirestore(DEFAULT_STORE_SETTINGS, true);
+
+  try {
+    const pubRef = doc(db, 'store', 'public');
+    const pubSnap = await getDoc(pubRef);
+    if (pubSnap.exists()) {
+      const mergedPub = stripUndefined({
+        ...pubSnap.data(),
+        ...pubSettings,
+        catalogSeeded: true,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(pubRef, mergedPub);
+    } else {
+      await setDoc(pubRef, pubSettings);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'store/public');
+  }
+
+  try {
+    await setDoc(doc(db, 'store', 'private'), privSettings);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'store/private');
+  }
+
+  const prepared = INITIAL_PUBLIC_PRODUCTS.map((p) =>
+    splitProductForFirestore({
+      ...p,
+      variants: p.variants.map((v) => ({
+        ...v,
+        costPrice: SEED_VARIANT_COSTS[v.id] ?? Math.round(v.price * 0.85),
+      })),
+    })
+  );
+
+  // Commit products and productCosts in small chunks (25 docs per batch)
+  const chunkSize = 25;
+  for (let i = 0; i < prepared.length; i += chunkSize) {
+    const slice = prepared.slice(i, i + chunkSize);
+    const firstId = String(slice[0]?.publicDoc.id || i);
+    const lastId = String(slice[slice.length - 1]?.publicDoc.id || i + slice.length - 1);
+    try {
+      const prodBatch = writeBatch(db);
+      for (const item of slice) {
+        prodBatch.set(doc(db, 'products', String(item.publicDoc.id)), item.publicDoc);
       }
-      await batch.commit();
+      await prodBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `products/${firstId}..${lastId}`);
     }
 
-    await recordAuditLog(actor, 'INISIALISASI_KATALOG_CLOUD', 'products', `Menyimpan ${INITIAL_PUBLIC_PRODUCTS.length} produk awal ke Firebase Firestore.`);
-    return {ok: true, status: 200, storageMode: 'server', data: {seededCount: INITIAL_PUBLIC_PRODUCTS.length}};
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'products');
+    try {
+      const costBatch = writeBatch(db);
+      for (const item of slice) {
+        costBatch.set(doc(db, 'productCosts', String(item.costDoc.productId)), item.costDoc);
+      }
+      await costBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `productCosts/${firstId}..${lastId}`);
+    }
   }
+
+  await recordAuditLog(actor, 'INISIALISASI_KATALOG_CLOUD', 'products', `Menyimpan ${INITIAL_PUBLIC_PRODUCTS.length} produk awal ke Firebase Firestore.`);
+  return {ok: true, status: 200, storageMode: 'server', data: {seededCount: INITIAL_PUBLIC_PRODUCTS.length}};
 }
 
 export function subscribeStaffOrders(
@@ -530,6 +591,32 @@ export function subscribeStaffOrders(
     (error) => {
       if (onError) onError(error);
       else handleFirestoreError(error, OperationType.LIST, 'orders');
+    }
+  );
+}
+
+export async function restoreCurrentStaffSession(): Promise<{token: string; user: AuthUser} | null> {
+  if (!isFirebaseConfigured) return null;
+  const user = await resolveCurrentStaffMember();
+  const current = auth?.currentUser;
+  if (!user || !current) return null;
+  return {token: `firebase:${current.uid}`, user};
+}
+
+export function subscribePublicStoreSignal(onChanged: () => void): () => void {
+  if (!isFirebaseConfigured) return () => {};
+  let first = true;
+  return onSnapshot(
+    doc(db, 'store', 'public'),
+    () => {
+      if (first) {
+        first = false;
+        return;
+      }
+      onChanged();
+    },
+    () => {
+      // ignore transient listener errors on public signal
     }
   );
 }
@@ -1112,7 +1199,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
 
   // --- CUSTOMER PORTAL ---
   if (path === '/api/customer/me' && method === 'GET') {
-    const fbUser = auth?.currentUser;
+    const fbUser = auth?.currentUser ?? (await waitForAuthReady());
     if (!fbUser || !fbUser.emailVerified) {
       return {ok: false, status: 401, storageMode: 'server', data: {error: 'Silakan masuk dengan Google.'} as T};
     }
@@ -1139,7 +1226,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   if (path === '/api/customer/orders' && method === 'GET') {
-    const fbUser = auth?.currentUser;
+    const fbUser = auth?.currentUser ?? (await waitForAuthReady());
     if (!fbUser || !fbUser.emailVerified) {
       return {ok: false, status: 401, storageMode: 'server', data: {error: 'Silakan masuk dengan Google.'} as T};
     }
@@ -1151,7 +1238,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   if (path === '/api/customer/profile' && method === 'PATCH') {
-    const fbUser = auth?.currentUser;
+    const fbUser = auth?.currentUser ?? (await waitForAuthReady());
     if (!fbUser || !fbUser.emailVerified) {
       return {ok: false, status: 401, storageMode: 'server', data: {error: 'Silakan masuk dengan Google.'} as T};
     }
@@ -1214,7 +1301,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   const canReadCosts = isManager || ['GUDANG', 'PEMASOK', 'KEUANGAN'].includes(actor.role);
   const canReadOrders = isManager || ['KASIR', 'GUDANG', 'KURIR', 'KEUANGAN'].includes(actor.role);
   const canReadFinance = isManager || ['KEUANGAN', 'KASIR'].includes(actor.role);
-  const canReadSupply = isManager || ['GUDANG', 'PEMASOK'].includes(actor.role);
+  const canReadSupply = isManager || ['GUDANG', 'PEMASOK', 'KEUANGAN'].includes(actor.role);
   const canReadComplaints = isManager || ['KASIR', 'GUDANG'].includes(actor.role);
 
   if (path === '/api/ops/bootstrap' && method === 'GET') {
@@ -1222,20 +1309,20 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       await Promise.all([
         fetchMergedSettingsForStaff(),
         fetchProductsWithCosts(canReadCosts),
-        canReadOrders ? getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(100))) : Promise.resolve(null),
-        getDocs(query(collection(db, 'stockMovements'), orderBy('createdAt', 'desc'), limit(100))),
-        canReadSupply ? getDocs(query(collection(db, 'supplierDeliveries'), orderBy('createdAt', 'desc'), limit(100))) : Promise.resolve(null),
-        canReadFinance ? getDocs(query(collection(db, 'ledger'), orderBy('createdAt', 'desc'), limit(100))) : Promise.resolve(null),
-        canReadFinance ? getDocs(query(collection(db, 'kasbon'), limit(100))) : Promise.resolve(null),
-        canReadComplaints ? getDocs(query(collection(db, 'complaints'), orderBy('createdAt', 'desc'), limit(80))) : Promise.resolve(null),
-        isManager || actor.role === 'KASIR' ? getDocs(query(collection(db, 'shifts'), orderBy('openedAt', 'desc'), limit(30))) : Promise.resolve(null),
-        isManager ? getDocs(query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(80))) : Promise.resolve(null),
+        canReadOrders ? getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(1000))) : Promise.resolve(null),
+        getDocs(query(collection(db, 'stockMovements'), orderBy('createdAt', 'desc'), limit(500))),
+        canReadSupply ? getDocs(query(collection(db, 'supplierDeliveries'), orderBy('createdAt', 'desc'), limit(500))) : Promise.resolve(null),
+        canReadFinance ? getDocs(query(collection(db, 'ledger'), orderBy('createdAt', 'desc'), limit(1000))) : Promise.resolve(null),
+        canReadFinance ? getDocs(query(collection(db, 'kasbon'), limit(500))) : Promise.resolve(null),
+        canReadComplaints ? getDocs(query(collection(db, 'complaints'), orderBy('createdAt', 'desc'), limit(300))) : Promise.resolve(null),
+        isManager || actor.role === 'KASIR' ? getDocs(query(collection(db, 'shifts'), orderBy('openedAt', 'desc'), limit(120))) : Promise.resolve(null),
+        isManager ? getDocs(query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(300))) : Promise.resolve(null),
         isManager
-          ? getDocs(query(collection(db, 'approvalRequests'), orderBy('createdAt', 'desc'), limit(50)))
-          : getDocs(query(collection(db, 'approvalRequests'), where('requestedById', '==', actor.id), limit(30))),
-        getDocs(query(collection(db, 'staff'), limit(50))),
-        isManager ? getDocs(query(collection(db, 'staffInvites'), limit(50))) : Promise.resolve(null),
-        isManager ? getDocs(query(collection(db, 'customers'), limit(100))) : Promise.resolve(null),
+          ? getDocs(query(collection(db, 'approvalRequests'), orderBy('createdAt', 'desc'), limit(200)))
+          : getDocs(query(collection(db, 'approvalRequests'), where('requestedById', '==', actor.id), limit(100))),
+        getDocs(query(collection(db, 'staff'), limit(100))),
+        isManager ? getDocs(query(collection(db, 'staffInvites'), limit(100))) : Promise.resolve(null),
+        isManager ? getDocs(query(collection(db, 'customers'), limit(500))) : Promise.resolve(null),
       ]);
 
     const orders = ordSnap ? ordSnap.docs.map((d) => mapDocTimestamps<Order>(d.data())) : [];
@@ -1318,10 +1405,8 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     const current = await fetchMergedSettingsForStaff();
     const merged: StoreSettings = {...current, ...body};
     const {publicDoc, privateDoc} = splitSettingsForFirestore(merged);
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'store', 'public'), publicDoc, {merge: true});
-    batch.set(doc(db, 'store', 'private'), privateDoc, {merge: true});
-    await batch.commit();
+    await setDoc(doc(db, 'store', 'public'), publicDoc);
+    await setDoc(doc(db, 'store', 'private'), privateDoc);
     await recordAuditLog(actor, 'UBAH_PENGATURAN_TOKO', 'store/public', 'Memperbarui profil & pengaturan Toko Dimas Jaya');
     return {ok: true, status: 200, storageMode: 'server', data: {settings: merged} as T};
   }
@@ -1333,7 +1418,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     const current = await fetchPublicSettings();
     const updated = {...current, unitSettings: body.unitSettings || body};
     const {publicDoc} = splitSettingsForFirestore(updated);
-    await setDoc(doc(db, 'store', 'public'), publicDoc, {merge: true});
+    await setDoc(doc(db, 'store', 'public'), publicDoc);
     return {ok: true, status: 200, storageMode: 'server', data: {settings: updated} as T};
   }
 
@@ -1424,32 +1509,110 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   // --- PRODUCTS ---
+  const resolveSafeProductImage = (raw: unknown, category: string): string => {
+    const str = String(raw || '').trim();
+    const fallback =
+      (CATEGORY_FALLBACK_IMAGES as Record<string, string>)[category] ||
+      DEFAULT_STORE_SETTINGS.heroImage;
+    if (!str || str.startsWith('data:') || str.length > 600) {
+      return fallback;
+    }
+    return str;
+  };
+
   if (path === '/api/ops/products' && method === 'POST') {
     if (!isManager && actor.role !== 'GUDANG') {
       return {ok: false, status: 403, storageMode: 'server', data: {error: 'Akses ditolak.'} as T};
     }
-    const id = clampStr(body.id || safeId('prd'), 128).replace(/[^a-zA-Z0-9_-]/g, '-');
+    const name = clampStr(body.name, 160);
+    if (name.length < 2) {
+      return {ok: false, status: 400, storageMode: 'server', data: {error: 'Nama produk minimal 2 karakter.'} as T};
+    }
+    const category = clampStr(body.category || 'Sembako', 60) as Product['category'];
+    const sellByWeight = Boolean(body.sellByWeight);
+    const slugBase = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    const id = clampStr(body.id || `${slugBase || 'prd'}-${safeId('p').slice(-6)}`, 128).replace(/[^a-zA-Z0-9_-]/g, '-');
+
+    let variants: ProductVariant[] = [];
+    if (Array.isArray(body.variants) && body.variants.length > 0) {
+      variants = body.variants.map((v: Partial<ProductVariant>) => ({
+        id: clampStr(v.id || safeId('var'), 80).replace(/[^a-zA-Z0-9_-]/g, '-'),
+        label: clampStr(v.label || 'Satuan', 80),
+        sku: v.sku ? clampStr(v.sku, 60) : undefined,
+        price: Math.max(0, Number(v.price || 0)),
+        costPrice: Math.max(0, Number(v.costPrice || 0)),
+        stock: Math.max(0, Number(v.stock || 0)),
+        ...(sellByWeight ? {stockGrams: Math.max(0, Math.round(Number(v.stock || 0) * 1000))} : {}),
+        minStock: Math.max(0, Math.floor(Number(v.minStock ?? 5))),
+        expiryDate: v.expiryDate ? clampStr(v.expiryDate, 40) : undefined,
+      }));
+    } else {
+      const price = Math.max(0, Number(body.price ?? body.pricePerKg ?? 0));
+      if (price <= 0) {
+        return {ok: false, status: 400, storageMode: 'server', data: {error: 'Harga jual produk harus lebih dari Rp 0.'} as T};
+      }
+      const stockNum = Math.max(0, Number(body.stock || 0));
+      variants = [
+        {
+          id: safeId('var'),
+          label: clampStr(
+            body.variantLabel || (sellByWeight ? 'Timbang (per kg)' : '1 Pcs'),
+            80
+          ),
+          sku: body.sku ? clampStr(body.sku, 60) : undefined,
+          price,
+          costPrice: Math.max(0, Number(body.costPrice || 0)),
+          stock: stockNum,
+          ...(sellByWeight ? {stockGrams: Math.round(stockNum * 1000)} : {}),
+          minStock: Math.max(0, Math.floor(Number(body.minStock ?? 5))),
+          expiryDate: body.expiryDate ? clampStr(body.expiryDate, 40) : undefined,
+        },
+      ];
+    }
+
+    const rawPricePerKg = Number(body.pricePerKg ?? variants[0].price ?? 0);
     const product: Product = {
       id,
-      name: clampStr(body.name, 160),
-      category: body.category || 'Sembako',
-      unitSummary: clampStr(body.unitSummary || 'pcs', 120),
+      name,
+      category,
+      unitSummary: clampStr(
+        body.unitSummary ||
+          (sellByWeight ? 'Pilih timbangan: 1 ons – 5 kg' : variants[0].label),
+        120
+      ),
       availability: 'Stok Tersedia',
       description: clampStr(body.description || '', 1000),
-      image: clampStr(body.image || DEFAULT_STORE_SETTINGS.heroImage, 600),
-      imageAlt: clampStr(body.imageAlt || body.name, 240),
-      sellByWeight: Boolean(body.sellByWeight),
-      pricePerKg: body.sellByWeight ? Number(body.pricePerKg || 0) : undefined,
-      variants: Array.isArray(body.variants) && body.variants.length > 0 ? body.variants : [],
+      image: resolveSafeProductImage(body.image, category),
+      imageAlt: clampStr(body.imageAlt || name, 240),
+      sellByWeight,
+      pricePerKg: sellByWeight ? Math.max(0, rawPricePerKg) : undefined,
+      variants,
     };
     syncProductAvailability(product);
     const {publicDoc, costDoc} = splitProductForFirestore(product);
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'products', id), publicDoc);
-    batch.set(doc(db, 'productCosts', id), costDoc);
-    await batch.commit();
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'products', id), publicDoc);
+      batch.set(doc(db, 'productCosts', id), costDoc);
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
+    }
     await recordAuditLog(actor, 'TAMBAH_PRODUK', id, `Menambahkan ${product.name}`);
-    return {ok: true, status: 201, storageMode: 'server', data: {product} as T};
+    const marginWarning =
+      (variants[0].costPrice ?? 0) >= variants[0].price
+        ? `Peringatan margin negatif/impas pada ${product.name}: Harga modal >= harga jual.`
+        : undefined;
+    return {
+      ok: true,
+      status: 201,
+      storageMode: 'server',
+      data: {product, ...(marginWarning ? {marginWarning} : {})} as T,
+    };
   }
 
   const productMatch = path.match(/^\/api\/ops\/products\/([^/]+)$/);
@@ -1467,7 +1630,14 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     const snap = await getDoc(doc(db, 'products', productId));
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
     const existing = mapDocTimestamps<Product>(snap.data());
-    const merged: Product = {...existing, ...body, id: productId};
+    const nextCategory = clampStr(body.category || existing.category, 60) as Product['category'];
+    const merged: Product = {
+      ...existing,
+      ...body,
+      id: productId,
+      category: nextCategory,
+      image: body.image !== undefined ? resolveSafeProductImage(body.image, nextCategory) : existing.image,
+    };
     syncProductAvailability(merged);
     const {publicDoc, costDoc} = splitProductForFirestore(merged);
     const batch = writeBatch(db);
@@ -1477,15 +1647,94 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     return {ok: true, status: 200, storageMode: 'server', data: {product: merged} as T};
   }
 
-  const variantMatch = path.match(/^\/api\/ops\/products\/([^/]+)\/variant\/([^/]+)(\/discount)?$/);
-  if (variantMatch && method === 'PATCH') {
-    const [, productId, variantId, isDiscount] = variantMatch;
+  const addVariantsMatch = path.match(/^\/api\/ops\/products\/([^/]+)\/variants$/);
+  if (addVariantsMatch && method === 'POST') {
+    if (!isManager && actor.role !== 'GUDANG') {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Akses ditolak.'} as T};
+    }
+    const productId = decodeURIComponent(addVariantsMatch[1]);
     const snap = await getDoc(doc(db, 'products', productId));
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
     const product = mapDocTimestamps<Product>(snap.data());
+    const costSnap = await getDoc(doc(db, 'productCosts', productId)).catch(() => null);
+    const existingCosts = (costSnap?.exists() ? costSnap.data().variantCosts : {}) as Record<string, number>;
+    const stockNum = Math.max(0, Number(body.stock || 0));
+    const newVariant: ProductVariant = {
+      id: safeId('var'),
+      label: clampStr(body.label || 'Kemasan Baru', 80),
+      sku: body.sku ? clampStr(body.sku, 60) : undefined,
+      price: Math.max(0, Number(body.price || 0)),
+      costPrice: Math.max(0, Number(body.costPrice || 0)),
+      stock: stockNum,
+      ...(product.sellByWeight ? {stockGrams: Math.round(stockNum * 1000)} : {}),
+      minStock: Math.max(0, Math.floor(Number(body.minStock ?? 4))),
+      expiryDate: body.expiryDate ? clampStr(body.expiryDate, 40) : undefined,
+    };
+    product.variants = [
+      ...product.variants.map((v) => ({...v, costPrice: Number(existingCosts[v.id] ?? v.costPrice ?? 0)})),
+      newVariant,
+    ];
+    syncProductAvailability(product);
+    const {publicDoc, costDoc} = splitProductForFirestore(product);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'products', productId), publicDoc);
+    batch.set(doc(db, 'productCosts', productId), costDoc);
+    await batch.commit();
+    return {ok: true, status: 201, storageMode: 'server', data: {product, variant: newVariant} as T};
+  }
+
+  const variantMatch = path.match(/^\/api\/ops\/products\/([^/]+)\/variant\/([^/]+)(\/discount)?$/);
+  if (variantMatch && (method === 'PATCH' || method === 'POST' || method === 'DELETE')) {
+    const [, rawProductId, rawVariantId, isDiscount] = variantMatch;
+    const productId = decodeURIComponent(rawProductId);
+    const variantId = decodeURIComponent(rawVariantId);
+    const snap = await getDoc(doc(db, 'products', productId));
+    if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
+    const product = mapDocTimestamps<Product>(snap.data());
+    const costSnap = await getDoc(doc(db, 'productCosts', productId)).catch(() => null);
+    const existingCosts = (costSnap?.exists() ? costSnap.data().variantCosts : {}) as Record<string, number>;
+    product.variants = product.variants.map((v) => ({
+      ...v,
+      costPrice: Number(existingCosts[v.id] ?? v.costPrice ?? 0),
+    }));
     const vIdx = product.variants.findIndex((v) => v.id === variantId);
     if (vIdx === -1) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Varian tidak ditemukan.'} as T};
-    if (isDiscount) {
+
+    if (method === 'DELETE' && !isDiscount) {
+      if (product.variants.length <= 1) {
+        return {ok: false, status: 400, storageMode: 'server', data: {error: 'Minimal harus tersisa 1 varian pada setiap produk.'} as T};
+      }
+      product.variants.splice(vIdx, 1);
+    } else if (isDiscount && method === 'POST') {
+      const target = product.variants[vIdx];
+      if (body.mode === 'RESTORE') {
+        const restored = target.compareAtPrice && target.compareAtPrice > 0 ? target.compareAtPrice : target.price;
+        product.variants[vIdx] = {
+          ...target,
+          price: restored,
+          compareAtPrice: undefined,
+          discountReason: undefined,
+          discountNote: undefined,
+        };
+      } else {
+        const basePrice = target.compareAtPrice && target.compareAtPrice > target.price ? target.compareAtPrice : target.price;
+        const val = Number(body.discountValue || 0);
+        const nextPrice =
+          body.discountType === 'PERCENT'
+            ? Math.max(100, Math.round(basePrice * (1 - Math.min(90, Math.max(0, val)) / 100)))
+            : Math.max(100, Math.round(val));
+        product.variants[vIdx] = {
+          ...target,
+          price: nextPrice,
+          compareAtPrice: basePrice,
+          discountReason: body.reason || undefined,
+          discountNote: body.note ? clampStr(body.note, 200) : undefined,
+        };
+      }
+      if (product.sellByWeight && vIdx === 0) {
+        product.pricePerKg = product.variants[vIdx].price;
+      }
+    } else if (isDiscount) {
       product.variants[vIdx] = {
         ...product.variants[vIdx],
         price: Number(body.price ?? product.variants[vIdx].price),
@@ -1507,51 +1756,87 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     const {publicDoc, costDoc} = splitProductForFirestore(product);
     const batch = writeBatch(db);
     batch.set(doc(db, 'products', productId), publicDoc);
-    if (body.costPrice !== undefined) batch.set(doc(db, 'productCosts', productId), costDoc, {merge: true});
+    batch.set(doc(db, 'productCosts', productId), costDoc);
     await batch.commit();
     return {ok: true, status: 200, storageMode: 'server', data: {product} as T};
   }
 
-  const addVariantMatch = path.match(/^\/api\/ops\/products\/([^/]+)\/variants$/);
-  if (addVariantMatch && method === 'POST') {
-    const productId = decodeURIComponent(addVariantMatch[1]);
-    const snap = await getDoc(doc(db, 'products', productId));
-    if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
-    const product = mapDocTimestamps<Product>(snap.data());
-    const newVar: ProductVariant = {
-      id: safeId('var'),
-      label: clampStr(body.label || 'Varian Baru', 80),
-      price: Math.max(0, Number(body.price || 0)),
-      costPrice: Math.max(0, Number(body.costPrice || 0)),
-      stock: Math.max(0, Number(body.stock || 0)),
-      minStock: Math.max(0, Number(body.minStock || 5)),
-      sku: body.sku ? clampStr(body.sku, 60) : undefined,
-    };
-    product.variants.push(newVar);
-    syncProductAvailability(product);
-    const {publicDoc, costDoc} = splitProductForFirestore(product);
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'products', productId), publicDoc);
-    batch.set(doc(db, 'productCosts', productId), costDoc, {merge: true});
-    await batch.commit();
-    return {ok: true, status: 201, storageMode: 'server', data: {product} as T};
-  }
-
   // --- STOCK ADJUST ---
   if (path === '/api/ops/stock' && method === 'POST') {
-    const {productId, variantId, type, quantityDelta, note} = body;
+    if (!isManager && actor.role !== 'GUDANG') {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Gudang / Pimpinan.'} as T};
+    }
+    const {productId, variantId, note} = body;
+    const rawType = String(body.type || 'MASUK').toUpperCase();
+    const type: 'MASUK' | 'KELUAR' | 'OPNAME' | 'RETUR' | 'RUSAK' =
+      ['MASUK', 'KELUAR', 'OPNAME', 'RETUR', 'RUSAK'].includes(rawType)
+        ? (rawType as 'MASUK' | 'KELUAR' | 'OPNAME' | 'RETUR' | 'RUSAK')
+        : 'MASUK';
     const snap = await getDoc(doc(db, 'products', String(productId)));
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
     const product = mapDocTimestamps<Product>(snap.data());
+    const costSnap = await getDoc(doc(db, 'productCosts', product.id)).catch(() => null);
+    const existingCosts = (costSnap?.exists() ? costSnap.data().variantCosts : {}) as Record<string, number>;
     const variant = product.variants.find((v) => v.id === variantId);
     if (!variant) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Varian tidak ditemukan.'} as T};
-    const delta = Number(quantityDelta || 0);
-    if (product.sellByWeight) {
-      const nextGrams = Math.max(0, getVariantStockGrams(variant) + Math.round(delta * 1000));
-      setVariantStockGrams(variant, nextGrams);
+
+    const isWeighedStock = Boolean(product.sellByWeight || typeof variant.stockGrams === 'number');
+    let delta = 0;
+    if (body.quantity !== undefined && body.quantityDelta === undefined) {
+      const rawQty = Number(body.quantity ?? 0);
+      if (!Number.isFinite(rawQty)) {
+        return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jumlah stok tidak valid.'} as T};
+      }
+      const quantity = isWeighedStock ? Math.round(rawQty * 1000) / 1000 : Math.floor(rawQty);
+      if (type === 'MASUK' || type === 'RETUR') {
+        if (quantity <= 0) {
+          return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jumlah stok masuk harus lebih dari 0.'} as T};
+        }
+        delta = quantity;
+        if (isWeighedStock) {
+          setVariantStockGrams(variant, getVariantStockGrams(variant) + Math.round(quantity * 1000));
+        } else {
+          variant.stock = Math.max(0, variant.stock + quantity);
+        }
+      } else if (type === 'RUSAK' || type === 'KELUAR') {
+        if (isWeighedStock) {
+          const curGrams = getVariantStockGrams(variant);
+          const dmgGrams = Math.round(quantity * 1000);
+          if (dmgGrams <= 0 || dmgGrams > curGrams) {
+            return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jumlah barang keluar/rusak melebihi stok.'} as T};
+          }
+          setVariantStockGrams(variant, curGrams - dmgGrams);
+        } else {
+          if (quantity <= 0 || quantity > variant.stock) {
+            return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jumlah barang keluar/rusak melebihi stok.'} as T};
+          }
+          variant.stock = Math.max(0, variant.stock - quantity);
+        }
+        delta = -quantity;
+      } else {
+        // OPNAME sets exact target stock
+        if (quantity < 0) {
+          return {ok: false, status: 400, storageMode: 'server', data: {error: 'Hasil opname tidak boleh negatif.'} as T};
+        }
+        if (isWeighedStock) {
+          const prevKg = Math.round((getVariantStockGrams(variant) / 1000) * 1000) / 1000;
+          delta = Math.round((quantity - prevKg) * 1000) / 1000;
+          setVariantStockGrams(variant, Math.round(quantity * 1000));
+        } else {
+          delta = quantity - variant.stock;
+          variant.stock = quantity;
+        }
+      }
     } else {
-      variant.stock = Math.max(0, variant.stock + Math.round(delta));
+      delta = Number(body.quantityDelta || 0);
+      if (isWeighedStock) {
+        const nextGrams = Math.max(0, getVariantStockGrams(variant) + Math.round(delta * 1000));
+        setVariantStockGrams(variant, nextGrams);
+      } else {
+        variant.stock = Math.max(0, variant.stock + Math.round(delta));
+      }
     }
+
     syncProductAvailability(product);
     const {publicDoc} = splitProductForFirestore(product);
     const moveId = safeId('stk');
@@ -1560,13 +1845,92 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     batch.set(doc(db, 'stockMovements', moveId), {
       id: moveId,
       productId: product.id,
-      productName: product.name,
+      productName: clampStr(product.name, 160),
       variantId: variant.id,
-      variantLabel: variant.label,
-      type: ['MASUK', 'KELUAR', 'OPNAME', 'RETUR', 'RUSAK'].includes(type) ? type : 'OPNAME',
+      variantLabel: clampStr(variant.label, 120),
+      type,
       quantityDelta: delta,
       note: clampStr(note, 400),
-      actorName: actor.displayName,
+      actorName: clampStr(actor.displayName || 'Petugas', 120),
+      actorUid: actor.id,
+      createdAt: serverTimestamp(),
+    });
+    if (type === 'MASUK' && body.recordExpense && delta > 0) {
+      const unitCost = Number(body.unitCost ?? existingCosts[variant.id] ?? 0);
+      const expenseAmount = Math.round(unitCost * delta);
+      if (expenseAmount > 0 && canReadFinance) {
+        const lId = safeId('ldg');
+        batch.set(doc(db, 'ledger', lId), {
+          id: lId,
+          type: 'KELUAR',
+          category: 'Kulakan Barang',
+          description: clampStr(`Restok ${product.name} (${variant.label}) +${delta}`, 500),
+          amount: expenseAmount,
+          paymentMethod: clampStr(body.paymentMethod || 'TUNAI', 60),
+          actorName: clampStr(actor.displayName || 'Petugas', 120),
+          actorUid: actor.id,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+    return {ok: true, status: 200, storageMode: 'server', data: {product} as T};
+  }
+
+  // --- STOCK CONVERT (Pecah Kemasan Grosir -> Eceran) ---
+  if (path === '/api/ops/stock/convert' && method === 'POST') {
+    if (!isManager && actor.role !== 'GUDANG') {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Gudang / Pimpinan.'} as T};
+    }
+    const {productId, sourceVariantId, targetVariantId, note} = body;
+    const sourceQty = Math.max(0, Math.floor(Number(body.sourceQty || 0)));
+    const targetPerSource = Math.max(0, Math.floor(Number(body.targetPerSource || 0)));
+    if (sourceQty <= 0 || targetPerSource <= 0 || sourceVariantId === targetVariantId) {
+      return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jumlah konversi atau pilihan varian tidak valid.'} as T};
+    }
+    const snap = await getDoc(doc(db, 'products', String(productId)));
+    if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
+    const product = mapDocTimestamps<Product>(snap.data());
+    const srcVar = product.variants.find((v) => v.id === sourceVariantId);
+    const dstVar = product.variants.find((v) => v.id === targetVariantId);
+    if (!srcVar || !dstVar) {
+      return {ok: false, status: 404, storageMode: 'server', data: {error: 'Varian asal atau tujuan tidak ditemukan.'} as T};
+    }
+    if (srcVar.stock < sourceQty) {
+      return {ok: false, status: 400, storageMode: 'server', data: {error: `Stok ${srcVar.label} tidak cukup (tersisa ${srcVar.stock}).`} as T};
+    }
+    const addedQty = sourceQty * targetPerSource;
+    srcVar.stock -= sourceQty;
+    dstVar.stock += addedQty;
+    syncProductAvailability(product);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'products', product.id), splitProductForFirestore(product).publicDoc);
+    const moveOutId = safeId('stk');
+    const moveInId = safeId('stk');
+    const reason = clampStr(note || `Pecah ${sourceQty} ${srcVar.label} -> ${addedQty} ${dstVar.label}`, 400);
+    batch.set(doc(db, 'stockMovements', moveOutId), {
+      id: moveOutId,
+      productId: product.id,
+      productName: clampStr(product.name, 160),
+      variantId: srcVar.id,
+      variantLabel: clampStr(srcVar.label, 120),
+      type: 'KELUAR',
+      quantityDelta: -sourceQty,
+      note: reason,
+      actorName: clampStr(actor.displayName || 'Petugas', 120),
+      actorUid: actor.id,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'stockMovements', moveInId), {
+      id: moveInId,
+      productId: product.id,
+      productName: clampStr(product.name, 160),
+      variantId: dstVar.id,
+      variantLabel: clampStr(dstVar.label, 120),
+      type: 'MASUK',
+      quantityDelta: addedQty,
+      note: reason,
+      actorName: clampStr(actor.displayName || 'Petugas', 120),
       actorUid: actor.id,
       createdAt: serverTimestamp(),
     });
@@ -1664,10 +2028,18 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       const {publicDoc} = splitProductForFirestore(prod);
       batch.set(doc(db, 'products', prod.id), publicDoc);
     }
-    batch.set(doc(db, 'orders', orderId), stripUndefined({...orderObj, createdAt: serverTimestamp(), updatedAt: serverTimestamp()}));
+    batch.set(
+      doc(db, 'orders', orderId),
+      stripUndefined({
+        ...orderObj,
+        items: orderItems.map(({costPrice: _c, ...rest}) => stripUndefined(rest)),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
     batch.set(doc(db, 'orderTracks', trackId), buildOrderTrackProjection(orderObj, orderId, true));
     if (paymentMethod === 'KASBON') {
-      const kId = safeId('ksb');
+      const kId = `ksb_${orderId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 100)}`;
       batch.set(doc(db, 'kasbon', kId), {
         id: kId,
         customerName: orderObj.customerName,
@@ -1678,16 +2050,23 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
         note: `Kasbon POS #${orderNumber}`,
         updatedAt: serverTimestamp(),
       });
-    } else {
-      const lId = safeId('ldg');
+    } else if (total > 0) {
+      const lId = deterministicLedgerId('ord', orderId);
       batch.set(doc(db, 'ledger', lId), {
         id: lId,
         type: 'MASUK',
-        category: 'Penjualan Toko',
-        description: `Transaksi Kasir #${orderNumber} (${orderObj.customerName})`,
+        category:
+          paymentMethod === 'TRANSFER'
+            ? 'Penjualan Transfer Bank'
+            : paymentMethod === 'EWALLET'
+              ? 'Penjualan E-Wallet'
+              : paymentMethod === 'QRIS'
+                ? 'Penjualan QRIS'
+                : 'Penjualan Toko',
+        description: clampStr(`Transaksi Kasir #${orderNumber} (${orderObj.customerName})`, 500),
         amount: total,
         paymentMethod,
-        actorName: actor.displayName,
+        actorName: clampStr(actor.displayName || 'Kasir', 120),
         actorUid: actor.id,
         createdAt: serverTimestamp(),
       });
@@ -1698,7 +2077,9 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   // --- ORDER STATUS / PAYMENT / TRACKING / COURIER ---
-  const orderActionMatch = path.match(/^\/api\/ops\/orders\/([^/]+)\/(status|confirm-payment|tracking|assign-courier|delivery-fee|whatsapp)$/);
+  const orderActionMatch = path.match(
+    /^\/api\/ops\/orders\/([^/]+)\/(status|confirm-payment|qris-confirm|tracking|assign-courier|delivery-fee|whatsapp)$/
+  );
   if (orderActionMatch) {
     const [, orderId, action] = orderActionMatch;
     const ordRef = doc(db, 'orders', decodeURIComponent(orderId));
@@ -1706,79 +2087,209 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Pesanan tidak ditemukan.'} as T};
     const order = mapDocTimestamps<Order & {trackId?: string; stockDeducted?: boolean}>(snap.data());
     const trackId = order.trackId || buildTrackId(order.orderNumber, order.phone);
+    const trackRef = doc(db, 'orderTracks', trackId);
+    const isNonCash = (pm: string) => ['QRIS', 'TRANSFER', 'EWALLET'].includes(pm);
+    const hasExistingOrderLedger = async (ordId: string): Promise<boolean> => {
+      try {
+        const lSnap = await getDoc(doc(db, 'ledger', deterministicLedgerId('ord', ordId)));
+        return lSnap.exists();
+      } catch {
+        return false;
+      }
+    };
     const settings = await fetchPublicSettings();
     const batch = writeBatch(db);
 
     if (action === 'status' && method === 'PATCH') {
       const nextStatus = String(body.status || '').toUpperCase() as OrderStatus;
+      const wasPaidBefore = order.paymentStatus === 'LUNAS';
+      const nowIso = new Date().toISOString();
+      const canModifyStockAndHandledBy = isManager || actor.role === 'KASIR' || actor.role === 'GUDANG';
       order.status = nextStatus;
-      const updates: Record<string, unknown> = {status: nextStatus, handledBy: actor.displayName, updatedAt: serverTimestamp()};
-      // Deduct stock when moving out of MENUNGGU for the first time
-      if (!order.stockDeducted && ['DISIAPKAN', 'DIANTAR', 'SELESAI'].includes(nextStatus)) {
+      const updates: Record<string, unknown> = {status: nextStatus, updatedAt: serverTimestamp()};
+      if (canModifyStockAndHandledBy) {
+        updates.handledBy = actor.displayName;
+      } else if (actor.role === 'KURIR') {
+        updates.courierName = order.courierName || actor.displayName;
+      }
+      // Deduct stock when moving out of MENUNGGU for the first time (never by KURIR due to rules)
+      if (canModifyStockAndHandledBy && !order.stockDeducted && ['DISIAPKAN', 'DIANTAR', 'SELESAI'].includes(nextStatus)) {
         const prods = await fetchPublicProducts();
+        const touched = new Map<string, Product>();
         for (const item of order.items) {
-          const p = prods.find((x) => x.id === item.productId);
+          const p = touched.get(item.productId) || prods.find((x) => x.id === item.productId);
           const v = p?.variants.find((x) => x.id === item.variantId);
           if (p && v) {
             applyStockDelta(v, item, -1);
             syncProductAvailability(p);
-            batch.set(doc(db, 'products', p.id), splitProductForFirestore(p).publicDoc);
+            touched.set(p.id, p);
           }
         }
+        for (const p of touched.values()) {
+          batch.set(doc(db, 'products', p.id), splitProductForFirestore(p).publicDoc);
+        }
         updates.stockDeducted = true;
+        order.stockDeducted = true;
       }
       // Restore stock if cancelling a deducted order
-      if (order.stockDeducted && nextStatus === 'DIBATALKAN') {
+      if (canModifyStockAndHandledBy && order.stockDeducted && nextStatus === 'DIBATALKAN') {
         const prods = await fetchPublicProducts();
+        const touched = new Map<string, Product>();
         for (const item of order.items) {
-          const p = prods.find((x) => x.id === item.productId);
+          const p = touched.get(item.productId) || prods.find((x) => x.id === item.productId);
           const v = p?.variants.find((x) => x.id === item.variantId);
           if (p && v) {
             applyStockDelta(v, item, 1);
             syncProductAvailability(p);
-            batch.set(doc(db, 'products', p.id), splitProductForFirestore(p).publicDoc);
+            touched.set(p.id, p);
           }
         }
+        for (const p of touched.values()) {
+          batch.set(doc(db, 'products', p.id), splitProductForFirestore(p).publicDoc);
+        }
         updates.stockDeducted = false;
+        order.stockDeducted = false;
       }
-      if (nextStatus === 'SELESAI' && order.paymentMethod === 'COD') {
-        updates.paymentStatus = 'LUNAS';
+      if (nextStatus === 'DIBATALKAN') {
+        if (order.qris && order.qris.gatewayStatus === 'PENDING') {
+          order.qris = {...order.qris, gatewayStatus: 'EXPIRED'};
+          updates.qris = order.qris;
+        }
+        if (wasPaidBefore) {
+          const isUnsettledCashCod =
+            order.deliveryMethod === 'cod' &&
+            !isNonCash(order.paymentMethod) &&
+            order.paymentMethod !== 'KASBON' &&
+            !order.codSettledAt;
+          order.paymentStatus = 'BELUM_BAYAR';
+          updates.paymentStatus = 'BELUM_BAYAR';
+          if (isUnsettledCashCod) {
+            order.codCollectedAt = undefined;
+            updates.codCollectedAt = null;
+          }
+        }
+      }
+      if (nextStatus === 'SELESAI') {
         order.paymentStatus = 'LUNAS';
-        updates.codCollectedAt = new Date().toISOString();
+        updates.paymentStatus = 'LUNAS';
+        if (order.qris && order.qris.gatewayStatus === 'PENDING') {
+          order.qris = {...order.qris, gatewayStatus: 'PAID', paidAt: nowIso};
+          updates.qris = order.qris;
+        }
+        const isCashCodDelivery =
+          order.deliveryMethod === 'cod' &&
+          !isNonCash(order.paymentMethod) &&
+          order.paymentMethod !== 'KASBON';
+        if (isCashCodDelivery) {
+          // Cash stays in courier's hand until settled via POST /api/ops/courier/settle-cod
+          const collectedAt = order.codCollectedAt || nowIso;
+          order.codCollectedAt = collectedAt;
+          updates.codCollectedAt = collectedAt;
+        } else if (!wasPaidBefore && order.paymentMethod !== 'KASBON' && Number(order.total || 0) > 0) {
+          // Pickup cash paid directly at warung OR non-cash not yet confirmed -> log to ledger once
+          const alreadyLogged = await hasExistingOrderLedger(order.id);
+          if (!alreadyLogged) {
+            const lId = deterministicLedgerId('ord', order.id);
+            batch.set(doc(db, 'ledger', lId), {
+              id: lId,
+              type: 'MASUK',
+              category:
+                order.paymentMethod === 'TRANSFER'
+                  ? 'Penjualan Transfer Bank'
+                  : order.paymentMethod === 'EWALLET'
+                    ? 'Penjualan E-Wallet'
+                    : order.paymentMethod === 'QRIS'
+                      ? 'Penjualan QRIS'
+                      : 'Penjualan Toko',
+              description: clampStr(`Pesanan #${order.orderNumber} (${order.customerName})`, 500),
+              amount: Number(order.total),
+              paymentMethod: order.paymentMethod === 'COD' ? 'TUNAI' : order.paymentMethod,
+              actorName: clampStr(actor.displayName || 'Petugas', 120),
+              actorUid: actor.id,
+              createdAt: serverTimestamp(),
+            });
+          }
+        }
       }
       batch.update(ordRef, updates);
-      batch.update(
-        doc(db, 'orderTracks', trackId),
-        stripUndefined({
-          status: order.status,
-          paymentStatus: order.paymentStatus,
-          updatedAt: serverTimestamp(),
-        })
-      );
+      const trackSnap = await getDoc(trackRef);
+      if (trackSnap.exists()) {
+        batch.update(
+          trackRef,
+          stripUndefined({
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      }
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
 
-    if (action === 'confirm-payment' && method === 'POST') {
+    if ((action === 'confirm-payment' || action === 'qris-confirm') && (method === 'PATCH' || method === 'POST')) {
+      if (!canReadFinance) {
+        return {ok: false, status: 403, storageMode: 'server', data: {error: 'Akses ditolak.'} as T};
+      }
+      if (!isNonCash(order.paymentMethod)) {
+        return {
+          ok: false,
+          status: 400,
+          storageMode: 'server',
+          data: {error: 'Konfirmasi ini untuk pesanan non-tunai (QRIS / Transfer / E-Wallet). Untuk COD tunai gunakan Setoran Tunai Kurir (COD).'} as T,
+        };
+      }
+      if (order.status === 'DIBATALKAN') {
+        return {
+          ok: false,
+          status: 409,
+          storageMode: 'server',
+          data: {error: 'Pesanan sudah dibatalkan dan tidak dapat dikonfirmasi lunas.'} as T,
+        };
+      }
+      const nowIso = new Date().toISOString();
+      const orderUpdates: Record<string, unknown> = {paymentStatus: 'LUNAS', updatedAt: serverTimestamp()};
+      if (order.qris) {
+        order.qris = {...order.qris, gatewayStatus: 'PAID', paidAt: nowIso};
+        orderUpdates.qris = order.qris;
+      }
       order.paymentStatus = 'LUNAS';
-      batch.update(ordRef, {paymentStatus: 'LUNAS', updatedAt: serverTimestamp()});
-      batch.update(doc(db, 'orderTracks', trackId), {
-        paymentStatus: 'LUNAS',
-        updatedAt: serverTimestamp(),
-      });
-      const lId = safeId('ldg');
-      batch.set(doc(db, 'ledger', lId), {
-        id: lId,
-        type: 'MASUK',
-        category: 'Penjualan Online',
-        description: `Konfirmasi Bayar #${order.orderNumber} (${order.customerName})`,
-        amount: order.total,
-        paymentMethod: order.paymentMethod,
-        actorName: actor.displayName,
-        actorUid: actor.id,
-        createdAt: serverTimestamp(),
-      });
+      batch.update(ordRef, orderUpdates);
+      const trackSnap = await getDoc(trackRef);
+      if (trackSnap.exists()) {
+        batch.update(trackRef, {
+          paymentStatus: 'LUNAS',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const alreadyLogged = await hasExistingOrderLedger(order.id);
+      if (!alreadyLogged && Number(order.total || 0) > 0) {
+        const lId = deterministicLedgerId('ord', order.id);
+        const catLabel =
+          order.paymentMethod === 'TRANSFER'
+            ? 'Penjualan Transfer Bank'
+            : order.paymentMethod === 'EWALLET'
+              ? 'Penjualan E-Wallet'
+              : 'Penjualan QRIS';
+        batch.set(doc(db, 'ledger', lId), {
+          id: lId,
+          type: 'MASUK',
+          category: catLabel,
+          description: clampStr(`Verifikasi ${order.paymentMethod} #${order.orderNumber} (${order.customerName})`, 500),
+          amount: Number(order.total),
+          paymentMethod: order.paymentMethod,
+          actorName: clampStr(actor.displayName || 'Petugas', 120),
+          actorUid: actor.id,
+          createdAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
+      await recordAuditLog(
+        actor,
+        'KONFIRMASI_PEMBAYARAN',
+        order.orderNumber,
+        `Verifikasi ${order.paymentMethod} Lunas Rp ${Number(order.total || 0).toLocaleString('id-ID')}`
+      );
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
 
@@ -1794,10 +2305,13 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       };
       if (body.courierName) order.courierName = clampStr(body.courierName, 120);
       batch.update(ordRef, stripUndefined({tracking: order.tracking, courierName: order.courierName, updatedAt: serverTimestamp()}));
-      batch.update(
-        doc(db, 'orderTracks', trackId),
-        stripUndefined({tracking: order.tracking, courierName: order.courierName, updatedAt: serverTimestamp()})
-      );
+      const trackSnap = await getDoc(trackRef);
+      if (trackSnap.exists()) {
+        batch.update(
+          trackRef,
+          stripUndefined({tracking: order.tracking, courierName: order.courierName, updatedAt: serverTimestamp()})
+        );
+      }
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1812,10 +2326,13 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
         courierName: order.courierName,
         updatedAt: serverTimestamp(),
       });
-      batch.update(doc(db, 'orderTracks', trackId), {
-        courierName: order.courierName,
-        updatedAt: serverTimestamp(),
-      });
+      const trackSnap = await getDoc(trackRef);
+      if (trackSnap.exists()) {
+        batch.update(trackRef, {
+          courierName: order.courierName,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1825,11 +2342,14 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       order.deliveryFee = fee;
       order.total = Math.max(0, order.subtotal - (order.discountAmount || 0) + fee);
       batch.update(ordRef, {deliveryFee: fee, total: order.total, updatedAt: serverTimestamp()});
-      batch.update(doc(db, 'orderTracks', trackId), {
-        deliveryFee: fee,
-        total: order.total,
-        updatedAt: serverTimestamp(),
-      });
+      const trackSnap = await getDoc(trackRef);
+      if (trackSnap.exists()) {
+        batch.update(trackRef, {
+          deliveryFee: fee,
+          total: order.total,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
       return {ok: true, status: 200, storageMode: 'server', data: {order} as T};
     }
@@ -1840,6 +2360,140 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
       await updateDoc(ordRef, {whatsappNotifications: list, updatedAt: serverTimestamp()});
       return {ok: true, status: 200, storageMode: 'server', data: {notification: notif, waLink: notif.waLink} as T};
     }
+  }
+
+  // --- SETTLE COURIER COD CASH INTO STORE LEDGER ---
+  if (path === '/api/ops/courier/settle-cod' && method === 'POST') {
+    if (!canReadFinance) {
+      return {
+        ok: false,
+        status: 403,
+        storageMode: 'server',
+        data: {error: 'Khusus Kasir / Keuangan / Pimpinan.'} as T,
+      };
+    }
+    const requestedIds: string[] = Array.isArray(body.orderIds)
+      ? Array.from(new Set<string>(body.orderIds.map((id: unknown) => String(id || '').trim()).filter(Boolean)))
+      : body.orderId
+        ? [String(body.orderId).trim()]
+        : [];
+
+    // O(k) targeted fetch when orderIds are passed; bounded query otherwise (never full-scan 3 yrs of orders!)
+    const candidateOrders: Array<Order & {trackId?: string}> = [];
+    if (requestedIds.length > 0) {
+      const snaps = await Promise.all(requestedIds.map((id) => getDoc(doc(db, 'orders', id))));
+      for (const s of snaps) {
+        if (s.exists()) {
+          candidateOrders.push(mapDocTimestamps<Order & {trackId?: string}>(s.data()));
+        }
+      }
+    } else {
+      const ordersSnap = await getDocs(
+        query(collection(db, 'orders'), where('status', '==', 'SELESAI'), limit(250))
+      );
+      for (const d of ordersSnap.docs) {
+        candidateOrders.push(mapDocTimestamps<Order & {trackId?: string}>(d.data()));
+      }
+    }
+
+    const targets = candidateOrders.filter(
+      (o) =>
+        o.deliveryMethod === 'cod' &&
+        o.status === 'SELESAI' &&
+        (o.paymentMethod === 'COD' || o.paymentMethod === 'TUNAI') &&
+        !o.codSettledAt
+    );
+
+    if (targets.length === 0) {
+      return {
+        ok: false,
+        status: 404,
+        storageMode: 'server',
+        data: {error: 'Tidak ada setoran tunai COD kurir yang menunggu diterima kasir/keuangan.'} as T,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const note = clampStr(body.note, 200);
+    const settledBy = clampStr(actor.displayName || 'Petugas', 120);
+    let settledTotal = 0;
+
+    // Chunk at 120 orders per batch (<= 360 ops, safely below Firestore 500-op hard limit)
+    const CHUNK_SIZE = 120;
+    for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+      const chunk = targets.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const ord of chunk) {
+        const amount = Number(ord.total || 0);
+        ord.paymentStatus = 'LUNAS';
+        ord.codSettledAt = nowIso;
+        ord.codSettledBy = settledBy;
+        ord.updatedAt = nowIso;
+        settledTotal += amount;
+
+        batch.update(doc(db, 'orders', ord.id), {
+          paymentStatus: 'LUNAS',
+          codSettledAt: nowIso,
+          codSettledBy: settledBy,
+          updatedAt: serverTimestamp(),
+        });
+
+        const trackId = ord.trackId || buildTrackId(ord.orderNumber, ord.phone);
+        const trackRef = doc(db, 'orderTracks', trackId);
+        const lId = deterministicLedgerId('ord', ord.id);
+        const [trackSnap, existingLedgerSnap] = await Promise.all([
+          getDoc(trackRef),
+          amount > 0 ? getDoc(doc(db, 'ledger', lId)) : Promise.resolve(null),
+        ]);
+        if (trackSnap.exists()) {
+          batch.update(trackRef, {
+            paymentStatus: 'LUNAS',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (amount > 0 && existingLedgerSnap && !existingLedgerSnap.exists()) {
+          const courierLabel = ord.assignedCourierName || ord.courierName || 'Kurir Toko';
+          batch.set(doc(db, 'ledger', lId), {
+            id: lId,
+            type: 'MASUK',
+            category: 'Setoran Tunai COD',
+            description: clampStr(
+              `Setoran COD #${ord.orderNumber} (${courierLabel} -> ${settledBy})${note ? ` · ${note}` : ''}`,
+              500
+            ),
+            amount,
+            paymentMethod: 'TUNAI',
+            actorName: settledBy,
+            actorUid: actor.id,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'courier/settle-cod');
+      }
+    }
+
+    await recordAuditLog(
+      actor,
+      'SETOR_TUNAI_COD',
+      clampStr(targets.map((o) => o.orderNumber).join(', '), 160),
+      `Terima setoran tunai COD ${targets.length} pesanan sebesar Rp ${settledTotal.toLocaleString('id-ID')}`
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'server',
+      data: {
+        settledCount: targets.length,
+        totalAmount: settledTotal,
+        settledTotal,
+        orders: targets,
+      } as T,
+    };
   }
 
   // --- LEDGER ---
@@ -1887,7 +2541,7 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   const kasbonPayMatch = path.match(/^\/api\/ops\/kasbon\/([^/]+)\/(pay|limit)$/);
-  if (kasbonPayMatch && method === 'POST') {
+  if (kasbonPayMatch && (method === 'POST' || method === 'PATCH')) {
     const [, kId, action] = kasbonPayMatch;
     const ref = doc(db, 'kasbon', decodeURIComponent(kId));
     const snap = await getDoc(ref);
@@ -1895,19 +2549,24 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
     const rec = snap.data() as KasbonRecord;
     if (action === 'pay') {
       const payAmount = Math.max(0, Number(body.amount || 0));
-      await updateDoc(ref, {totalPaid: Number(rec.totalPaid || 0) + payAmount, updatedAt: serverTimestamp()});
+      if (payAmount <= 0) {
+        return {ok: false, status: 400, storageMode: 'server', data: {error: 'Nominal pembayaran harus lebih dari Rp 0.'} as T};
+      }
+      const batch = writeBatch(db);
+      batch.update(ref, {totalPaid: Number(rec.totalPaid || 0) + payAmount, updatedAt: serverTimestamp()});
       const lId = safeId('ldg');
-      await setDoc(doc(db, 'ledger', lId), {
+      batch.set(doc(db, 'ledger', lId), {
         id: lId,
         type: 'MASUK',
         category: 'Pelunasan Kasbon',
-        description: `Cicilan kasbon ${rec.customerName}`,
+        description: clampStr(`Cicilan kasbon ${rec.customerName}`, 500),
         amount: payAmount,
         paymentMethod: clampStr(body.paymentMethod || 'TUNAI', 60),
-        actorName: actor.displayName,
+        actorName: clampStr(actor.displayName || 'Petugas', 120),
         actorUid: actor.id,
         createdAt: serverTimestamp(),
       });
+      await batch.commit();
     } else {
       await updateDoc(ref, {creditLimit: Math.max(0, Number(body.creditLimit || 0)), updatedAt: serverTimestamp()});
     }
@@ -1939,13 +2598,19 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
   }
 
   const supActionMatch = path.match(/^\/api\/ops\/supplier\/deliveries\/([^/]+)\/(receive|pay)$/);
-  if (supActionMatch && method === 'POST') {
+  if (supActionMatch && (method === 'PATCH' || method === 'POST')) {
     const [, dId, action] = supActionMatch;
     const ref = doc(db, 'supplierDeliveries', decodeURIComponent(dId));
     const snap = await getDoc(ref);
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Surat jalan tidak ditemukan.'} as T};
     const del = snap.data() as SupplierDelivery;
     if (action === 'receive') {
+      if (!isManager && actor.role !== 'GUDANG') {
+        return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Gudang / Pimpinan.'} as T};
+      }
+      if (del.status === 'DITERIMA') {
+        return {ok: false, status: 409, storageMode: 'server', data: {error: 'Kiriman ini sudah diterima sebelumnya.'} as T};
+      }
       const prodSnap = await getDoc(doc(db, 'products', del.productId));
       const batch = writeBatch(db);
       if (prodSnap.exists()) {
@@ -1956,14 +2621,148 @@ export async function handleFirebaseRequest<T = Record<string, any>>(
           else v.stock += Math.round(del.quantity);
           syncProductAvailability(prod);
           batch.set(doc(db, 'products', prod.id), splitProductForFirestore(prod).publicDoc);
+          const moveId = safeId('stk');
+          batch.set(doc(db, 'stockMovements', moveId), {
+            id: moveId,
+            productId: prod.id,
+            productName: clampStr(prod.name, 160),
+            variantId: v.id,
+            variantLabel: clampStr(v.label, 120),
+            type: 'MASUK',
+            quantityDelta: Number(del.quantity),
+            note: clampStr(`Terima suplai ${del.supplierName} (${del.batchCode || del.id})`, 400),
+            actorName: clampStr(actor.displayName || 'Gudang', 120),
+            actorUid: actor.id,
+            createdAt: serverTimestamp(),
+          });
         }
       }
-      batch.update(ref, {status: 'DITERIMA', receivedBy: actor.displayName, receivedAt: new Date().toISOString()});
+      const receiveUpdates: Record<string, unknown> = {
+        status: 'DITERIMA',
+        receivedBy: clampStr(actor.displayName || 'Gudang', 120),
+        receivedAt: new Date().toISOString(),
+      };
+      const totalCost = Math.round(Number(del.unitCost || 0) * Number(del.quantity || 0));
+      if (body.recordExpense && totalCost > 0 && canReadFinance) {
+        receiveUpdates.paymentStatus = 'LUNAS';
+        const lId = safeId('ldg');
+        batch.set(doc(db, 'ledger', lId), {
+          id: lId,
+          type: 'KELUAR',
+          category: 'Kulakan Pemasok',
+          description: clampStr(`Kulakan ${del.supplierName} - ${del.productName} (${del.quantity})`, 500),
+          amount: totalCost,
+          paymentMethod: clampStr(body.paymentMethod || 'TUNAI', 60),
+          actorName: clampStr(actor.displayName || 'Petugas', 120),
+          actorUid: actor.id,
+          createdAt: serverTimestamp(),
+        });
+      }
+      batch.update(ref, receiveUpdates);
       await batch.commit();
     } else {
-      await updateDoc(ref, {paymentStatus: 'LUNAS'});
+      if (!isManager && actor.role !== 'KEUANGAN') {
+        return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Keuangan / Pimpinan.'} as T};
+      }
+      if (del.paymentStatus === 'LUNAS') {
+        return {ok: true, status: 200, storageMode: 'server', data: {updated: true} as T};
+      }
+      const totalCost = Math.round(Number(del.unitCost || 0) * Number(del.quantity || 0));
+      const batch = writeBatch(db);
+      batch.update(ref, {paymentStatus: 'LUNAS'});
+      if (totalCost > 0) {
+        const lId = deterministicLedgerId('sup', del.id);
+        const existingSupLdg = await getDoc(doc(db, 'ledger', lId));
+        if (!existingSupLdg.exists()) {
+          batch.set(doc(db, 'ledger', lId), {
+            id: lId,
+            type: 'KELUAR',
+            category: 'Bayar Hutang Pemasok',
+            description: clampStr(`Pelunasan suplai ${del.supplierName} - ${del.productName} (${del.batchCode || del.id})`, 500),
+            amount: totalCost,
+            paymentMethod: clampStr(body.paymentMethod || 'TRANSFER', 60),
+            actorName: clampStr(actor.displayName || 'Keuangan', 120),
+            actorUid: actor.id,
+            createdAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
     }
     return {ok: true, status: 200, storageMode: 'server', data: {updated: true} as T};
+  }
+
+  const supItemMatch = path.match(/^\/api\/ops\/supplier\/deliveries\/([^/]+)$/);
+  if (supItemMatch && (method === 'PATCH' || method === 'DELETE')) {
+    const ref = doc(db, 'supplierDeliveries', decodeURIComponent(supItemMatch[1]));
+    if (method === 'DELETE') {
+      if (!isManager) {
+        return {ok: false, status: 403, storageMode: 'server', data: {error: 'Hanya Pemilik/Direktur yang dapat membatalkan surat jalan.'} as T};
+      }
+      await deleteDoc(ref);
+      return {ok: true, status: 200, storageMode: 'server', data: {deleted: true} as T};
+    }
+    const updates = stripUndefined({
+      quantity: body.quantity !== undefined ? Math.max(1, Number(body.quantity)) : undefined,
+      unitCost: body.unitCost !== undefined ? Math.max(0, Number(body.unitCost)) : undefined,
+      paymentStatus: ['TUNAI', 'TEMPO', 'LUNAS'].includes(body.paymentStatus) ? body.paymentStatus : undefined,
+      dueDate: body.dueDate !== undefined ? clampStr(body.dueDate, 40) : undefined,
+      note: body.note !== undefined ? clampStr(body.note, 400) : undefined,
+    });
+    await updateDoc(ref, updates);
+    return {ok: true, status: 200, storageMode: 'server', data: {updated: true} as T};
+  }
+
+  // --- CLOUD BACKUP EXPORT (OWNER/DIRECTOR) ---
+  if (path === '/api/ops/backup' && method === 'GET') {
+    if (!isManager) {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Hanya Pemilik / Direktur.'} as T};
+    }
+    const [settings, products, ordersSnap, ledgerSnap, kasbonSnap, stockSnap, supSnap, cmpSnap, shiftsSnap, staffSnap, custSnap] =
+      await Promise.all([
+        fetchMergedSettingsForStaff(),
+        fetchProductsWithCosts(true),
+        getDocs(collection(db, 'orders')),
+        getDocs(collection(db, 'ledger')),
+        getDocs(collection(db, 'kasbon')),
+        getDocs(collection(db, 'stockMovements')),
+        getDocs(collection(db, 'supplierDeliveries')),
+        getDocs(collection(db, 'complaints')),
+        getDocs(collection(db, 'shifts')),
+        getDocs(collection(db, 'staff')),
+        getDocs(collection(db, 'customers')),
+      ]);
+    const payload = {
+      settings,
+      products,
+      orders: ordersSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      ledger: ledgerSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      kasbon: kasbonSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      stockMovements: stockSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      supplierDeliveries: supSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      complaints: cmpSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      shifts: shiftsSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      staff: staffSnap.docs.map((d) => mapDocTimestamps(d.data())),
+      customers: custSnap.docs.map((d) => mapDocTimestamps(d.data())),
+    };
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'server',
+      data: {
+        backupFormat: 'toko-dimas-jaya-firebase-v1',
+        exportedAt: new Date().toISOString(),
+        counts: {
+          products: payload.products.length,
+          orders: payload.orders.length,
+          ledger: payload.ledger.length,
+          kasbon: payload.kasbon.length,
+          customers: payload.customers.length,
+          supplierDeliveries: payload.supplierDeliveries.length,
+        },
+        data: payload,
+      } as T,
+    };
   }
 
   // --- COMPLAINTS ---

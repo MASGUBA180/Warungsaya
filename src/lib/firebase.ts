@@ -114,6 +114,21 @@ export function subscribeFirebaseAuth(callback: (user: User | null) => void): ()
   return onAuthStateChanged(authInstance, callback);
 }
 
+let authReadyPromise: Promise<User | null> | null = null;
+export function waitForAuthReady(): Promise<User | null> {
+  if (!authInstance) return Promise.resolve(null);
+  if (authInstance.currentUser) return Promise.resolve(authInstance.currentUser);
+  if (!authReadyPromise) {
+    authReadyPromise = new Promise((resolve) => {
+      const unsub = onAuthStateChanged(authInstance!, (user) => {
+        unsub();
+        resolve(user);
+      });
+    });
+  }
+  return authReadyPromise;
+}
+
 export const BOOTSTRAPPED_OWNER_EMAIL = 'pratamathomas929@gmail.com';
 export const FIREBASE_CONSOLE_AUTH_DOMAINS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;

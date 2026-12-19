@@ -174,7 +174,11 @@ export function FinanceTab({
 
   // Structured P&L Breakdown for the active period
   const penjualanSales = dateFilteredLedger
-    .filter((l) => l.type === 'MASUK' && l.category.startsWith('Penjualan'))
+    .filter(
+      (l) =>
+        l.type === 'MASUK' &&
+        (l.category.startsWith('Penjualan') || l.category === 'Setoran Tunai COD')
+    )
     .reduce((sum, l) => sum + l.amount, 0);
   const pelunasanKasbon = dateFilteredLedger
     .filter((l) => l.type === 'MASUK' && l.category === 'Pelunasan Kasbon')

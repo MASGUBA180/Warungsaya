@@ -762,8 +762,11 @@ service cloud.firestore {
     }
 
     match /supplierDeliveries/{deliveryId} {
-      allow get: if isValidId(deliveryId) && isSupplyStaff();
-      allow list: if isSupplyStaff();
+      allow get: if isValidId(deliveryId) && (
+        isSupplyStaff() ||
+        (hasActiveStaffDoc() && get(staffPath(request.auth.uid)).data.role == 'KEUANGAN')
+      );
+      allow list: if isSupplyStaff() || (hasActiveStaffDoc() && get(staffPath(request.auth.uid)).data.role == 'KEUANGAN');
       allow create: if isValidId(deliveryId)
         && isSupplyStaff()
         && isValidSupplierDelivery(incoming(), deliveryId)
@@ -776,6 +779,8 @@ service cloud.firestore {
         && (
           isOwnerOrDirector() ||
           (isWarehouseOrManager() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedBy', 'receivedAt', 'paymentStatus', 'note'])) ||
+          (hasActiveStaffDoc() && get(staffPath(request.auth.uid)).data.role == 'KEUANGAN'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus'])) ||
           (isSupplyStaff() && existing().status == 'MENUNGGU_TERIMA' && incoming().status == 'MENUNGGU_TERIMA'
             && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'unitCost', 'note', 'batchCode', 'paymentStatus', 'dueDate']))
         );

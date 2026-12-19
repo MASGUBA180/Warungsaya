@@ -45,7 +45,7 @@ import {
 import {ThemeProvider} from './lib/themeContext';
 import {apiFetch} from './lib/apiClient';
 import {isFirebaseConfigured} from './lib/firebase';
-import {logoutFirebaseSession} from './lib/firebaseStore';
+import {logoutFirebaseSession, subscribePublicStoreSignal} from './lib/firebaseStore';
 import type {
   AuthUser,
   CustomerProfile,
@@ -267,6 +267,14 @@ function AppContent() {
       // ignore invalid URLSearchParams
     }
   }, [fetchStoreCatalog]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || viewMode !== 'storefront') return;
+    const unsubscribe = subscribePublicStoreSignal(() => {
+      void fetchStoreCatalog();
+    });
+    return unsubscribe;
+  }, [viewMode, fetchStoreCatalog]);
 
   useEffect(() => {
     try {

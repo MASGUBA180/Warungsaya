@@ -38,6 +38,7 @@ import {isFirebaseConfigured} from '../../lib/firebase';
 import {
   loginStaffWithGoogle,
   logoutFirebaseSession,
+  restoreCurrentStaffSession,
   seedCatalogToFirestore,
   subscribeStaffOrders,
 } from '../../lib/firebaseStore';
@@ -429,13 +430,34 @@ export function StaffPortal({
     };
   }, [authToken, user, loadOperationalData]);
 
+  // Auto-restore active Google Firebase staff session after page reload
+  useEffect(() => {
+    if (!isFirebaseConfigured || authToken || user) return;
+    let cancelled = false;
+    void restoreCurrentStaffSession().then((session) => {
+      if (cancelled || !session) return;
+      onStaffAuthChange(session.token, session.user);
+      setActiveTab(pickDefaultTabForRole(session.user.role));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, user, onStaffAuthChange]);
+
   // Live Firestore order listener for instant incoming order updates & chime
   useEffect(() => {
     if (!isFirebaseConfigured || !authToken || !user) return;
     if (!['PEMILIK', 'DIREKTUR', 'KASIR', 'GUDANG', 'KURIR', 'KEUANGAN'].includes(user.role)) return;
-    const unsubscribe = subscribeStaffOrders((liveOrders) => {
-      setOrders(liveOrders);
-    }, () => {});
+    const unsubscribe = subscribeStaffOrders(
+      (liveOrders) => {
+        setOrders(liveOrders);
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('Live order listener error:', msg);
+        setSeedMessage(`Sinkronisasi pesanan live tertunda: ${msg}`);
+      }
+    );
     return unsubscribe;
   }, [authToken, user]);
 
@@ -564,6 +586,16 @@ export function StaffPortal({
       setCloudCatalogSeeded(true);
       setSeedMessage(`Berhasil menyimpan ${res.data.seededCount} produk awal ke Firebase Cloud.`);
       await loadOperationalData(authToken);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      try {
+        const parsed = JSON.parse(raw) as {error?: string; path?: string};
+        setSeedMessage(
+          `Gagal menyimpan ke ${parsed.path || 'cloud'}: ${parsed.error || raw}`
+        );
+      } catch {
+        setSeedMessage(`Gagal menyimpan katalog awal ke cloud: ${raw}`);
+      }
     } finally {
       setSeedingCloud(false);
     }
