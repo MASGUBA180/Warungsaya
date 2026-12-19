@@ -531,7 +531,12 @@ service cloud.firestore {
     match /store/public {
       allow get: if true;
       allow list: if false;
-      allow create, update: if isOwnerOrDirector() && isValidStorePublic(incoming());
+      allow create: if isOwnerOrDirector() && isValidStorePublic(incoming());
+      allow update: if isValidStorePublic(incoming()) && (
+        isOwnerOrDirector() ||
+        (hasActiveStaffDoc() && get(staffPath(request.auth.uid)).data.role == 'GUDANG'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['unitSettings', 'updatedAt']))
+      );
       allow delete: if false;
     }
 

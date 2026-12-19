@@ -241,8 +241,9 @@ export function SupplierTab({
       setDueDate('');
       setInvoicePhoto(undefined);
       await onRefresh();
-    } catch {
-      setFormError('Gagal menghubungi server toko.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setFormError(msg || 'Gagal menghubungi server toko.');
     } finally {
       setSubmitting(false);
     }
@@ -268,8 +269,9 @@ export function SupplierTab({
       } else {
         setTableError(res.data.error || 'Gagal mengonfirmasi penerimaan gudang.');
       }
-    } catch {
-      setTableError('Gagal menghubungi server saat memverifikasi penerimaan gudang.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setTableError(msg || 'Gagal menghubungi server saat memverifikasi penerimaan gudang.');
     } finally {
       setReceivingId(null);
     }

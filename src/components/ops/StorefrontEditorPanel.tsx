@@ -373,7 +373,7 @@ export function StorefrontEditorPanel({
         }))
         .filter((item) => Boolean(item.image));
 
-      const res = await apiFetch<{error?: string}>('/api/ops/settings', {
+      const res = await apiFetch<{error?: string; warning?: string}>('/api/ops/settings', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -428,14 +428,20 @@ export function StorefrontEditorPanel({
 
       if (res.ok) {
         setSavedMsg(
-          'Semua perubahan tulisan, foto, logo & pengaturan warung berhasil disimpan ke etalase.'
+          res.data.warning
+            ? `Pengaturan toko tersimpan. Catatan: ${res.data.warning}`
+            : 'Semua perubahan tulisan, foto, logo & pengaturan warung berhasil disimpan ke etalase.'
         );
         await onRefresh();
       } else {
         setErrorMsg(res.data.error || 'Gagal menyimpan perubahan etalase.');
       }
-    } catch {
-      setErrorMsg('Gagal menghubungi server saat menyimpan perubahan etalase.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menyimpan perubahan etalase.'
+      );
     } finally {
       setSaving(false);
     }

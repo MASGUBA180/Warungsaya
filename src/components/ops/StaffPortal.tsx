@@ -1169,14 +1169,16 @@ export function StaffPortal({
               </p>
             </div>
           </button>
-          <button
-            type="button"
-            onClick={handleOpenChangePass}
-            className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-            <span>Ganti Sandi</span>
-          </button>
+          {!isFirebaseConfigured && (
+            <button
+              type="button"
+              onClick={handleOpenChangePass}
+              className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-700 cursor-pointer"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+              <span>Ganti Sandi</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleLogout}

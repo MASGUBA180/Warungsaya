@@ -989,8 +989,12 @@ export function OwnerOverviewTab({
           : 'Permintaan ditolak dan dicatat di log audit.'
       );
       await onRefresh();
-    } catch {
-      setApprovalError('Gagal menghubungi server saat memproses persetujuan.');
+    } catch (err) {
+      setApprovalError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal memproses persetujuan.'
+      );
     } finally {
       setApprovalBusyId(null);
     }
@@ -1028,8 +1032,12 @@ export function OwnerOverviewTab({
       URL.revokeObjectURL(url);
       setBackupMsg('File cadangan penuh (.json) berhasil diunduh.');
       await onRefresh();
-    } catch {
-      setBackupError('Gagal menghubungi server saat mengunduh cadangan.');
+    } catch (err) {
+      setBackupError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal mengunduh cadangan.'
+      );
     } finally {
       setBackupBusy(false);
     }
@@ -1145,8 +1153,8 @@ export function OwnerOverviewTab({
       setUsername('');
       setPasscode('');
       await onRefresh();
-    } catch {
-      setStaffError('Gagal menghubungi server.');
+    } catch (err) {
+      setStaffError(err instanceof Error && err.message ? err.message : 'Gagal menambah staf.');
     } finally {
       setSavingStaff(false);
     }
@@ -1285,8 +1293,10 @@ export function OwnerOverviewTab({
       } else {
         setQrisErrorMsg(res.data.error || 'Gagal memperbarui Merchant QRIS.');
       }
-    } catch {
-      setQrisErrorMsg('Gagal menghubungi server saat menyimpan QRIS.');
+    } catch (err) {
+      setQrisErrorMsg(
+        err instanceof Error && err.message ? err.message : 'Gagal menyimpan QRIS.'
+      );
     } finally {
       setSavingQris(false);
     }
@@ -1568,7 +1578,7 @@ export function OwnerOverviewTab({
               </div>
             </form>
 
-            {isOwner ? (
+            {isOwner && !isFirebaseConfigured ? (
               <form
                 onSubmit={(e) => handleSaveWhatsappConfig(e)}
                 className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
@@ -2026,16 +2036,18 @@ export function OwnerOverviewTab({
                                 >
                                   <Edit3 className="w-3.5 h-3.5" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setResetTargetId(member.id);
-                                    setResetPassValue('');
-                                  }}
-                                  className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
-                                >
-                                  Sandi
-                                </button>
+                                {!isFirebaseConfigured && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResetTargetId(member.id);
+                                      setResetPassValue('');
+                                    }}
+                                    className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                                  >
+                                    Sandi
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleToggleStaffActive(member)}
@@ -2253,27 +2265,35 @@ export function OwnerOverviewTab({
                                 </div>
                               ) : (
                                 <div className="inline-flex items-center gap-2">
-                                  {isOwner && (
-                                    <button
-                                      type="button"
-                                      disabled={customerActionBusyId === cust.id}
-                                      onClick={() => handleIssueCustomerOtp(cust)}
-                                      className="px-2.5 py-1 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 cursor-pointer whitespace-nowrap"
-                                    >
-                                      Buat OTP 6 Digit
-                                    </button>
+                                  {isFirebaseConfigured ? (
+                                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                      Login Google
+                                    </span>
+                                  ) : (
+                                    <>
+                                      {isOwner && (
+                                        <button
+                                          type="button"
+                                          disabled={customerActionBusyId === cust.id}
+                                          onClick={() => handleIssueCustomerOtp(cust)}
+                                          className="px-2.5 py-1 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-[#14532D] dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 cursor-pointer whitespace-nowrap"
+                                        >
+                                          Buat OTP 6 Digit
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCustomerResetTargetId(cust.id);
+                                          setCustomerResetPass('');
+                                          setCustomerActionError('');
+                                        }}
+                                        className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                                      >
+                                        Reset Sandi
+                                      </button>
+                                    </>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCustomerResetTargetId(cust.id);
-                                      setCustomerResetPass('');
-                                      setCustomerActionError('');
-                                    }}
-                                    className="text-xs font-medium text-[#14532D] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
-                                  >
-                                    Reset Sandi
-                                  </button>
                                 </div>
                               )}
                             </td>
@@ -2344,18 +2364,24 @@ export function OwnerOverviewTab({
                 </p>
               </div>
 
-              <div>
-                <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">
-                  <Upload className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
-                  <span>Pilih File Cadangan (.json)</span>
-                  <input
-                    type="file"
-                    accept="application/json,.json"
-                    onChange={handleSelectRestoreFile}
-                    className="sr-only"
-                  />
-                </label>
-              </div>
+              {isFirebaseConfigured ? (
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-2.5">
+                  Pemulihan (restore) otomatis dari file JSON hanya tersedia di server backend lokal. Pada mode Firebase Cloud, gunakan tombol Unduh Cadangan JSON di atas untuk arsip berkala.
+                </p>
+              ) : (
+                <div>
+                  <label className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">
+                    <Upload className="w-4 h-4 text-[#14532D] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Pilih File Cadangan (.json)</span>
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleSelectRestoreFile}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+              )}
 
               {restorePreview && (
                 <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-4 space-y-3 text-xs">
