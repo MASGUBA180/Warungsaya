@@ -395,15 +395,28 @@ export function WarehouseTab({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (target === 'NEW') {
+      setProdError('');
+    } else {
+      setActionError('');
+    }
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 720, 0.72);
+      const dataUrl = await compressImageFileToDataUrl(file, 640, 0.72, 180_000);
       if (target === 'NEW') {
         setNewImage(dataUrl);
       } else {
         setEditProdImage(dataUrl);
       }
-    } catch {
-      setActionError('Gagal memproses foto produk. Gunakan format JPG/PNG.');
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal memproses foto produk. Gunakan format JPG, PNG, atau WebP.';
+      if (target === 'NEW') {
+        setProdError(msg);
+      } else {
+        setActionError(msg);
+      }
     } finally {
       e.target.value = '';
     }

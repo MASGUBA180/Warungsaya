@@ -86,6 +86,17 @@
       },
       "required": ["productId", "variantCosts"]
     },
+    "ProductImage": {
+      "title": "ProductImage",
+      "description": "Separate read-mostly collection storing compressed real product photos as raster data URIs so frequently updated products/{id} documents remain compact.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "image": { "type": "string", "minLength": 1, "maxLength": 200000, "pattern": "^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "image", "updatedAt"]
+    },
     "Order": {
       "title": "Order",
       "description": "Full customer or POS order record containing contact details and line items.",
@@ -394,6 +405,10 @@
     "/productCosts/{productId}": {
       "schema": { "$ref": "#/entities/ProductCost" },
       "description": "Internal product cost prices (HPP)."
+    },
+    "/productImages/{productId}": {
+      "schema": { "$ref": "#/entities/ProductImage" },
+      "description": "Compressed real product photos separated from compact catalog docs."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

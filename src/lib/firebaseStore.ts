@@ -186,7 +186,37 @@ function syncProductAvailability(product: Product): void {
   }
 }
 
-function splitProductForFirestore(product: Product): {
+const MAX_PRODUCT_IMAGE_DATA_URL_CHARS = 200_000;
+const PRODUCT_IMAGE_DATA_URL_RE =
+  /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+function getCategoryFallbackImage(category: string): string {
+  return (
+    (CATEGORY_FALLBACK_IMAGES as Record<string, string>)[category] ||
+    DEFAULT_STORE_SETTINGS.heroImage
+  );
+}
+
+function normalizeProductImageDataUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return null;
+  const normalized = trimmed.slice(0, commaIdx).toLowerCase() + trimmed.slice(commaIdx);
+  if (
+    normalized.length < 1 ||
+    normalized.length > MAX_PRODUCT_IMAGE_DATA_URL_CHARS ||
+    !PRODUCT_IMAGE_DATA_URL_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function splitProductForFirestore(
+  product: Product,
+  fallbackImage?: string
+): {
   publicDoc: Record<string, unknown>;
   costDoc: Record<string, unknown>;
 } {
@@ -196,6 +226,13 @@ function splitProductForFirestore(product: Product): {
     const {costPrice: _c, ...rest} = v;
     return stripUndefined(rest);
   });
+  const rawImg = String(product.image ?? '').trim();
+  const safeImg =
+    rawImg && !rawImg.startsWith('data:') && rawImg.length <= 600
+      ? rawImg
+      : fallbackImage && !fallbackImage.startsWith('data:') && fallbackImage.length <= 600
+        ? fallbackImage
+        : getCategoryFallbackImage(product.category);
   return {
     publicDoc: stripUndefined({
       id: product.id,
@@ -204,7 +241,7 @@ function splitProductForFirestore(product: Product): {
       unitSummary: clampStr(product.unitSummary, 120),
       availability: clampStr(product.availability || 'Stok Tersedia', 40),
       description: clampStr(product.description, 1000),
-      image: clampStr(product.image, 600),
+      image: safeImg,
       imageAlt: clampStr(product.imageAlt, 240),
       sellByWeight: Boolean(product.sellByWeight),
       pricePerKg: product.sellByWeight ? Math.max(0, Number(product.pricePerKg ?? 0)) : undefined,
@@ -735,14 +772,30 @@ async function fetchMergedSettingsForStaff(): Promise<StoreSettings> {
   return pub;
 }
 
-async function fetchPublicProducts(): Promise<Product[]> {
+async function fetchPublicProducts(includeImages = true): Promise<Product[]> {
   try {
-    const snap = await getDocs(query(collection(db, 'products'), limit(250)));
+    const [snap, imgSnap] = await Promise.all([
+      getDocs(query(collection(db, 'products'), limit(250))),
+      includeImages
+        ? getDocs(query(collection(db, 'productImages'), limit(250))).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     if (snap.empty) return [];
+    const imgMap = new Map<string, string>();
+    if (imgSnap && !imgSnap.empty) {
+      for (const d of imgSnap.docs) {
+        const img = d.data()?.image;
+        if (typeof img === 'string' && img.startsWith('data:image/')) {
+          imgMap.set(d.id, img);
+        }
+      }
+    }
     return snap.docs.map((d) => {
       const p = mapDocTimestamps<Product>(d.data());
+      const customImg = imgMap.get(d.id);
       return {
         ...p,
+        ...(customImg ? {image: customImg} : {}),
         variants: Array.isArray(p.variants)
           ? p.variants.map(({costPrice: _c, ...rest}) => rest)
           : [],
@@ -753,8 +806,8 @@ async function fetchPublicProducts(): Promise<Product[]> {
   }
 }
 
-async function fetchProductsWithCosts(includeCosts: boolean): Promise<Product[]> {
-  const products = await fetchPublicProducts();
+async function fetchProductsWithCosts(includeCosts: boolean, includeImages = true): Promise<Product[]> {
+  const products = await fetchPublicProducts(includeImages);
   if (!includeCosts || products.length === 0) return products;
   try {
     const costsSnap = await getDocs(query(collection(db, 'productCosts'), limit(250)));
@@ -1049,7 +1102,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
 
     const [settings, cloudProducts] = await Promise.all([
       fetchPublicSettings(),
-      fetchPublicProducts(),
+      fetchPublicProducts(false),
     ]);
     const catalog = cloudProducts.length > 0 ? cloudProducts : INITIAL_PUBLIC_PRODUCTS;
 
@@ -1672,11 +1725,9 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
   }
 
   // --- PRODUCTS ---
-  const resolveSafeProductImage = (raw: unknown, category: string): string => {
+  const resolveCompactProductImage = (raw: unknown, category: string): string => {
     const str = String(raw || '').trim();
-    const fallback =
-      (CATEGORY_FALLBACK_IMAGES as Record<string, string>)[category] ||
-      DEFAULT_STORE_SETTINGS.heroImage;
+    const fallback = getCategoryFallbackImage(category);
     if (!str || str.startsWith('data:') || str.length > 600) {
       return fallback;
     }
@@ -1690,6 +1741,19 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     const name = clampStr(body.name, 160);
     if (name.length < 2) {
       return {ok: false, status: 400, storageMode: 'server', data: {error: 'Nama produk minimal 2 karakter.'} as T};
+    }
+    const rawImageStr = typeof body.image === 'string' ? body.image.trim() : '';
+    let customImageDataUrl: string | null = null;
+    if (rawImageStr.startsWith('data:')) {
+      customImageDataUrl = normalizeProductImageDataUrl(rawImageStr);
+      if (!customImageDataUrl) {
+        return {
+          ok: false,
+          status: 400,
+          storageMode: 'server',
+          data: {error: 'Format atau ukuran foto produk tidak valid. Gunakan JPG, PNG, atau WebP.'} as T,
+        };
+      }
     }
     const category = clampStr(body.category || 'Sembako', 60) as Product['category'];
     const sellByWeight = Boolean(body.sellByWeight);
@@ -1738,6 +1802,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     }
 
     const rawPricePerKg = Number(body.pricePerKg ?? variants[0].price ?? 0);
+    const compactImage = resolveCompactProductImage(body.image, category);
     const product: Product = {
       id,
       name,
@@ -1749,18 +1814,25 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       ),
       availability: 'Stok Tersedia',
       description: clampStr(body.description || '', 1000),
-      image: resolveSafeProductImage(body.image, category),
+      image: customImageDataUrl || compactImage,
       imageAlt: clampStr(body.imageAlt || name, 240),
       sellByWeight,
       pricePerKg: sellByWeight ? Math.max(0, rawPricePerKg) : undefined,
       variants,
     };
     syncProductAvailability(product);
-    const {publicDoc, costDoc} = splitProductForFirestore(product);
+    const {publicDoc, costDoc} = splitProductForFirestore(product, compactImage);
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, 'products', id), publicDoc);
       batch.set(doc(db, 'productCosts', id), costDoc);
+      if (customImageDataUrl) {
+        batch.set(doc(db, 'productImages', id), {
+          productId: id,
+          image: customImageDataUrl,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `products/${id}`);
@@ -1786,9 +1858,13 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       const batch = writeBatch(db);
       batch.delete(doc(db, 'products', productId));
       batch.delete(doc(db, 'productCosts', productId));
+      batch.delete(doc(db, 'productImages', productId));
       await batch.commit();
       await recordAuditLog(actor, 'HAPUS_PRODUK', productId, 'Menghapus produk');
       return {ok: true, status: 200, storageMode: 'server', data: {deleted: true} as T};
+    }
+    if (!isManager && actor.role !== 'GUDANG') {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Akses ditolak.'} as T};
     }
     const snap = await getDoc(doc(db, 'products', productId));
     if (!snap.exists()) return {ok: false, status: 404, storageMode: 'server', data: {error: 'Produk tidak ditemukan.'} as T};
@@ -1811,6 +1887,25 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       }
     }
 
+    const rawImageProvided = body.image !== undefined && typeof body.image === 'string' ? body.image.trim() : '';
+    let customImageDataUrl: string | null = null;
+    let shouldDeleteCustomImage = false;
+    let nextCompactImage = resolveCompactProductImage(existing.image, nextCategory);
+    if (rawImageProvided.startsWith('data:')) {
+      customImageDataUrl = normalizeProductImageDataUrl(rawImageProvided);
+      if (!customImageDataUrl) {
+        return {
+          ok: false,
+          status: 400,
+          storageMode: 'server',
+          data: {error: 'Format atau ukuran foto produk tidak valid. Gunakan JPG, PNG, atau WebP.'} as T,
+        };
+      }
+    } else if (rawImageProvided) {
+      nextCompactImage = resolveCompactProductImage(rawImageProvided, nextCategory);
+      shouldDeleteCustomImage = true;
+    }
+
     const merged: Product = {
       ...existing,
       id: productId,
@@ -1827,15 +1922,24 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       pricePerKg: nextSellByWeight
         ? Math.max(0, Number(body.pricePerKg ?? existing.pricePerKg ?? nextVariants[0]?.price ?? 0))
         : undefined,
-      image: body.image !== undefined ? resolveSafeProductImage(body.image, nextCategory) : existing.image,
+      image: customImageDataUrl || nextCompactImage,
       imageAlt: body.name !== undefined ? clampStr(body.name, 240) : existing.imageAlt,
       variants: nextVariants,
     };
     syncProductAvailability(merged);
-    const {publicDoc, costDoc} = splitProductForFirestore(merged);
+    const {publicDoc, costDoc} = splitProductForFirestore(merged, nextCompactImage);
     const batch = writeBatch(db);
     batch.set(doc(db, 'products', productId), publicDoc);
     if (body.variants) batch.set(doc(db, 'productCosts', productId), costDoc);
+    if (customImageDataUrl) {
+      batch.set(doc(db, 'productImages', productId), {
+        productId,
+        image: customImageDataUrl,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (shouldDeleteCustomImage) {
+      batch.delete(doc(db, 'productImages', productId));
+    }
     await batch.commit();
     return {ok: true, status: 200, storageMode: 'server', data: {product: merged} as T};
   }
@@ -2381,7 +2485,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       }
       // Deduct stock when moving out of MENUNGGU for the first time (never by KURIR due to rules)
       if (canModifyStockAndHandledBy && !order.stockDeducted && ['DISIAPKAN', 'DIANTAR', 'SELESAI'].includes(nextStatus)) {
-        const prods = await fetchPublicProducts();
+        const prods = await fetchPublicProducts(false);
         const touched = new Map<string, Product>();
         for (const item of order.items) {
           const p = touched.get(item.productId) || prods.find((x) => x.id === item.productId);
@@ -2405,7 +2509,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       }
       // Restore stock if cancelling a deducted order
       if (canModifyStockAndHandledBy && order.stockDeducted && nextStatus === 'DIBATALKAN') {
-        const prods = await fetchPublicProducts();
+        const prods = await fetchPublicProducts(false);
         const touched = new Map<string, Product>();
         for (const item of order.items) {
           const p = touched.get(item.productId) || prods.find((x) => x.id === item.productId);
@@ -3343,7 +3447,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
             batch.update(doc(db, 'orderTracks', trackId), {status: 'DIBATALKAN', updatedAt: serverTimestamp()});
           }
           if (ord.stockDeducted) {
-            const prods = await fetchPublicProducts();
+            const prods = await fetchPublicProducts(false);
             const touched = new Map<string, Product>();
             for (const item of ord.items) {
               const p = touched.get(item.productId) || prods.find((x) => x.id === item.productId);

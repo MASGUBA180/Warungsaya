@@ -222,6 +222,18 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidProductImage(data, productId) {
+      return data.keys().hasAll(['productId', 'image', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'image', 'updatedAt'])
+        && data.productId == productId
+        && isValidId(data.productId)
+        && data.image is string
+        && data.image.size() >= 1
+        && data.image.size() <= 200000
+        && data.image.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt == request.time;
+    }
+
     function isValidOrder(data, orderId) {
       return data.keys().hasAll([
           'id', 'orderNumber', 'trackId', 'source', 'customerName', 'phone',
@@ -563,6 +575,13 @@ service cloud.firestore {
       allow list: if isCostReader();
       allow create, update: if isWarehouseOrManager() && isValidId(productId) && isValidProductCost(incoming(), productId);
       allow delete: if isOwnerOrDirector() && isValidId(productId);
+    }
+
+    match /productImages/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create, update: if isWarehouseOrManager() && isValidId(productId) && isValidProductImage(incoming(), productId);
+      allow delete: if isWarehouseOrManager() && isValidId(productId);
     }
 
     match /orders/{orderId} {
