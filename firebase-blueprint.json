@@ -97,6 +97,17 @@
       },
       "required": ["productId", "image", "updatedAt"]
     },
+    "StoreAsset": {
+      "title": "StoreAsset",
+      "description": "Separate read-mostly collection storing compressed storefront logo, hero banner, and gallery images so store/public remains compact.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "image": { "type": "string", "minLength": 1, "maxLength": 250000, "pattern": "^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "image", "updatedAt"]
+    },
     "Order": {
       "title": "Order",
       "description": "Full customer or POS order record containing contact details and line items.",
@@ -409,6 +420,10 @@
     "/productImages/{productId}": {
       "schema": { "$ref": "#/entities/ProductImage" },
       "description": "Compressed real product photos separated from compact catalog docs."
+    },
+    "/storeAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/StoreAsset" },
+      "description": "Compressed storefront logo, hero banner, and gallery images separated from store/public."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },

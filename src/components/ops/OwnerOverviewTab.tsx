@@ -1009,6 +1009,7 @@ export function OwnerOverviewTab({
       const res = await apiFetch<{
         backupFormat?: string;
         exportedAt?: string;
+        truncated?: boolean;
         counts?: Record<string, number>;
         data?: unknown;
         error?: string;
@@ -1030,7 +1031,11 @@ export function OwnerOverviewTab({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      setBackupMsg('File cadangan penuh (.json) berhasil diunduh.');
+      setBackupMsg(
+        res.data.truncated
+          ? 'File cadangan (.json) diunduh hingga batas aman kuota terbaru. Untuk arsip penuh jangka panjang, pertimbangkan ekspor dari Firebase Console.'
+          : 'File cadangan penuh (.json) berhasil diunduh.'
+      );
       await onRefresh();
     } catch (err) {
       setBackupError(

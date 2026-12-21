@@ -261,6 +261,31 @@ function safeNonNegNum(val: unknown, fallback = 0): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+const MAX_STORE_ASSET_DATA_URL_CHARS = 250_000;
+
+function normalizeStoreAssetDataUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return null;
+  const normalized = trimmed.slice(0, commaIdx).toLowerCase() + trimmed.slice(commaIdx);
+  if (
+    normalized.length < 1 ||
+    normalized.length > MAX_STORE_ASSET_DATA_URL_CHARS ||
+    !PRODUCT_IMAGE_DATA_URL_RE.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+function toSafeGalleryAssetId(rawId: string, idx: number): string {
+  const cleaned = String(rawId || `gal-${idx + 1}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '-')
+    .slice(0, 100);
+  return `gallery_${cleaned || `gal-${idx + 1}`}`;
+}
+
 function sanitizeStoreImageUrl(raw: unknown, fallback = ''): string {
   const str = String(raw ?? '').trim();
   if (!str) return '';
@@ -739,14 +764,36 @@ export function subscribeOrderTrack(
 
 async function fetchPublicSettings(): Promise<StoreSettings> {
   try {
-    const snap = await getDoc(doc(db, 'store', 'public'));
-    if (!snap.exists()) return DEFAULT_STORE_SETTINGS;
-    const raw = snap.data() as Partial<StoreSettings>;
-    return {
+    const [snap, assetsSnap] = await Promise.all([
+      getDoc(doc(db, 'store', 'public')),
+      getDocs(query(collection(db, 'storeAssets'), limit(30))).catch(() => null),
+    ]);
+    const raw = snap.exists() ? (snap.data() as Partial<StoreSettings>) : {};
+    const base: StoreSettings = {
       ...DEFAULT_STORE_SETTINGS,
       ...raw,
       storefrontContent: resolveStorefrontContent(raw.storefrontContent),
     };
+    if (assetsSnap && !assetsSnap.empty) {
+      const assetMap = new Map<string, string>();
+      for (const d of assetsSnap.docs) {
+        const img = d.data()?.image;
+        if (typeof img === 'string' && img.startsWith('data:image/')) {
+          assetMap.set(d.id, img);
+        }
+      }
+      const logoAsset = assetMap.get('logo');
+      const heroAsset = assetMap.get('hero');
+      if (logoAsset) base.logoImage = logoAsset;
+      if (heroAsset) base.heroImage = heroAsset;
+      if (Array.isArray(base.galleryImages)) {
+        base.galleryImages = base.galleryImages.map((item, idx) => {
+          const customGal = assetMap.get(toSafeGalleryAssetId(item.id, idx));
+          return customGal ? {...item, image: customGal} : item;
+        });
+      }
+    }
+    return base;
   } catch {
     return DEFAULT_STORE_SETTINGS;
   }
@@ -1575,24 +1622,118 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     if (!isManager) {
       return {ok: false, status: 403, storageMode: 'server', data: {error: 'Hanya Pemilik atau Direktur yang dapat mengubah pengaturan toko.'} as T};
     }
-    const current = await fetchMergedSettingsForStaff();
+    const [current, existingAssetsSnap] = await Promise.all([
+      fetchMergedSettingsForStaff(),
+      getDocs(query(collection(db, 'storeAssets'), limit(30))).catch(() => null),
+    ]);
+    const existingAssetIds = new Set<string>(
+      existingAssetsSnap && !existingAssetsSnap.empty ? existingAssetsSnap.docs.map((d) => d.id) : []
+    );
     const merged: StoreSettings = {...current, ...body};
-    const {publicDoc, privateDoc, droppedInlinePhotos} = splitSettingsForFirestore(merged, undefined, current);
-    await setDoc(doc(db, 'store', 'public'), publicDoc);
-    await setDoc(doc(db, 'store', 'private'), privateDoc);
+
+    // Collect valid uploaded storefront images into separate storeAssets/{assetId} docs
+    const assetWrites = new Map<string, string>();
+    const activeGalleryAssetIds = new Set<string>();
+    const assetDeletes = new Set<string>();
+
+    if (body.logoImage !== undefined) {
+      const rawLogo = String(body.logoImage ?? '').trim();
+      if (rawLogo.startsWith('data:')) {
+        const cleanLogo = normalizeStoreAssetDataUrl(rawLogo);
+        if (!cleanLogo) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'server',
+            data: {error: 'Format atau ukuran logo toko tidak valid (maks. ~185 KB, JPG/PNG/WebP).'} as T,
+          };
+        }
+        assetWrites.set('logo', cleanLogo);
+      } else if (existingAssetIds.has('logo')) {
+        assetDeletes.add('logo');
+      }
+    }
+
+    if (body.heroImage !== undefined) {
+      const rawHero = String(body.heroImage ?? '').trim();
+      if (rawHero.startsWith('data:')) {
+        const cleanHero = normalizeStoreAssetDataUrl(rawHero);
+        if (!cleanHero) {
+          return {
+            ok: false,
+            status: 400,
+            storageMode: 'server',
+            data: {error: 'Format atau ukuran foto sampul toko tidak valid (maks. ~185 KB, JPG/PNG/WebP).'} as T,
+          };
+        }
+        assetWrites.set('hero', cleanHero);
+      } else if (existingAssetIds.has('hero')) {
+        assetDeletes.add('hero');
+      }
+    }
+
+    if (Array.isArray(body.galleryImages)) {
+      for (let i = 0; i < Math.min(20, body.galleryImages.length); i += 1) {
+        const item = body.galleryImages[i];
+        const assetId = toSafeGalleryAssetId(String(item?.id || `gal-${i + 1}`), i);
+        const imgStr = String(item?.image ?? '').trim();
+        if (imgStr.startsWith('data:')) {
+          const cleanGal = normalizeStoreAssetDataUrl(imgStr);
+          if (!cleanGal) {
+            return {
+              ok: false,
+              status: 400,
+              storageMode: 'server',
+              data: {error: `Format atau ukuran foto galeri #${i + 1} tidak valid (maks. ~185 KB, JPG/PNG/WebP).`} as T,
+            };
+          }
+          assetWrites.set(assetId, cleanGal);
+          activeGalleryAssetIds.add(assetId);
+        }
+      }
+      for (const oldId of existingAssetIds) {
+        if (oldId.startsWith('gallery_') && !activeGalleryAssetIds.has(oldId)) {
+          assetDeletes.add(oldId);
+        }
+      }
+    }
+
+    const {publicDoc, privateDoc} = splitSettingsForFirestore(merged, undefined, current);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'store', 'public'), publicDoc);
+    batch.set(doc(db, 'store', 'private'), privateDoc);
+    for (const [assetId, dataUrl] of assetWrites.entries()) {
+      batch.set(doc(db, 'storeAssets', assetId), {
+        assetId,
+        image: dataUrl,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const assetId of assetDeletes.values()) {
+      batch.delete(doc(db, 'storeAssets', assetId));
+    }
+    await batch.commit();
     await recordAuditLog(actor, 'UBAH_PENGATURAN_TOKO', 'store/public', 'Memperbarui profil & pengaturan Toko Dimas Jaya');
+
+    const responseGallery = Array.isArray(publicDoc.galleryImages)
+      ? (publicDoc.galleryImages as NonNullable<StoreSettings['galleryImages']>).map((item, idx) => {
+          const aid = toSafeGalleryAssetId(item.id, idx);
+          const customImg = assetWrites.get(aid);
+          return customImg ? {...item, image: customImg} : item;
+        })
+      : publicDoc.galleryImages;
+
     return {
       ok: true,
       status: 200,
       storageMode: 'server',
       data: {
-        settings: {...merged, logoImage: publicDoc.logoImage, heroImage: publicDoc.heroImage, galleryImages: publicDoc.galleryImages},
-        ...(droppedInlinePhotos
-          ? {
-              warning:
-                'Sebagian foto unggahan lokal (base64) dilewati agar ukuran dokumen Firestore tetap ringan (<1MB). Gunakan URL foto (https://...) jika ingin mengganti logo/sampul/galeri.',
-            }
-          : {}),
+        settings: {
+          ...merged,
+          logoImage: assetWrites.get('logo') ?? (body.logoImage === undefined ? current.logoImage : publicDoc.logoImage),
+          heroImage: assetWrites.get('hero') ?? (body.heroImage === undefined ? current.heroImage : publicDoc.heroImage),
+          galleryImages: responseGallery,
+        },
       } as T,
     };
   }
@@ -2789,7 +2930,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       }
     } else {
       const ordersSnap = await getDocs(
-        query(collection(db, 'orders'), where('status', '==', 'SELESAI'), limit(250))
+        query(collection(db, 'orders'), where('status', '==', 'SELESAI'), limit(500))
       );
       for (const d of ordersSnap.docs) {
         candidateOrders.push(mapDocTimestamps<Order & {trackId?: string}>(d.data()));
@@ -3239,19 +3380,30 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     if (!isManager) {
       return {ok: false, status: 403, storageMode: 'server', data: {error: 'Hanya Pemilik / Direktur.'} as T};
     }
+    const BACKUP_LIMITS = {
+      orders: 2500,
+      ledger: 2500,
+      stockMovements: 1500,
+      supplierDeliveries: 1000,
+      kasbon: 1000,
+      complaints: 500,
+      shifts: 500,
+      staff: 100,
+      customers: 1000,
+    };
     const [settings, products, ordersSnap, ledgerSnap, kasbonSnap, stockSnap, supSnap, cmpSnap, shiftsSnap, staffSnap, custSnap] =
       await Promise.all([
         fetchMergedSettingsForStaff(),
         fetchProductsWithCosts(true),
-        getDocs(collection(db, 'orders')),
-        getDocs(collection(db, 'ledger')),
-        getDocs(collection(db, 'kasbon')),
-        getDocs(collection(db, 'stockMovements')),
-        getDocs(collection(db, 'supplierDeliveries')),
-        getDocs(collection(db, 'complaints')),
-        getDocs(collection(db, 'shifts')),
-        getDocs(collection(db, 'staff')),
-        getDocs(collection(db, 'customers')),
+        getDocs(query(collection(db, 'orders'), orderBy('createdAt', 'desc'), limit(BACKUP_LIMITS.orders))),
+        getDocs(query(collection(db, 'ledger'), orderBy('createdAt', 'desc'), limit(BACKUP_LIMITS.ledger))),
+        getDocs(query(collection(db, 'kasbon'), limit(BACKUP_LIMITS.kasbon))),
+        getDocs(query(collection(db, 'stockMovements'), orderBy('createdAt', 'desc'), limit(BACKUP_LIMITS.stockMovements))),
+        getDocs(query(collection(db, 'supplierDeliveries'), orderBy('createdAt', 'desc'), limit(BACKUP_LIMITS.supplierDeliveries))),
+        getDocs(query(collection(db, 'complaints'), orderBy('createdAt', 'desc'), limit(BACKUP_LIMITS.complaints))),
+        getDocs(query(collection(db, 'shifts'), orderBy('openedAt', 'desc'), limit(BACKUP_LIMITS.shifts))),
+        getDocs(query(collection(db, 'staff'), limit(BACKUP_LIMITS.staff))),
+        getDocs(query(collection(db, 'customers'), limit(BACKUP_LIMITS.customers))),
       ]);
     const payload = {
       settings,
@@ -3266,6 +3418,15 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       staff: staffSnap.docs.map((d) => mapDocTimestamps(d.data())),
       customers: custSnap.docs.map((d) => mapDocTimestamps(d.data())),
     };
+    const truncated =
+      payload.orders.length >= BACKUP_LIMITS.orders ||
+      payload.ledger.length >= BACKUP_LIMITS.ledger ||
+      payload.stockMovements.length >= BACKUP_LIMITS.stockMovements ||
+      payload.supplierDeliveries.length >= BACKUP_LIMITS.supplierDeliveries ||
+      payload.kasbon.length >= BACKUP_LIMITS.kasbon ||
+      payload.complaints.length >= BACKUP_LIMITS.complaints ||
+      payload.shifts.length >= BACKUP_LIMITS.shifts ||
+      payload.customers.length >= BACKUP_LIMITS.customers;
     return {
       ok: true,
       status: 200,
@@ -3273,6 +3434,8 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       data: {
         backupFormat: 'toko-dimas-jaya-firebase-v1',
         exportedAt: new Date().toISOString(),
+        truncated,
+        limits: BACKUP_LIMITS,
         counts: {
           products: payload.products.length,
           orders: payload.orders.length,
@@ -3280,6 +3443,9 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
           kasbon: payload.kasbon.length,
           customers: payload.customers.length,
           supplierDeliveries: payload.supplierDeliveries.length,
+          stockMovements: payload.stockMovements.length,
+          complaints: payload.complaints.length,
+          shifts: payload.shifts.length,
         },
         data: payload,
       } as T,

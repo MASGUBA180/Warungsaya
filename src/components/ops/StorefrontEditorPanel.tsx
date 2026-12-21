@@ -223,7 +223,7 @@ export function StorefrontEditorPanel({
     if (!file) return;
     setPhotoError('');
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 320, 0.85);
+      const dataUrl = await compressImageFileToDataUrl(file, 320, 0.85, 180_000);
       setLogoImage(dataUrl);
       setSavedMsg('');
     } catch (err) {
@@ -237,7 +237,7 @@ export function StorefrontEditorPanel({
     if (!file) return;
     setPhotoError('');
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 1080, 0.78);
+      const dataUrl = await compressImageFileToDataUrl(file, 1080, 0.78, 220_000);
       setHeroImage(dataUrl);
       setSavedMsg('');
     } catch (err) {
@@ -251,7 +251,7 @@ export function StorefrontEditorPanel({
     if (!file) return;
     setPhotoError('');
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 840, 0.76);
+      const dataUrl = await compressImageFileToDataUrl(file, 840, 0.76, 220_000);
       setGalleryImages((prev) =>
         prev.map((item) => (item.id === itemId ? {...item, image: dataUrl} : item))
       );
