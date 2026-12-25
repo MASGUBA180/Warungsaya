@@ -129,8 +129,17 @@ export function StorefrontEditorPanel({
     Boolean(settings.maskCustomerPhoneForStaff)
   );
   const [defaultKasbonLimit, setDefaultKasbonLimit] = useState(
-    String(settings.defaultKasbonLimit ?? 0)
+    String(settings.defaultKasbonLimit ?? 200000)
   );
+  const [kasbonDueDays, setKasbonDueDays] = useState(String(settings.kasbonDueDays ?? 14));
+  const [requireApprovalForOverdueKasbon, setRequireApprovalForOverdueKasbon] = useState(
+    settings.requireApprovalForOverdueKasbon !== false
+  );
+  const [reportAnyCashDiscrepancy, setReportAnyCashDiscrepancy] = useState(
+    settings.reportAnyCashDiscrepancy !== false
+  );
+  const [backupOwnerName, setBackupOwnerName] = useState(settings.backupOwnerName || '');
+  const [backupOwnerPhone, setBackupOwnerPhone] = useState(settings.backupOwnerPhone || '');
 
   // Promo Banner
   const defaultPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
@@ -190,7 +199,12 @@ export function StorefrontEditorPanel({
     setEwalletInfo(settings.ewalletInfo || DEFAULT_STORE_SETTINGS.ewalletInfo || '');
     setOutsideHoursPolicy(settings.outsideHoursPolicy === 'BLOCK' ? 'BLOCK' : 'ALLOW_PREORDER');
     setMaskCustomerPhoneForStaff(Boolean(settings.maskCustomerPhoneForStaff));
-    setDefaultKasbonLimit(String(settings.defaultKasbonLimit ?? 0));
+    setDefaultKasbonLimit(String(settings.defaultKasbonLimit ?? 200000));
+    setKasbonDueDays(String(settings.kasbonDueDays ?? 14));
+    setRequireApprovalForOverdueKasbon(settings.requireApprovalForOverdueKasbon !== false);
+    setReportAnyCashDiscrepancy(settings.reportAnyCashDiscrepancy !== false);
+    setBackupOwnerName(settings.backupOwnerName || '');
+    setBackupOwnerPhone(settings.backupOwnerPhone || '');
 
     const syncedPromo = settings.promoBanner ?? DEFAULT_STORE_SETTINGS.promoBanner!;
     setPromoEnabled(syncedPromo.enabled);
@@ -409,6 +423,11 @@ export function StorefrontEditorPanel({
                 npwp: npwp.trim(),
                 maskCustomerPhoneForStaff,
                 defaultKasbonLimit: Math.max(0, Math.round(Number(defaultKasbonLimit) || 0)),
+                kasbonDueDays: Math.max(1, Math.min(365, Math.round(Number(kasbonDueDays) || 14))),
+                requireApprovalForOverdueKasbon,
+                reportAnyCashDiscrepancy,
+                backupOwnerName: backupOwnerName.trim(),
+                backupOwnerPhone: backupOwnerPhone.trim(),
               }
             : {}),
           heroImage,
@@ -1955,8 +1974,93 @@ export function StorefrontEditorPanel({
                     className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500"
                   />
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-                    Isi 0 jika tidak membatasi secara bawaan; atau isi nominal (mis. 300000) untuk menahan kasbon baru di atas plafon.
+                    Usulan v1.2: Rp200.000. Isi 0 jika tidak membatasi secara bawaan.
                   </p>
+                </div>
+                <div>
+                  <label htmlFor="cms-kasbon-due-days" className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Jatuh Tempo Kasbon Default (Hari) {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="cms-kasbon-due-days"
+                    type="number"
+                    min={1}
+                    max={365}
+                    disabled={!isOwner}
+                    value={kasbonDueDays}
+                    onChange={(e) => {
+                      setKasbonDueDays(e.target.value);
+                      setSavedMsg('');
+                    }}
+                    className="w-full px-3 py-2 min-h-[40px] text-sm tabular-price bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500"
+                  />
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                    Usulan v1.2: 14 hari sejak transaksi kasbon.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="cms-backup-owner-name" className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Pengganti Pemilik — Nama {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="cms-backup-owner-name"
+                    type="text"
+                    maxLength={120}
+                    disabled={!isOwner}
+                    value={backupOwnerName}
+                    onChange={(e) => {
+                      setBackupOwnerName(e.target.value);
+                      setSavedMsg('');
+                    }}
+                    placeholder="Satu orang yang diberi wewenang"
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cms-backup-owner-phone" className="block text-xs font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
+                    Pengganti Pemilik — Nomor HP {!isOwner && '(Khusus Pemilik)'}
+                  </label>
+                  <input
+                    id="cms-backup-owner-phone"
+                    type="tel"
+                    maxLength={32}
+                    disabled={!isOwner}
+                    value={backupOwnerPhone}
+                    onChange={(e) => {
+                      setBackupOwnerPhone(e.target.value);
+                      setSavedMsg('');
+                    }}
+                    placeholder="08xx..."
+                    className="w-full px-3 py-2 min-h-[40px] text-sm bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg disabled:bg-zinc-100 dark:disabled:bg-zinc-800 disabled:text-zinc-500"
+                  />
+                </div>
+                <div className="md:col-span-2 flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!isOwner}
+                      checked={requireApprovalForOverdueKasbon}
+                      onChange={(e) => {
+                        setRequireApprovalForOverdueKasbon(e.target.checked);
+                        setSavedMsg('');
+                      }}
+                      className="w-4 h-4 accent-[#14532D] rounded"
+                    />
+                    <span>Kasbon lewat batas / menunggak wajib persetujuan Pemilik</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!isOwner}
+                      checked={reportAnyCashDiscrepancy}
+                      onChange={(e) => {
+                        setReportAnyCashDiscrepancy(e.target.checked);
+                        setSavedMsg('');
+                      }}
+                      className="w-4 h-4 accent-[#14532D] rounded"
+                    />
+                    <span>Selisih kas berapa pun wajib dicatat &amp; dilaporkan hari itu</span>
+                  </label>
                 </div>
                 <div className="pt-1 md:pt-5">
                   <label className="inline-flex items-start gap-2.5 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer select-none">

@@ -233,6 +233,8 @@ export function CashierPosTab({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TUNAI');
   const [kasbonDueDate, setKasbonDueDate] = useState('');
   const [overrideCreditLimit, setOverrideCreditLimit] = useState(false);
+  const [posKasbonApprovalSending, setPosKasbonApprovalSending] = useState(false);
+  const [posKasbonApprovalMsg, setPosKasbonApprovalMsg] = useState('');
   const [discountMode, setDiscountMode] = useState<'RP' | 'PERCENT'>('RP');
   const [discountAmount, setDiscountAmount] = useState('');
   const [cashReceived, setCashReceived] = useState('');
@@ -298,6 +300,21 @@ export function CashierPosTab({
   useEffect(() => {
     return subscribeThermalPrinter((status) => setPrinterStatus(status));
   }, []);
+
+  useEffect(() => {
+    if (paymentMethod !== 'KASBON') {
+      setPosKasbonApprovalMsg('');
+      return;
+    }
+    if (!kasbonDueDate) {
+      const days = Math.max(1, Math.min(365, Math.round(settings?.kasbonDueDays ?? 14)));
+      const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+      const yyyy = target.getFullYear();
+      const mm = String(target.getMonth() + 1).padStart(2, '0');
+      const dd = String(target.getDate()).padStart(2, '0');
+      setKasbonDueDate(`${yyyy}-${mm}-${dd}`);
+    }
+  }, [paymentMethod, kasbonDueDate, settings?.kasbonDueDays]);
 
   useEffect(() => {
     try {
@@ -2169,7 +2186,7 @@ export function CashierPosTab({
                 )}
                 <div>
                   <label htmlFor="pos-kasbon-due" className="block text-xs text-zinc-700 dark:text-zinc-300 mb-1">
-                    Tanggal Jatuh Tempo Bon (Opsional)
+                    Tanggal Jatuh Tempo Bon (Bawaan {settings?.kasbonDueDays ?? 14} hari)
                   </label>
                   <input
                     id="pos-kasbon-due"
@@ -2179,6 +2196,87 @@ export function CashierPosTab({
                     className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-amber-300 dark:border-amber-800 rounded-md"
                   />
                 </div>
+                {(() => {
+                  const normName = customerName.trim().toLowerCase();
+                  const normPhone = phone.replace(/\D+/g, '');
+                  const matched =
+                    normName && normName !== 'pembeli toko'
+                      ? kasbon.filter((k) => {
+                          const sameName = k.customerName.trim().toLowerCase() === normName;
+                          const kPhone = (k.phone || '').replace(/\D+/g, '');
+                          const samePhone = normPhone.length >= 8 && kPhone.length >= 8 && kPhone === normPhone;
+                          return sameName || samePhone;
+                        })
+                      : [];
+                  const outstanding = matched.reduce(
+                    (sum, k) => sum + Math.max(0, k.amountDue - k.totalPaid),
+                    0
+                  );
+                  const todayKey = new Date().toISOString().slice(0, 10);
+                  const hasOverdue = matched.some(
+                    (k) => k.amountDue - k.totalPaid > 0 && Boolean(k.dueDate) && String(k.dueDate) < todayKey
+                  );
+                  const customLimit = matched.reduce((max, k) => Math.max(max, k.creditLimit || 0), 0);
+                  const effectiveLimit =
+                    customLimit > 0 ? customLimit : Math.max(0, settings?.defaultKasbonLimit ?? 200000);
+                  const exceedsLimit = effectiveLimit > 0 && outstanding + basketTotal > effectiveLimit;
+                  const requireApproval = settings?.requireApprovalForOverdueKasbon !== false;
+                  if (!hasOverdue && !exceedsLimit) return null;
+                  return (
+                    <div className="rounded-md border border-amber-400 dark:border-amber-700 bg-amber-100/80 dark:bg-amber-950/60 p-2.5 space-y-1.5 text-[11px] text-amber-950 dark:text-amber-200">
+                      <p className="font-semibold">
+                        {hasOverdue
+                          ? 'Perhatian v1.2: pelanggan memiliki kasbon lewat jatuh tempo.'
+                          : `Perhatian v1.2: total bon (${formatRupiah(outstanding + basketTotal)}) melewati batas ${formatRupiah(effectiveLimit)}.`}
+                        {requireApproval ? ' Kasbon baru perlu persetujuan Pemilik.' : ''}
+                      </p>
+                      {posKasbonApprovalMsg && (
+                        <p className="text-emerald-800 dark:text-emerald-300 font-medium">
+                          {posKasbonApprovalMsg}
+                        </p>
+                      )}
+                      {!isLeader && (
+                        <button
+                          type="button"
+                          disabled={posKasbonApprovalSending}
+                          onClick={async () => {
+                            setPosKasbonApprovalSending(true);
+                            setPosKasbonApprovalMsg('');
+                            try {
+                              const res = await apiFetch<{error?: string}>('/api/ops/approvals', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  Authorization: `Bearer ${authToken}`,
+                                },
+                                body: JSON.stringify({
+                                  actionType: 'OVERRIDE_KASBON',
+                                  targetId: normName.replace(/[^a-z0-9]+/g, '_').slice(0, 80) || 'pos_kasbon',
+                                  targetLabel: `${customerName.trim()} (${formatRupiah(basketTotal)})`,
+                                  reason: hasOverdue
+                                    ? 'Pelanggan POS masih menunggak kasbon jatuh tempo.'
+                                    : `Total bon POS melebihi batas ${formatRupiah(effectiveLimit)}.`,
+                                }),
+                              });
+                              if (res.ok) {
+                                setPosKasbonApprovalMsg('Pengajuan terkirim ke Pemilik.');
+                              } else {
+                                setPosError(res.data.error || 'Gagal mengirim pengajuan kasbon.');
+                              }
+                            } catch {
+                              setPosError('Gagal menghubungi server untuk pengajuan kasbon.');
+                            } finally {
+                              setPosKasbonApprovalSending(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          {posKasbonApprovalSending ? 'Mengirim...' : 'Ajukan Izin Pemilik'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
                 {isLeader && (
                   <label className="inline-flex items-center gap-2 text-[11px] font-medium text-amber-950 dark:text-amber-200 cursor-pointer">
                     <input

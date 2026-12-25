@@ -69,6 +69,7 @@ import type {
   StockMovement,
   StoreSettings,
   SupplierDelivery,
+  TrialRecord,
   WhatsappGatewayPublicStatus,
 } from '../../types/store';
 import {CashierPosTab} from './CashierPosTab';
@@ -238,6 +239,7 @@ export function StaffPortal({
   const [shifts, setShifts] = useState<CashierShift[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [approvalRequests, setApprovalRequests] = useState<OwnerApprovalRequest[]>([]);
+  const [trialRecords, setTrialRecords] = useState<TrialRecord[]>([]);
   const [staff, setStaff] = useState<PublicStaffProfile[]>([]);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [couriers, setCouriers] = useState<PublicStaffProfile[]>([]);
@@ -333,6 +335,7 @@ export function StaffPortal({
           shifts?: CashierShift[];
           auditLogs?: AuditLogEntry[];
           approvalRequests?: OwnerApprovalRequest[];
+          trialRecords?: TrialRecord[];
           staff?: PublicStaffProfile[];
           customers?: CustomerProfile[];
           couriers?: PublicStaffProfile[];
@@ -380,6 +383,7 @@ export function StaffPortal({
         setShifts(data.shifts || []);
         setAuditLogs(data.auditLogs || []);
         setApprovalRequests(data.approvalRequests || []);
+        setTrialRecords(data.trialRecords || []);
         setStaff(data.staff || []);
         setCustomers(data.customers || []);
         setCouriers(data.couriers || []);
@@ -1662,6 +1666,7 @@ export function StaffPortal({
                 <OwnerOverviewTab
                   mode={currentTabConfig.id === 'admin' ? 'admin' : 'overview'}
                   currentUserRole={user.role}
+                  currentUserName={user.displayName}
                   overview={overview}
                   orders={orders}
                   ledger={ledger}
@@ -1669,6 +1674,7 @@ export function StaffPortal({
                   kasbon={kasbon}
                   stockMovements={stockMovements}
                   approvalRequests={approvalRequests}
+                  trialRecords={trialRecords}
                   staff={staff}
                   customers={customers}
                   shifts={shifts}
@@ -1739,10 +1745,15 @@ export function StaffPortal({
               {currentTabConfig?.id === 'keuangan' && (
                 <FinanceTab
                   role={user.role}
+                  actorName={user.displayName}
                   ledger={ledger}
                   kasbon={kasbon}
                   supplierDeliveries={supplierDeliveries}
                   orders={orders}
+                  shifts={shifts}
+                  approvalRequests={approvalRequests}
+                  trialRecords={trialRecords}
+                  settings={settings}
                   storeName={settings?.name}
                   authToken={authToken}
                   onRefresh={() => loadOperationalData(authToken)}

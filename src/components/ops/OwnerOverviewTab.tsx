@@ -47,9 +47,11 @@ import type {
   PublicStaffProfile,
   StockMovement,
   StoreSettings,
+  TrialRecord,
   WhatsappGatewayPublicStatus,
   WhatsappProvider,
 } from '../../types/store';
+import {ExecutionV12Panel} from './ExecutionV12Panel';
 import {StorefrontEditorPanel} from './StorefrontEditorPanel';
 
 export interface OverviewMetrics {
@@ -78,6 +80,7 @@ export interface OverviewMetrics {
 interface OwnerOverviewTabProps {
   mode: 'overview' | 'admin';
   currentUserRole: DivisionRole;
+  currentUserName?: string;
   overview: OverviewMetrics;
   orders: Order[];
   ledger?: LedgerEntry[];
@@ -85,6 +88,7 @@ interface OwnerOverviewTabProps {
   kasbon?: KasbonRecord[];
   stockMovements?: StockMovement[];
   approvalRequests?: OwnerApprovalRequest[];
+  trialRecords?: TrialRecord[];
   staff: PublicStaffProfile[];
   customers?: CustomerProfile[];
   shifts: CashierShift[];
@@ -114,6 +118,7 @@ function getPeriodCutoffMs(period: OverviewPeriod): number | null {
 export function OwnerOverviewTab({
   mode,
   currentUserRole,
+  currentUserName = 'Pemilik',
   overview,
   orders,
   ledger = [],
@@ -121,6 +126,7 @@ export function OwnerOverviewTab({
   kasbon = [],
   stockMovements = [],
   approvalRequests = [],
+  trialRecords = [],
   staff,
   customers = [],
   shifts,
@@ -2762,6 +2768,21 @@ export function OwnerOverviewTab({
           </div>
         </div>
       )}
+
+      {/* Paket Pelaksanaan v1.2 (Rencana, Tutup Kas Harian, Log Uji Coba 14 Hari) */}
+      <ExecutionV12Panel
+        role={currentUserRole}
+        actorName={currentUserName}
+        settings={settings}
+        orders={orders}
+        shifts={shifts}
+        approvalRequests={approvalRequests}
+        trialRecords={trialRecords}
+        authToken={authToken}
+        onRefresh={onRefresh}
+        defaultExpanded={false}
+        initialSubTab="plan"
+      />
 
       {/* Ringkasan Tutup Hari Otomatis & Pemantau Omzet Pajak */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

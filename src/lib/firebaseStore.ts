@@ -70,6 +70,8 @@ import type {
   StockMovement,
   StoreSettings,
   SupplierDelivery,
+  TrialRecord,
+  TrialRecordKind,
   WhatsappNotification,
 } from '../types/store';
 
@@ -306,6 +308,11 @@ function splitSettingsForFirestore(
 } {
   const {
     defaultKasbonLimit,
+    kasbonDueDays,
+    requireApprovalForOverdueKasbon,
+    reportAnyCashDiscrepancy,
+    backupOwnerName,
+    backupOwnerPhone,
     maskCustomerPhoneForStaff,
     npwp,
     lastBackupAt,
@@ -394,6 +401,11 @@ function splitSettingsForFirestore(
     }),
     privateDoc: stripUndefined({
       defaultKasbonLimit: Math.min(100000000, safeNonNegNum(defaultKasbonLimit, 0)),
+      kasbonDueDays: Math.max(1, Math.min(365, Math.round(safeNonNegNum(kasbonDueDays, 14) || 14))),
+      requireApprovalForOverdueKasbon: requireApprovalForOverdueKasbon !== false,
+      reportAnyCashDiscrepancy: reportAnyCashDiscrepancy !== false,
+      backupOwnerName: clampStr(backupOwnerName, 120),
+      backupOwnerPhone: clampStr(backupOwnerPhone, 32),
       maskCustomerPhoneForStaff: Boolean(maskCustomerPhoneForStaff),
       npwp: clampStr(npwp, 40),
       lastBackupAt: clampStr(lastBackupAt, 64),
@@ -807,7 +819,15 @@ async function fetchMergedSettingsForStaff(): Promise<StoreSettings> {
       const priv = privSnap.data();
       return {
         ...pub,
-        defaultKasbonLimit: Number(priv.defaultKasbonLimit ?? 0),
+        defaultKasbonLimit: Number(priv.defaultKasbonLimit ?? 200000),
+        kasbonDueDays:
+          typeof priv.kasbonDueDays === 'number' && Number.isFinite(priv.kasbonDueDays)
+            ? Math.max(1, Math.min(365, Math.round(priv.kasbonDueDays)))
+            : 14,
+        requireApprovalForOverdueKasbon: priv.requireApprovalForOverdueKasbon !== false,
+        reportAnyCashDiscrepancy: priv.reportAnyCashDiscrepancy !== false,
+        backupOwnerName: priv.backupOwnerName ? String(priv.backupOwnerName) : '',
+        backupOwnerPhone: priv.backupOwnerPhone ? String(priv.backupOwnerPhone) : '',
         maskCustomerPhoneForStaff: Boolean(priv.maskCustomerPhoneForStaff),
         npwp: priv.npwp ? String(priv.npwp) : undefined,
         lastBackupAt: priv.lastBackupAt ? String(priv.lastBackupAt) : undefined,
@@ -1525,7 +1545,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
   const canReadComplaints = isManager || ['KASIR', 'GUDANG'].includes(actor.role);
 
   if (path === '/api/ops/bootstrap' && method === 'GET') {
-    const [settings, products, ordSnap, stkSnap, supSnap, ldgSnap, ksbSnap, cmpSnap, shfSnap, audSnap, aprSnap, stfSnap, invSnap, cstSnap] =
+    const [settings, products, ordSnap, stkSnap, supSnap, ldgSnap, ksbSnap, cmpSnap, shfSnap, audSnap, aprSnap, stfSnap, invSnap, cstSnap, trlSnap] =
       await Promise.all([
         fetchMergedSettingsForStaff(),
         fetchProductsWithCosts(canReadCosts),
@@ -1543,6 +1563,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
         getDocs(query(collection(db, 'staff'), limit(100))),
         isManager ? getDocs(query(collection(db, 'staffInvites'), limit(100))) : Promise.resolve(null),
         isManager ? getDocs(query(collection(db, 'customers'), limit(500))) : Promise.resolve(null),
+        canReadFinance ? getDocs(query(collection(db, 'trialRecords'), limit(40))).catch(() => null) : Promise.resolve(null),
       ]);
 
     const orders = ordSnap ? ordSnap.docs.map((d) => mapDocTimestamps<Order>(d.data())) : [];
@@ -1554,6 +1575,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     const shifts = shfSnap ? shfSnap.docs.map((d) => mapDocTimestamps<CashierShift>(d.data())) : [];
     const auditLogs = audSnap ? audSnap.docs.map((d) => mapDocTimestamps<AuditLogEntry>(d.data())) : [];
     const approvalRequests = aprSnap.docs.map((d) => mapDocTimestamps<OwnerApprovalRequest>(d.data()));
+    const trialRecords = trlSnap ? trlSnap.docs.map((d) => mapDocTimestamps<TrialRecord>(d.data())) : [];
 
     const activeStaff: PublicStaffProfile[] = stfSnap.docs.map((d) => {
       const s = d.data();
@@ -1606,6 +1628,7 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
         shifts,
         auditLogs,
         approvalRequests,
+        trialRecords,
         staff: activeStaff,
         customers,
         couriers,
@@ -3096,16 +3119,77 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
     if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
       return {ok: false, status: 400, storageMode: 'server', data: {error: 'Nominal kasbon harus lebih dari Rp 0.'} as T};
     }
+    const cleanAmount = Math.min(500000000, Math.round(rawAmount));
+    const cleanPhone = clampStr(body.phone, 32);
+    const hasOverride = isManager && Boolean(body.overrideCreditLimit);
+
+    if (!hasOverride) {
+      const [settings, ksbSnap] = await Promise.all([
+        fetchMergedSettingsForStaff(),
+        getDocs(query(collection(db, 'kasbon'), limit(500))),
+      ]);
+      const normName = customerName.toLowerCase();
+      const normPhone = normalizePhoneDigits(cleanPhone);
+      const matched = ksbSnap.docs
+        .map((d) => d.data() as KasbonRecord)
+        .filter((k) => {
+          const sameName = String(k.customerName || '').trim().toLowerCase() === normName;
+          const kPhone = normalizePhoneDigits(String(k.phone || ''));
+          const samePhone = normPhone.length >= 8 && kPhone.length >= 8 && kPhone === normPhone;
+          return sameName || samePhone;
+        });
+      const existingOutstanding = matched.reduce(
+        (sum, k) => sum + Math.max(0, Number(k.amountDue || 0) - Number(k.totalPaid || 0)),
+        0
+      );
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const hasOverdue = matched.some((k) => {
+        const rem = Math.max(0, Number(k.amountDue || 0) - Number(k.totalPaid || 0));
+        return rem > 0 && Boolean(k.dueDate) && String(k.dueDate) < todayKey;
+      });
+      const bodyLimit =
+        body.creditLimit !== undefined && Number.isFinite(Number(body.creditLimit)) && Number(body.creditLimit) >= 0
+          ? Math.round(Number(body.creditLimit))
+          : 0;
+      const customLimit = matched.reduce((max, k) => Math.max(max, Number(k.creditLimit || 0)), bodyLimit);
+      const effectiveLimit = customLimit > 0 ? customLimit : Math.max(0, Number(settings.defaultKasbonLimit ?? 0));
+      const requireOverdueApproval = settings.requireApprovalForOverdueKasbon !== false;
+
+      if (requireOverdueApproval && hasOverdue) {
+        return {
+          ok: false,
+          status: 409,
+          storageMode: 'server',
+          data: {
+            code: 'KASBON_APPROVAL_REQUIRED',
+            error: `Pelanggan "${customerName}" masih memiliki kasbon lewat jatuh tempo. Sesuai aturan toko v1.2, kasbon baru memerlukan persetujuan Pemilik.`,
+          } as T,
+        };
+      }
+      if (effectiveLimit > 0 && existingOutstanding + cleanAmount > effectiveLimit) {
+        return {
+          ok: false,
+          status: 409,
+          storageMode: 'server',
+          data: {
+            code: 'KASBON_APPROVAL_REQUIRED',
+            error: `Total kasbon "${customerName}" (Rp${(existingOutstanding + cleanAmount).toLocaleString('id-ID')}) melebihi batas Rp${effectiveLimit.toLocaleString('id-ID')}. Kasbon baru perlu persetujuan Pemilik.`,
+          } as T,
+        };
+      }
+    }
+
     const id = safeId('ksb');
+    const dueDaysFallback = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const rec = stripUndefined({
       id,
       customerName,
-      phone: clampStr(body.phone, 32),
+      phone: cleanPhone,
       address: clampStr(body.address, 300),
-      amountDue: Math.min(500000000, Math.round(rawAmount)),
+      amountDue: cleanAmount,
       totalPaid: 0,
       creditLimit: Number.isFinite(Number(body.creditLimit)) && Number(body.creditLimit) >= 0 ? Math.round(Number(body.creditLimit)) : undefined,
-      dueDate: body.dueDate ? clampStr(body.dueDate, 40) : undefined,
+      dueDate: body.dueDate ? clampStr(body.dueDate, 40) : dueDaysFallback,
       note: clampStr(body.note, 400),
       updatedAt: serverTimestamp(),
     });
@@ -3645,6 +3729,88 @@ async function handleFirebaseRequestInner<T = Record<string, any>>(
       `${aprData.actionType} -> ${nextStatus}`
     );
     return {ok: true, status: 200, storageMode: 'server', data: {updated: true, status: nextStatus} as T};
+  }
+
+  // --- TRIAL RECORDS v1.2 (Rencana, Tutup Kas Harian, Log 14 Hari) ---
+  if (path === '/api/ops/trial' && method === 'GET') {
+    if (!canReadFinance) {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Keuangan / Kasir / Pimpinan.'} as T};
+    }
+    const snap = await getDocs(query(collection(db, 'trialRecords'), limit(40)));
+    const records = snap.docs.map((d) => mapDocTimestamps<TrialRecord>(d.data()));
+    return {ok: true, status: 200, storageMode: 'server', data: {records} as T};
+  }
+
+  const trialMatch = path.match(/^\/api\/ops\/trial\/([^/]+)$/);
+  if (trialMatch && method === 'PUT') {
+    const rawId = decodeURIComponent(trialMatch[1]);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(rawId)) {
+      return {ok: false, status: 400, storageMode: 'server', data: {error: 'ID catatan uji coba tidak valid.'} as T};
+    }
+    const kind = String(body.kind || '') as TrialRecordKind;
+    if (!['PLAN', 'DAILY_CLOSING', 'TRIAL_LOG'].includes(kind)) {
+      return {ok: false, status: 400, storageMode: 'server', data: {error: 'Jenis catatan uji coba tidak valid.'} as T};
+    }
+    if (kind === 'PLAN' && !isManager) {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Hanya Pemilik/Direktur yang dapat memperbarui checklist rencana v1.2.'} as T};
+    }
+    if (kind !== 'PLAN' && !canReadFinance) {
+      return {ok: false, status: 403, storageMode: 'server', data: {error: 'Khusus Keuangan / Kasir / Pimpinan.'} as T};
+    }
+
+    const toOptNum = (v: unknown): number | null | undefined => {
+      if (v === undefined) return undefined;
+      if (v === null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return null;
+      return Math.max(0, Math.min(1000000000, Math.round(n)));
+    };
+
+    const payload = stripUndefined({
+      id: rawId,
+      kind,
+      dateKey: clampStr(body.dateKey || rawId, 24),
+      ...(kind === 'PLAN'
+        ? {
+            step1Done: Boolean(body.step1Done),
+            step2Done: Boolean(body.step2Done),
+            step3Done: Boolean(body.step3Done),
+            step4Done: Boolean(body.step4Done),
+            step5Done: Boolean(body.step5Done),
+            step6Done: Boolean(body.step6Done),
+            decisionNote: clampStr(body.decisionNote, 600),
+          }
+        : {}),
+      ...(kind === 'DAILY_CLOSING'
+        ? {
+            posExpected: Math.max(0, Math.min(1000000000, Math.round(safeNonNegNum(body.posExpected, 0)))),
+            posActual: toOptNum(body.posActual),
+            codExpected: Math.max(0, Math.min(1000000000, Math.round(safeNonNegNum(body.codExpected, 0)))),
+            codActual: toOptNum(body.codActual),
+            paraf1: clampStr(body.paraf1, 80),
+            paraf2: clampStr(body.paraf2, 80),
+            note: clampStr(body.note, 400),
+          }
+        : {}),
+      ...(kind === 'TRIAL_LOG'
+        ? {
+            codLateNote: clampStr(body.codLateNote, 300),
+            stockDiffNote: clampStr(body.stockDiffNote, 300),
+            pendingApprovalNote: clampStr(body.pendingApprovalNote, 300),
+            staffIssueNote: clampStr(body.staffIssueNote, 600),
+          }
+        : {}),
+      updatedBy: clampStr(actor.displayName || actor.username || 'Petugas', 120),
+      updatedAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'trialRecords', rawId), payload);
+    return {
+      ok: true,
+      status: 200,
+      storageMode: 'server',
+      data: {record: {...payload, updatedAt: new Date().toISOString()}} as T,
+    };
   }
 
   return {

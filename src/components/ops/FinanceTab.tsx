@@ -9,22 +9,41 @@ import {
   toSafeCsvCell,
 } from '../../lib/storeData';
 import type {
+  CashierShift,
   DivisionRole,
   KasbonRecord,
   LedgerEntry,
   Order,
+  OwnerApprovalRequest,
+  StoreSettings,
   SupplierDelivery,
+  TrialRecord,
 } from '../../types/store';
+import {ExecutionV12Panel} from './ExecutionV12Panel';
 
 interface FinanceTabProps {
   role: DivisionRole;
+  actorName?: string;
   ledger: LedgerEntry[];
   kasbon: KasbonRecord[];
   orders?: Order[];
+  shifts?: CashierShift[];
+  approvalRequests?: OwnerApprovalRequest[];
+  trialRecords?: TrialRecord[];
+  settings?: StoreSettings | null;
   supplierDeliveries?: SupplierDelivery[];
   storeName?: string;
   authToken: string;
   onRefresh: () => Promise<void>;
+}
+
+function getDefaultDueDateIso(daysAhead: number): string {
+  const safeDays = Math.max(1, Math.min(365, Math.round(daysAhead || 14)));
+  const d = new Date(Date.now() + safeDays * 24 * 60 * 60 * 1000);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function getDueStatus(dueDate?: string): 'OVERDUE' | 'SOON' | 'OK' | null {
@@ -47,9 +66,14 @@ function formatWaPhone(raw: string): string {
 
 export function FinanceTab({
   role,
+  actorName = 'Petugas',
   ledger,
   kasbon,
   orders = [],
+  shifts = [],
+  approvalRequests = [],
+  trialRecords = [],
+  settings = null,
   supplierDeliveries = [],
   storeName = 'Toko Dimas Jaya',
   authToken,
@@ -111,6 +135,9 @@ export function FinanceTab({
   const [kasbonCreditLimit, setKasbonCreditLimit] = useState('');
   const [kasbonOverrideLimit, setKasbonOverrideLimit] = useState(false);
   const [kasbonError, setKasbonError] = useState('');
+  const [kasbonNeedsApproval, setKasbonNeedsApproval] = useState(false);
+  const [kasbonApprovalMsg, setKasbonApprovalMsg] = useState('');
+  const [submittingKasbonApproval, setSubmittingKasbonApproval] = useState(false);
   const [savingKasbon, setSavingKasbon] = useState(false);
   const [editingLimitKasbonId, setEditingLimitKasbonId] = useState<string | null>(null);
   const [kasbonLimitInput, setKasbonLimitInput] = useState('');
@@ -360,6 +387,8 @@ export function FinanceTab({
   const handleAddKasbon = async (e: FormEvent) => {
     e.preventDefault();
     setKasbonError('');
+    setKasbonNeedsApproval(false);
+    setKasbonApprovalMsg('');
     setSavingKasbon(true);
     try {
       const parsedLimit =
@@ -385,6 +414,9 @@ export function FinanceTab({
       });
       if (!res.ok) {
         setKasbonError(res.data.error || 'Gagal mencatat kasbon.');
+        if (res.data.code === 'KASBON_APPROVAL_REQUIRED') {
+          setKasbonNeedsApproval(true);
+        }
         return;
       }
       setKasbonName('');
@@ -401,6 +433,38 @@ export function FinanceTab({
       setKasbonError('Gagal menghubungi server.');
     } finally {
       setSavingKasbon(false);
+    }
+  };
+
+  const handleRequestKasbonApproval = async () => {
+    setKasbonApprovalMsg('');
+    setSubmittingKasbonApproval(true);
+    try {
+      const res = await apiFetch<{error?: string}>('/api/ops/approvals', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          actionType: 'OVERRIDE_KASBON',
+          targetId: kasbonName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 80) || 'kasbon_baru',
+          targetLabel: `${kasbonName.trim()} (${formatRupiah(Number(kasbonAmount) || 0)})`,
+          reason: `Permintaan kasbon baru melebihi batas / menunggak: ${kasbonNote.trim() || kasbonError}`.slice(0, 480),
+        }),
+      });
+      if (!res.ok) {
+        setKasbonError(res.data.error || 'Gagal mengirim pengajuan persetujuan kasbon.');
+        return;
+      }
+      setKasbonNeedsApproval(false);
+      setKasbonError('');
+      setKasbonApprovalMsg('Pengajuan izin kasbon berhasil dikirim ke Antrean Persetujuan Pemilik.');
+      await onRefresh();
+    } catch {
+      setKasbonError('Gagal menghubungi server saat mengirim pengajuan kasbon.');
+    } finally {
+      setSubmittingKasbonApproval(false);
     }
   };
 
@@ -616,6 +680,21 @@ export function FinanceTab({
 
   return (
     <div className="space-y-8">
+      {/* Lembar Tutup Kas Harian & Log Uji Coba v1.2 */}
+      <ExecutionV12Panel
+        role={role}
+        actorName={actorName}
+        settings={settings}
+        orders={orders}
+        shifts={shifts}
+        approvalRequests={approvalRequests}
+        trialRecords={trialRecords}
+        authToken={authToken}
+        onRefresh={onRefresh}
+        defaultExpanded={false}
+        initialSubTab="closing"
+      />
+
       {isCashierKasbonMode ? (
         <div className="bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-5 py-3.5 text-xs text-zinc-700 dark:text-zinc-300">
           Mode Meja Kasir: khusus pengecekan, pencatatan, dan cicilan kasbon pelanggan. Buku kas
@@ -957,6 +1036,12 @@ export function FinanceTab({
           </div>
 
           {unsettledCodOrders.length > 0 && (
+            <div className="px-6 py-2.5 bg-amber-50/80 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-900/60 text-[11px] text-amber-900 dark:text-amber-200">
+              Pisahkan fisik uang setoran COD dari uang laci belanja langsung (POS) dan langsung klik <strong>Terima Setoran COD</strong> saat uang diterima, agar hitungan tutup kasir harian tetap akurat (nama penerima tercatat otomatis).
+            </div>
+          )}
+
+          {unsettledCodOrders.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
@@ -1146,7 +1231,19 @@ export function FinanceTab({
               </button>
               <button
                 type="button"
-                onClick={() => setShowAddKasbon((v) => !v)}
+                onClick={() => {
+                  setShowAddKasbon((v) => {
+                    const next = !v;
+                    if (next && !kasbonDueDate) {
+                      setKasbonDueDate(getDefaultDueDateIso(settings?.kasbonDueDays ?? 14));
+                    }
+                    if (!next) {
+                      setKasbonNeedsApproval(false);
+                      setKasbonError('');
+                    }
+                    return next;
+                  });
+                }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#14532D] dark:bg-emerald-700 text-white text-xs font-semibold hover:bg-[#166534] dark:hover:bg-emerald-600 cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1154,6 +1251,34 @@ export function FinanceTab({
               </button>
             </div>
           </div>
+          <p className="text-[11px] text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2">
+            Aturan kasbon v1.2: batas bawaan{' '}
+            <strong className="text-zinc-900 dark:text-zinc-100">
+              {(settings?.defaultKasbonLimit ?? 200000) > 0
+                ? formatRupiah(settings?.defaultKasbonLimit ?? 200000)
+                : 'Tanpa batas'}
+            </strong>{' '}
+            · jatuh tempo bawaan{' '}
+            <strong className="text-zinc-900 dark:text-zinc-100">
+              {settings?.kasbonDueDays ?? 14} hari
+            </strong>{' '}
+            · lewat batas/menunggak:{' '}
+            <strong className="text-zinc-900 dark:text-zinc-100">
+              {settings?.requireApprovalForOverdueKasbon !== false
+                ? 'perlu persetujuan Pemilik'
+                : 'diizinkan langsung'}
+            </strong>
+            {settings?.backupOwnerName ? (
+              <>
+                {' '}
+                · Pengganti Pemilik:{' '}
+                <strong className="text-zinc-900 dark:text-zinc-100">
+                  {settings.backupOwnerName}
+                  {settings.backupOwnerPhone ? ` (${settings.backupOwnerPhone})` : ''}
+                </strong>
+              </>
+            ) : null}
+          </p>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1317,10 +1442,27 @@ export function FinanceTab({
                 <span>Izinkan melampaui batas kredit (Persetujuan Pemilik/Direktur)</span>
               </label>
             )}
-            {kasbonError && (
-              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
-                {kasbonError}
+            {kasbonApprovalMsg && (
+              <p className="text-xs text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 rounded-lg p-2.5">
+                {kasbonApprovalMsg}
               </p>
+            )}
+            {kasbonError && (
+              <div className="space-y-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 rounded-lg p-2.5">
+                <p>{kasbonError}</p>
+                {kasbonNeedsApproval && !isLeader && (
+                  <button
+                    type="button"
+                    disabled={submittingKasbonApproval}
+                    onClick={handleRequestKasbonApproval}
+                    className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {submittingKasbonApproval
+                      ? 'Mengirim pengajuan...'
+                      : 'Ajukan Persetujuan Pemilik'}
+                  </button>
+                )}
+              </div>
             )}
             <div className="flex justify-end">
               <button

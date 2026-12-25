@@ -48,6 +48,11 @@
       "type": "object",
       "properties": {
         "defaultKasbonLimit": { "type": "number" },
+        "kasbonDueDays": { "type": "number" },
+        "requireApprovalForOverdueKasbon": { "type": "boolean" },
+        "reportAnyCashDiscrepancy": { "type": "boolean" },
+        "backupOwnerName": { "type": "string", "maxLength": 120 },
+        "backupOwnerPhone": { "type": "string", "maxLength": 32 },
         "maskCustomerPhoneForStaff": { "type": "boolean" },
         "npwp": { "type": "string", "maxLength": 40 },
         "lastBackupAt": { "type": "string", "maxLength": 64 },
@@ -398,6 +403,37 @@
         "reviewedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "actionType", "targetId", "targetLabel", "reason", "status", "requestedById", "requestedByName", "requestedByRole", "createdAt"]
+    },
+    "TrialRecord": {
+      "title": "TrialRecord",
+      "description": "Operational trial v1.2 execution plan checklist, daily POS/COD closing sheet, and 14-day trial log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["PLAN", "DAILY_CLOSING", "TRIAL_LOG"] },
+        "dateKey": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "step1Done": { "type": "boolean" },
+        "step2Done": { "type": "boolean" },
+        "step3Done": { "type": "boolean" },
+        "step4Done": { "type": "boolean" },
+        "step5Done": { "type": "boolean" },
+        "step6Done": { "type": "boolean" },
+        "decisionNote": { "type": "string", "maxLength": 600 },
+        "posExpected": { "type": "number" },
+        "posActual": { "type": ["number", "null"] },
+        "codExpected": { "type": "number" },
+        "codActual": { "type": ["number", "null"] },
+        "paraf1": { "type": "string", "maxLength": 80 },
+        "paraf2": { "type": "string", "maxLength": 80 },
+        "note": { "type": "string", "maxLength": 400 },
+        "codLateNote": { "type": "string", "maxLength": 300 },
+        "stockDiffNote": { "type": "string", "maxLength": 300 },
+        "pendingApprovalNote": { "type": "string", "maxLength": 300 },
+        "staffIssueNote": { "type": "string", "maxLength": 600 },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "dateKey", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -476,6 +512,10 @@
     "/approvalRequests/{requestId}": {
       "schema": { "$ref": "#/entities/OwnerApprovalRequest" },
       "description": "Staff approval requests for sensitive actions."
+    },
+    "/trialRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/TrialRecord" },
+      "description": "Operational trial v1.2 execution plan, daily closing sheet, and 14-day trial logs."
     }
   }
 }

@@ -234,7 +234,12 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   npwp: '',
   outsideHoursPolicy: 'ALLOW_PREORDER',
   maskCustomerPhoneForStaff: false,
-  defaultKasbonLimit: 0,
+  defaultKasbonLimit: 200000,
+  kasbonDueDays: 14,
+  requireApprovalForOverdueKasbon: true,
+  reportAnyCashDiscrepancy: true,
+  backupOwnerName: '',
+  backupOwnerPhone: '',
   promoBanner: {
     enabled: true,
     badge: 'Promo Hari Ini',

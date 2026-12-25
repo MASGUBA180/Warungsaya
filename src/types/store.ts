@@ -250,6 +250,11 @@ export interface StoreSettings {
   outsideHoursPolicy?: 'ALLOW_PREORDER' | 'BLOCK';
   maskCustomerPhoneForStaff?: boolean;
   defaultKasbonLimit?: number;
+  kasbonDueDays?: number;
+  requireApprovalForOverdueKasbon?: boolean;
+  reportAnyCashDiscrepancy?: boolean;
+  backupOwnerName?: string;
+  backupOwnerPhone?: string;
   lastBackupAt?: string;
   promoBanner?: PromotionalBannerConfig;
   storefrontContent?: StorefrontContentConfig;
@@ -506,3 +511,30 @@ export interface OwnerApprovalRequest {
   reviewedAt?: string;
 }
 
+export type TrialRecordKind = 'PLAN' | 'DAILY_CLOSING' | 'TRIAL_LOG';
+
+export interface TrialRecord {
+  id: string;
+  kind: TrialRecordKind;
+  dateKey: string;
+  step1Done?: boolean;
+  step2Done?: boolean;
+  step3Done?: boolean;
+  step4Done?: boolean;
+  step5Done?: boolean;
+  step6Done?: boolean;
+  decisionNote?: string;
+  posExpected?: number;
+  posActual?: number | null;
+  codExpected?: number;
+  codActual?: number | null;
+  paraf1?: string;
+  paraf2?: string;
+  note?: string;
+  codLateNote?: string;
+  stockDiffNote?: string;
+  pendingApprovalNote?: string;
+  staffIssueNote?: string;
+  updatedBy: string;
+  updatedAt: string;
+}

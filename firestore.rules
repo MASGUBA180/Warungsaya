@@ -182,8 +182,17 @@ service cloud.firestore {
 
     function isValidStorePrivate(data) {
       return data.keys().hasAll(['defaultKasbonLimit', 'maskCustomerPhoneForStaff', 'updatedAt'])
-        && data.keys().hasOnly(['defaultKasbonLimit', 'maskCustomerPhoneForStaff', 'npwp', 'lastBackupAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'defaultKasbonLimit', 'kasbonDueDays', 'requireApprovalForOverdueKasbon',
+          'reportAnyCashDiscrepancy', 'backupOwnerName', 'backupOwnerPhone',
+          'maskCustomerPhoneForStaff', 'npwp', 'lastBackupAt', 'updatedAt'
+        ])
         && data.defaultKasbonLimit is number && data.defaultKasbonLimit >= 0 && data.defaultKasbonLimit <= 100000000
+        && optNumber(data, 'kasbonDueDays', 1, 365)
+        && optBool(data, 'requireApprovalForOverdueKasbon')
+        && optBool(data, 'reportAnyCashDiscrepancy')
+        && optString(data, 'backupOwnerName', 120)
+        && optString(data, 'backupOwnerPhone', 32)
         && data.maskCustomerPhoneForStaff is bool
         && data.updatedAt == request.time
         && optString(data, 'npwp', 40)
@@ -548,6 +557,43 @@ service cloud.firestore {
         && optString(data, 'reviewedByName', 120)
         && optString(data, 'reviewNote', 400)
         && optString(data, 'reviewedAt', 64);
+    }
+
+    function isValidTrialRecord(data, recordId) {
+      return data.keys().hasAll(['id', 'kind', 'dateKey', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'kind', 'dateKey',
+          'step1Done', 'step2Done', 'step3Done', 'step4Done', 'step5Done', 'step6Done',
+          'decisionNote',
+          'posExpected', 'posActual', 'codExpected', 'codActual',
+          'paraf1', 'paraf2', 'note',
+          'codLateNote', 'stockDiffNote', 'pendingApprovalNote', 'staffIssueNote',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.id == recordId
+        && isValidId(data.id)
+        && data.kind in ['PLAN', 'DAILY_CLOSING', 'TRIAL_LOG']
+        && data.dateKey is string && data.dateKey.size() >= 1 && data.dateKey.size() <= 24
+        && optBool(data, 'step1Done')
+        && optBool(data, 'step2Done')
+        && optBool(data, 'step3Done')
+        && optBool(data, 'step4Done')
+        && optBool(data, 'step5Done')
+        && optBool(data, 'step6Done')
+        && optString(data, 'decisionNote', 600)
+        && optNumber(data, 'posExpected', 0, 1000000000)
+        && optNumber(data, 'posActual', 0, 1000000000)
+        && optNumber(data, 'codExpected', 0, 1000000000)
+        && optNumber(data, 'codActual', 0, 1000000000)
+        && optString(data, 'paraf1', 80)
+        && optString(data, 'paraf2', 80)
+        && optString(data, 'note', 400)
+        && optString(data, 'codLateNote', 300)
+        && optString(data, 'stockDiffNote', 300)
+        && optString(data, 'pendingApprovalNote', 300)
+        && optString(data, 'staffIssueNote', 600)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120
+        && data.updatedAt == request.time;
     }
 
     // ---------- Collection Rules ----------
@@ -921,6 +967,18 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && existing().status == 'MENUNGGU'
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByName', 'reviewNote', 'reviewedAt']);
+      allow delete: if false;
+    }
+
+    match /trialRecords/{recordId} {
+      allow get: if isValidId(recordId) && isFinanceOrManagerOrCashier();
+      allow list: if isFinanceOrManagerOrCashier();
+      allow create, update: if isValidId(recordId)
+        && isValidTrialRecord(incoming(), recordId)
+        && (
+          (incoming().kind == 'PLAN' && isOwnerOrDirector()) ||
+          (incoming().kind in ['DAILY_CLOSING', 'TRIAL_LOG'] && isFinanceOrManagerOrCashier())
+        );
       allow delete: if false;
     }
   }

@@ -2455,6 +2455,31 @@ async function handleStaticFallback(
           ? Math.max(0, Math.round(Number(body.defaultKasbonLimit) || 0))
           : Math.max(0, Number(db.settings.defaultKasbonLimit || 0))
         : Math.max(0, Number(db.settings.defaultKasbonLimit || 0)),
+      kasbonDueDays: isOwner
+        ? body.kasbonDueDays !== undefined
+          ? Math.max(1, Math.min(365, Math.round(Number(body.kasbonDueDays) || 14)))
+          : Number(db.settings.kasbonDueDays || 14)
+        : Number(db.settings.kasbonDueDays || 14),
+      requireApprovalForOverdueKasbon: isOwner
+        ? typeof body.requireApprovalForOverdueKasbon === 'boolean'
+          ? body.requireApprovalForOverdueKasbon
+          : db.settings.requireApprovalForOverdueKasbon !== false
+        : db.settings.requireApprovalForOverdueKasbon !== false,
+      reportAnyCashDiscrepancy: isOwner
+        ? typeof body.reportAnyCashDiscrepancy === 'boolean'
+          ? body.reportAnyCashDiscrepancy
+          : db.settings.reportAnyCashDiscrepancy !== false
+        : db.settings.reportAnyCashDiscrepancy !== false,
+      backupOwnerName: isOwner
+        ? body.backupOwnerName !== undefined
+          ? String(body.backupOwnerName || '').trim()
+          : db.settings.backupOwnerName || ''
+        : db.settings.backupOwnerName || '',
+      backupOwnerPhone: isOwner
+        ? body.backupOwnerPhone !== undefined
+          ? String(body.backupOwnerPhone || '').trim()
+          : db.settings.backupOwnerPhone || ''
+        : db.settings.backupOwnerPhone || '',
       qrisMerchantName: isOwner
         ? String(body.qrisMerchantName ?? db.settings.qrisMerchantName ?? 'TOKO DIMAS JAYA').trim() ||
           db.settings.qrisMerchantName
